@@ -46,7 +46,8 @@ ceiling on top.
 How to read it **[emulated]**: each level's assist rises with pedal input at a rate
 set by its gain. At the level's full-load point the output switches to the level's
 max output; on levels 1 and 2 that is lower than the curve just before it, on levels
-3 to 5 it is higher. The pedal input is in raw firmware units, because how it maps to
+3 to 5 it is higher. The switch is instant (one input unit apart); in every chart a thin
+dotted line marks such a jump, not data in between. The pedal input is in raw firmware units, because how it maps to
 real pedal force is not decoded yet.
 
 To soften a level, lower its gain. The max output only changes very hard pedalling,

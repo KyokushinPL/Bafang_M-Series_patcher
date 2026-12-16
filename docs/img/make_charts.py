@@ -46,18 +46,47 @@ def end_label(ax, x, y, text, color, dx=40, dy=0):
 
 def pct(v): return 100.0 * v / 4096
 
+JUMP = dict(lw=0.9, ls=(0, (2, 2)))      # an instant switch in the firmware: thin dotted connector, not data
+
+
+def curve(ax, xs, ys, color, thr=2.0, **kw):
+    """Continuous parts thick; where the value switches by more than `thr` between two
+    neighbouring samples (one input unit apart in the firmware), a thin dotted connector."""
+    start = 0
+    for i in range(1, len(xs) + 1):
+        if i == len(xs) or abs(ys[i] - ys[i - 1]) > thr:
+            ax.plot(xs[start:i], ys[start:i], color=color, lw=2, path_effects=RING, solid_capstyle="round", **kw)
+            kw.pop("label", None)
+            if i < len(xs):
+                ax.plot([xs[i - 1], xs[i]], [ys[i - 1], ys[i]], color=color, **JUMP)
+            start = i
+
+
+def steps(ax, xs, ys, color, lw=2, ring=True, **kw):
+    """Step chart: each level a thick horizontal run; the switch between levels a thin dotted riser."""
+    runs, start = [], 0
+    for i in range(1, len(xs) + 1):
+        if i == len(xs) or ys[i] != ys[start]:
+            runs.append((xs[start], xs[i] if i < len(xs) else xs[-1], ys[start]))
+            start = i
+    for k, (x0, x1, y) in enumerate(runs):
+        ax.plot([x0, x1], [y, y], color=color, lw=lw, path_effects=RING if ring else None, solid_capstyle="butt", **kw)
+        kw.pop("label", None)
+        if k + 1 < len(runs):
+            ax.plot([x1, x1], [y, runs[k + 1][2]], color=color, lw=min(0.9, lw), ls=JUMP["ls"])
+
 # ---- 1. assist curves per level ----
 T = list(range(816, 4097, 8))
 fig, ax = plt.subplots(figsize=(8, 5), dpi=200)
 fig.subplots_adjust(left=0.08, right=0.9, top=0.78, bottom=0.12)
 for L in range(1, 6):
     y = [pct(emu.pas(stock, "m600", M, L, t)) for t in T]
-    ax.plot(T, y, color=SEQ[L - 1], lw=2, label="Level %d" % L, path_effects=RING, solid_joinstyle="round")
+    curve(ax, T, y, SEQ[L - 1], label="Level %d" % L)
     end_label(ax, T[-1], y[-1], "Level %d  %d %%" % (L, round(y[-1])), SEQ[L - 1])
 ax.set_xlim(800, 4300); ax.set_ylim(0, 105)
 ax.set_xlabel("Pedal input (torque stage output, raw firmware units)")
 ax.set_ylabel("Assist output, % of full motor demand")
-ax.annotate("Full-load point: output switches\nto the level's max output", xy=(3600, 35), xytext=(2350, 8),
+ax.annotate("Full-load point: output switches at once\nto the level's max output (dotted = the jump)", xy=(3600, 47), xytext=(2350, 8),
             fontsize=8.5, color=TXT2, arrowprops=dict(arrowstyle="-", color="#b3b3b3", lw=0.8))
 ax.legend(loc="upper left", fontsize=9)
 frame(fig, "How each assist level turns pedal input into assist (M600 48 V, stock)",
@@ -71,7 +100,7 @@ fig.subplots_adjust(left=0.08, right=0.86, top=0.78, bottom=0.12)
 for i, (g, name) in enumerate(((7, "Gain 7 (stock)"), (5, "Gain 5"), (3, "Gain 3"))):
     img = stock if g == 7 else build(["--pas-level-gain", "%d,9,11,13,15" % g])
     y = [pct(emu.pas(img, "m600", M, 1, t)) for t in T]
-    ax.plot(T, y, color=CAT[i], lw=2, label=name, path_effects=RING)
+    curve(ax, T, y, CAT[i], label=name)
     k = T.index(2400)
     ax.plot([2400], [y[k]], "o", ms=6, color=CAT[i], mec="white", mew=1.5, zorder=5)
     ax.annotate(name, (2400, y[k]), xytext=(-8, 8), textcoords="offset points", ha="right", fontsize=9, color=TXT)
@@ -95,8 +124,8 @@ fig.subplots_adjust(left=0.08, right=0.98, top=0.74, bottom=0.14, wspace=0.1)
 for ax, (t, name) in zip(axs, series):
     for t2, _ in series:
         if t2 != t:
-            ax.plot(S, data[t2], color="#dddddd", lw=1.2, drawstyle="steps-post")
-    ax.plot(S, data[t], color=CAT[0], lw=2, drawstyle="steps-post", path_effects=RING)
+            steps(ax, S, data[t2], "#d0d0d0", lw=1.2, ring=False)
+    steps(ax, S, data[t], CAT[0])
     ax.set_title(name, fontsize=9.5, color=TXT, loc="left", fontweight="semibold" if t == 0 else "normal")
     ax.set_xlim(0, 60); ax.set_ylim(0, 105); ax.set_xticks([0, 10, 20, 30, 40, 50, 60])
     prev = None
@@ -122,7 +151,7 @@ fig.subplots_adjust(left=0.08, right=0.97, top=0.73, bottom=0.14, wspace=0.12)
 for ax, (fn, slot, rng, name) in ((a1, (0x15696, 0x30, range(60, 101), "Controller (NTC)")),
                                   (a2, (0x15716, 0x34, range(120, 181), "Motor (PT1000)"))):
     xs = list(rng); ys = [fade(fn, slot, t) for t in xs]
-    ax.plot(xs, ys, color=CAT[0], lw=2, drawstyle="steps-post")
+    steps(ax, xs, ys, CAT[0])
     ax.set_title(name, fontsize=10, color=TXT, loc="left")
     ax.set_xlabel("Temperature reading, °C"); ax.set_ylim(0, 105); ax.set_xlim(xs[0], xs[-1])
     z = next(x for x, y in zip(xs, ys) if y == 0)
@@ -139,7 +168,7 @@ V = [x / 20 for x in range(38 * 20, 55 * 20 + 1)]
 P = [b.table_pct(v) for v in V]
 fig, ax = plt.subplots(figsize=(8, 4.6), dpi=200)
 fig.subplots_adjust(left=0.08, right=0.97, top=0.76, bottom=0.14)
-ax.plot(V, P, color=CAT[0], lw=2)
+curve(ax, V, P, CAT[0], thr=2.0)
 for x, lab in ((40.0, "40.0 V riding cut = 0 %"), (54.6, "54.6 V full")):
     ax.axvline(x, color="#b3b3b3", lw=0.8, ls=(0, (3, 3)))
     ax.annotate(lab, (x, 104), xytext=(4 if x < 50 else -4, 0), textcoords="offset points", ha="left" if x < 50 else "right", fontsize=8.5, color=TXT2)
