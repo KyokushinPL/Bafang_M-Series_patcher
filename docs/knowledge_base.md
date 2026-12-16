@@ -30,6 +30,8 @@ Last updated: 2026-12-16. Home: `docs/knowledge_base.md` in the private
 - **10. Open questions, known bugs and risks.**
 - **11. Roadmap** — next steps in order.
 - **12. Sources** — documents provided and our own reversing material.
+- **`docs/m600_48v_parameters.md`** — plain-number tables of every M600 48 V parameter,
+  stock vs the owner's build.
 - **Changelog.**
 
 Status tags used below: **[verified]** = checked by an emulator run or a byte
@@ -285,15 +287,27 @@ m536: +0x7C) and the voltage / current objects at +0x20 / +0x24 (others +0x1C /
   Class-10 (0–9 °C) row at m600 `0x15398..0x153CA`. Same layout on
   m600/m643/m636/m500/m536 at shifts {0, 0, 0, +0x2B8, +0x120}; **restructured on
   m543 (0x153D6), not patched.** [reversed; emulator B6–B8 on M600]
+  Full M600 48 V matrix [emulated 2026-12-16]: temperature bands < 0 °C, 0–9 °C,
+  ≥ 10 °C; capacity classes split at a reported capacity of 12,000 (battery CAN
+  units). Small class (and every no-data battery): < 0 °C 30/37/54 % up to
+  10/20/40 % charge; 0–9 °C 30/37/74 % up to 10/20/30 %; ≥ 10 °C 40/60 % up to
+  10/15 %. Large class: < 0 °C 37/74 % up to 10/30 %; 0–9 °C 37/74 % up to
+  10/20 %; ≥ 10 °C 50/78 % up to 5/10 %. `--charge-steps` changes only the small
+  class 0–9 °C row; `warm` makes a no-data battery use the ≥ 10 °C row.
 - **Charge estimate without battery data** (0x6286): voltage → % via 0x6164 and
   the `SOC_CFG` table. No sag compensation. It rises toward the reading when the
   reading is well above it and ticks down slowly otherwise. [emulator B9 on M600]
 - **Switch-on empty check** (0x572E, imm at the SON site): at switch-on, charge
   is forced to 0 (no assist) if the pack is below the stored threshold.
 - **Temperature derates** (ride obj 0x20001F00): controller NTC and motor PT1000;
-  fade tables at 0x15696 (controller) and 0x15716 (motor). Hard protect:
-  controller > 90 °C, motor > 180 °C, with hysteresis; sensor-open faults on the
-  ADC rail. The tool never touches them. [reversed; toolkit A4]
+  fade functions at 0x15696 (controller) and 0x15716 (motor), a compare chain on
+  the sensor reading (getter 0x9F3C, field +0x12) with `movw` multipliers of 4096.
+  Decoded and emulated on M600 48 V (2026-12-16), reading taken as °C:
+  controller 100 % below 70, 95 / 85 / 75 / 45 / 35 % from 70 / 72 / 74 / 76 / 78,
+  0 % from 82 to 150 (151+ = sensor-fault range → 35 %); motor 100 % below 130,
+  90 / 80 / 70 / 60 / 50 / 30 % from 130 / 135 / 140 / 145 / 150 / 155, 0 % from
+  165. Hard protect: controller > 90 °C, motor > 180 °C, with hysteresis;
+  sensor-open faults on the ADC rail. The tool never touches them.
 - **d-axis correction** (0xAFA4): when Id < 0 it adds a step per control cycle to
   an output accumulator up to a limit. Ride effect unknown. [reversed]
 
@@ -566,6 +580,7 @@ Untested third-party data (noted, not used): the repo's `Firmwares/Readme.md`
 
 | Date       | Change |
 |------------|--------|
+| 2026-12-16 | `docs/m600_48v_parameters.md` (plain-number tables, stock vs owner build). Temperature fade functions decoded and emulated; full charge-derate matrix (temperature bands, 12,000 capacity class split) emulated. |
 | 2026-12-16 | One app for all six builds (tabs, per-build stock values, owner preset, RISKY confirm). Engine accepts label-edited copies (owner's custom file). Emulators and tests ported to all six (312 + 291 checks pass). Windows exe built under Wine. Code and docs moved to the Bafang_M-Series_patcher repo. Label, input classes, emulator call sites and struct shifts added to section 2; `--low-voltage-cut` side effects to section 4. |
 | 2026-12-15 | Knowledge base created from the handoff brief, the export, the M600 toolkit and app, and the day's verification runs. m636 addresses corrected to the m600 values. |
 
