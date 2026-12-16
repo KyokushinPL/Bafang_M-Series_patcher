@@ -147,10 +147,11 @@ follows it down slowly, then climbs back after a rest **[emulated]**.
 ## Power by charge level (charge derate)
 
 Power available as a share of full, **[emulated]**. A battery that sends no data is
-treated as 0 °C and as the small-capacity class, so it uses the **0–9 °C** column of
-the first table.
+treated as 0 °C and as the standard class, so it uses the **0–9 °C** column of
+the first table. The class comes from the capacity the battery reports over CAN
+(frame `0x3400`, bytes 0–1).
 
-Small-capacity class (reported capacity under 12,000; also every battery that sends no data):
+Standard class (reported capacity under 6,000 or 10,000–11,999; also every battery that sends no data):
 
 | Charge | Below 0 °C | 0–9 °C | 10 °C and warmer |
 |---|---|---|---|
@@ -162,7 +163,7 @@ Small-capacity class (reported capacity under 12,000; also every battery that se
 | 31–40 % | 54 % | 100 % | 100 % |
 | 41 % and up | 100 % | 100 % | 100 % |
 
-![Charge derate, small-capacity class](img/m600_48v_charge_derate.png)
+![Charge derate, standard class](img/m600_48v_charge_derate.png)
 
 Large-capacity class (reported capacity 12,000 or more):
 
@@ -175,7 +176,20 @@ Large-capacity class (reported capacity 12,000 or more):
 | 21–30 % | 74 % | 100 % | 100 % |
 | 31 % and up | 100 % | 100 % | 100 % |
 
+Small-capacity class (reported capacity 6,000–9,999), harsher than the standard class:
+
+| Charge | Below 0 °C | 0–9 °C | 10 °C and warmer |
+|---|---|---|---|
+| 0 % | 0 % | 0 % | 0 % |
+| 1–5 % | 20 % | 20 % | 30 % |
+| 6–10 % | 20 % | 30 % | 30 % |
+| 11–20 % | 30 % | 37 % | 60 % |
+| 21–40 % | 54 % | 75 % | 100 % |
+| 41–50 % | 54 % | 100 % | 100 % |
+| 51 % and up | 100 % | 100 % | 100 % |
+
 The capacity is in the battery's own CAN units (12,000 would be 12 Ah if it is mAh).
+The owner build's charge steps change only the standard class, 0–9 °C column.
 
 ## Temperature protection
 
