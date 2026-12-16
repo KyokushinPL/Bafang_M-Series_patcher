@@ -74,10 +74,15 @@ pedal force (Nm) is not known, so judge feel on the bike.
 
 ![Assist output by level](img/m600_48v_assist_levels.png)
 
-How to read it: each level climbs with pedal force, a bit steeper once the effort boost
-starts, then goes straight to its max when the effort number reaches 150 and stays
-there. At 60 rpm the low-cadence blend lowers every level. A thin dotted line marks an
-instant switch in the firmware, not data in between.
+How to read it: one panel per level, blue at 80 rpm and orange at 60 rpm. Each level
+climbs with pedal force, a bit steeper once the effort boost starts, then goes straight
+to its max when the effort number reaches 150 and stays there. At 60 rpm the
+low-cadence blend lowers every level. A thin dotted line marks an instant switch in the
+firmware, not data in between.
+
+Before that switch, level 2 gives about the same assist as level 3, even slightly more
+(31.7 % against 31.0 % at 1500 mV and 80 rpm): levels 1 and 2 divide by 650 in the
+curve, levels 3 to 5 by 1000. The levels only separate clearly at their max.
 
 ### Softening a level
 
