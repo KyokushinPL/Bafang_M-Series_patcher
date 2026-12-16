@@ -461,6 +461,7 @@ Run on 2026-12-15 against the stock images from the repo:
 | `tests/test_gui.py`, Linux xvfb | all 6 + custom file | 291/291 pass (2026-12-16) |
 | `tests/test_gui.py`, Windows Python 3.12.10 + Tk 8.6.15 under Wine | all 6 + custom file | 290/290 pass (2026-12-16) |
 | `BafangPatcher.exe` under Wine opens the custom file | M600 48 V | identified correctly (2026-12-16) |
+| GitHub Actions: engine + GUI on Ubuntu, GUI on windows-latest, exe build | all 6 | 303/303, 246/246, 246/246, exe built (2026-12-16) |
 | Unlock blobs rebuilt after the comment fixes in `unlock.c` | 4 targets | byte-identical (2026-12-16) |
 
 Not covered by any test: the bootloader (never dumped), real loop timing, real

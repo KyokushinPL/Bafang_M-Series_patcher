@@ -7,6 +7,9 @@ Last run: Dec 16 2026.
 - `xvfb-run -a python3 tests/test_gui.py` (same inputs): **291 checks, 291 pass** (Linux, Python 3.12, Tk 8.6).
 - `tests/test_gui.py` on Windows Python 3.12.10 + Tk 8.6.15 under Wine, six stock images + custom file:
   **290 checks, 290 pass** (no "other images" check: only the six were in the folder).
+- GitHub Actions (first run, commit e43661e), six fetched stock images only: engine **303 / 303** on
+  Ubuntu; GUI **246 / 246** on Ubuntu and **246 / 246 on windows-latest** (real Windows, Python 3.12);
+  `BafangPatcher.exe` built and uploaded as the run's artifact.
 
 Everything runs the firmware's own code in Unicorn, decodes it with Capstone, or
 compares bytes. Nothing here replaces a bench test on the bike.
@@ -110,6 +113,7 @@ Each output is compared with the engine run on the same input with options writt
 |---|---|---|
 | X1 | `BafangPatcher.exe` (PyInstaller 6.22, Windows Python 3.12.10, Tk 8.6.15) under Wine: opens the owner's custom file passed on the command line and shows "OK: M600 48 V (46.7), owner's custom ..." with its label | PASS |
 | X2 | `tests/test_gui.py` on that Windows Python under Wine | 290 / 290 PASS |
+| X3 | `tests/test_gui.py` on the GitHub windows-latest runner (six stock images) | 246 / 246 PASS |
 
 ## Not covered (needs the bike)
 
