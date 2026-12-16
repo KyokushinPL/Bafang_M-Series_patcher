@@ -75,55 +75,52 @@ def steps(ax, xs, ys, color, lw=2, ring=True, **kw):
         if k + 1 < len(runs):
             ax.plot([x1, x1], [y, runs[k + 1][2]], color=color, lw=min(0.9, lw), ls=JUMP["ls"])
 
-# ---- 1. assist per level, the full chain (normal riding) ----
+# ---- 1. assist per level, the full chain (normal riding): one panel per level ----
 # x: torque signal in mV (CAN notes: 750 mV at rest); second input taken as cadence in rpm.
-T = list(range(750, 3001, 5))
-CADS = (80, 60)
-fig, axs = plt.subplots(1, 2, figsize=(9.6, 5), dpi=200, sharey=True)
-fig.subplots_adjust(left=0.07, right=0.88, top=0.76, bottom=0.12, wspace=0.42)
-for ax, cad in zip(axs, CADS):
-    for L in range(1, 6):
+T = list(range(750, 2401, 5))
+CADS = ((80, CAT[0]), (60, CAT[1]))
+MAXP = (35, 55, 76, 88, 100)
+fig, axs = plt.subplots(1, 5, figsize=(11, 5.2), dpi=200, sharey=True)
+fig.subplots_adjust(left=0.06, right=0.985, top=0.72, bottom=0.13, wspace=0.12)
+for L, ax in zip(range(1, 6), axs):
+    for cad, col in CADS:
         y = [pct(emu.assist(stock, "m600", M, L, t, cad)) for t in T]
-        curve(ax, T, y, SEQ[L - 1], label="Level %d" % L)
-        end_label(ax, T[-1], y[-1], "L%d  %d %%" % (L, round(y[-1])), SEQ[L - 1])
-    t150 = next(t for t in T if emu.effort(stock, "m600", t, cad) >= 150)
-    ax.axvline(t150, color="#b3b3b3", lw=0.8, ls=(0, (1, 2)), zorder=0)
-    ax.text(t150 + 30, 2, "effort reaches 150\nat %d mV: straight\nto the level max" % t150, fontsize=8, color=TXT2, va="bottom")
-    ax.annotate("below 806 mV:\nsmall fixed start", xy=(778, 21), xytext=(740, 45), fontsize=8, color=TXT2,
-                arrowprops=dict(arrowstyle="-", color="#b3b3b3", lw=0.8))
-    ax.set_title("Steady pedalling at %d rpm" % cad + ("" if cad >= 71 else "  (low-cadence blend on)"),
-                 fontsize=10, color=TXT, loc="left")
-    ax.set_xlim(700, 3000); ax.set_ylim(0, 105)
-    ax.set_xlabel("Torque sensor signal, mV  (750 = no force)")
+        curve(ax, T, y, col, label="%d rpm" % cad)
+        ax.text(T[-1], y[-1] + 1.5, "%d %%" % round(y[-1]), ha="right", va="bottom", fontsize=8.5, color=TXT)
+    ax.set_title("Level %d  (max %d %%)" % (L, MAXP[L - 1]), fontsize=10.5, color=TXT, loc="left", fontweight="semibold")
+    ax.set_xlim(700, 2400); ax.set_ylim(0, 105); ax.set_xticks([1000, 1500, 2000])
+    ax.tick_params(labelsize=8)
 axs[0].set_ylabel("Assist output, % of full motor demand")
-axs[0].legend(loc="center left", bbox_to_anchor=(0.0, 0.68), fontsize=8.5)
+fig.text(0.52, 0.03, "Torque sensor signal, mV  (750 = no force)", ha="center", color=TXT2, fontsize=9.5)
+axs[0].legend(loc="upper left", bbox_to_anchor=(0.0, 0.93), fontsize=8.5, handlelength=1.4)
 frame(fig, "How each assist level turns pedal force into assist (M600 48 V, stock)",
-      "Emulated with the firmware's own code: assist curve, effort boost, level cap, low-cadence blend. Up to 10 km/h\n"
-      "(above that the rise before the cap is 1.2-1.4x steeper). Torque in mV and cadence in rpm as the CAN notes give them.")
+      "Emulated with the firmware's own code, steady pedalling, up to 10 km/h. Each level climbs, then goes straight to its max\n"
+      "once the effort number reaches 150 (dotted = that instant switch). At 60 rpm the low-cadence blend lowers everything.\n"
+      "Torque in mV and cadence in rpm as the CAN notes give them; how mV maps to real pedal force is not known.")
 fig.savefig(OUT + "m600_48v_assist_levels.png"); plt.close(fig)
 
-# ---- 2. softening level 1: max vs gain ----
-fig, ax = plt.subplots(figsize=(8, 5), dpi=200)
-fig.subplots_adjust(left=0.08, right=0.78, top=0.78, bottom=0.12)
-ys = {}
-for key_, o in (("stock", None), ("gain", ["--pas-level-gain", "5,9,11,13,15"]),
-                ("max", ["--pas-level-max-pct", "25,55,76,88,100"])):
-    img = stock if o is None else build(o)
-    ys[key_] = [pct(emu.assist(img, "m600", M, 1, t, 80)) for t in T]
-curve(ax, T, ys["stock"], "#c8c8c8", thr=2.0, label="Stock (gain 7, max 35 %)", lw_main=5)
-curve(ax, T, ys["gain"], CAT[1], label="Gain 5 (max 35 %)")
-curve(ax, T, ys["max"], CAT[2], label="Max 25 % (gain 7)")
-end_label(ax, T[-1], ys["gain"][-1], "Stock and gain 5:  35 %", CAT[1])
-end_label(ax, T[-1], ys["max"][-1], "Max 25 %:  25 %", CAT[2])
-ax.set_xlim(700, 3000); ax.set_ylim(0, 45)
-ax.set_xlabel("Torque sensor signal, mV  (750 = no force)")
-ax.set_ylabel("Level 1 assist output, % of full motor demand")
-ax.annotate("From effort 150 on, level 1 sits at its max,\nwhatever the gain (grey = stock)", xy=(2200, 35), xytext=(1750, 41),
-            fontsize=8.5, color=TXT2, arrowprops=dict(arrowstyle="-", color="#b3b3b3", lw=0.8))
-ax.legend(loc="upper left", fontsize=9)
+# ---- 2. softening level 1: gain vs max, one panel each ----
+fig, axs = plt.subplots(1, 2, figsize=(9.6, 4.8), dpi=200, sharey=True)
+fig.subplots_adjust(left=0.08, right=0.97, top=0.74, bottom=0.14, wspace=0.12)
+base = [pct(emu.assist(stock, "m600", M, 1, t, 80)) for t in T]
+for ax, (o, name) in zip(axs, ((["--pas-level-gain", "5,9,11,13,15"], "Gain 7 -> 5  (max stays 35 %)"),
+                               (["--pas-level-max-pct", "25,55,76,88,100"], "Max 35 % -> 25 %  (gain stays 7)"))):
+    y = [pct(emu.assist(build(o), "m600", M, 1, t, 80)) for t in T]
+    curve(ax, T, base, "#b3b3b3", label="Stock")
+    curve(ax, T, y, CAT[0], label="Changed")
+    same = round(y[-1]) == round(base[-1])
+    ax.text(T[-1], base[-1] + 1, ("stock and changed %d %%" if same else "stock %d %%") % round(base[-1]),
+            ha="right", va="bottom", fontsize=8.5, color=TXT if same else TXT2)
+    if not same:
+        ax.text(T[-1], y[-1] + 1, "changed %d %%" % round(y[-1]), ha="right", va="bottom", fontsize=8.5, color=TXT)
+    ax.set_title(name, fontsize=10.5, color=TXT, loc="left", fontweight="semibold")
+    ax.set_xlim(700, 2400); ax.set_ylim(0, 42); ax.set_xticks([1000, 1500, 2000])
+    ax.set_xlabel("Torque sensor signal, mV  (750 = no force)")
+axs[0].set_ylabel("Level 1 assist output, % of full motor demand")
+axs[0].legend(loc="upper left", fontsize=9)
 frame(fig, "Softening level 1: lower its max, not only its gain",
       "Emulated, M600 48 V, steady pedalling at 80 rpm, up to 10 km/h. Gain only changes light pedalling;\n"
-      "the max sets the plateau you ride at. Torque in mV as the CAN notes give it; judge the feel on the bike.")
+      "the max sets the level you ride at once you pedal normally. Judge the feel on the bike.")
 fig.savefig(OUT + "m600_48v_level1_gain.png"); plt.close(fig)
 
 # ---- 3. charge derate ----
