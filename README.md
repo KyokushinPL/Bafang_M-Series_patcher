@@ -17,7 +17,7 @@ same in both.
   throttle code in Unicorn, for the tests.
 - `unlock/` — C source of the key-code unlock blob, its build script, the built blobs
   and the emulator test (`test_unlock.py`). The engine already embeds the built blobs.
-- `tests/` — `run_all.py` (engine, 312 checks), `test_gui.py` (window, 291 checks),
+- `tests/` — `run_all.py` (engine), `test_gui.py` (window),
   `fetch_stock.py` (downloads the six stock images) and `TEST_MATRIX.md`.
 - `disasm.py` — the Capstone disassembler used for the `.asm` listings.
 - `docs/knowledge_base.md` — everything we know about these controllers: hardware,
