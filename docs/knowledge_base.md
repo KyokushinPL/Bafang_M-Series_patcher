@@ -30,8 +30,8 @@ Last updated: 2026-12-16. Home: `docs/knowledge_base.md` in the private
 - **10. Open questions, known bugs and risks.**
 - **11. Roadmap** — next steps in order.
 - **12. Sources** — documents provided and our own reversing material.
-- **`docs/m600_48v_parameters.md`** — plain-number tables of every M600 48 V parameter,
-  stock vs the owner's build.
+- **`docs/m600_48v_parameters.md`** — plain-number tables of the stock M600 48 V
+  parameters (template for the other five builds, once the owner is happy with it).
 - **Changelog.**
 
 Status tags used below: **[verified]** = checked by an emulator run or a byte
@@ -580,7 +580,7 @@ Untested third-party data (noted, not used): the repo's `Firmwares/Readme.md`
 
 | Date       | Change |
 |------------|--------|
-| 2026-12-16 | `docs/m600_48v_parameters.md` (plain-number tables, stock vs owner build). Temperature fade functions decoded and emulated; full charge-derate matrix (temperature bands, 12,000 capacity class split) emulated. |
+| 2026-12-16 | `docs/m600_48v_parameters.md` (plain-number tables of stock values; owner build columns removed at the owner's request). Temperature fade functions decoded and emulated; full charge-derate matrix (temperature bands, 12,000 capacity class split) emulated. |
 | 2026-12-16 | One app for all six builds (tabs, per-build stock values, owner preset, RISKY confirm). Engine accepts label-edited copies (owner's custom file). Emulators and tests ported to all six (312 + 291 checks pass). Windows exe built under Wine. Code and docs moved to the Bafang_M-Series_patcher repo. Label, input classes, emulator call sites and struct shifts added to section 2; `--low-voltage-cut` side effects to section 4. |
 | 2026-12-15 | Knowledge base created from the handoff brief, the export, the M600 toolkit and app, and the day's verification runs. m636 addresses corrected to the m600 values. |
 
