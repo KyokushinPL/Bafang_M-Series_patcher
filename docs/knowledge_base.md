@@ -576,6 +576,8 @@ real Windows PC. [needs bike]
   controller running 46.7. So the M600 builds and the 15873 current scale apply.
   The M500 gearbox still has its plastic gear (owner, 2026-12-16), so keep the
   current modest: the owner preset keeps the stock 18 A, which he rides today.
+- Boost stays as stock (2026-12-16): the unlock does not block it, so a boost long
+  press still gives full power above 25 km/h in locked mode (section 3).
 - Nothing flashed to a bike yet.
 - Use only our own reversing and the provided documents (2026-12-15).
 
@@ -609,8 +611,7 @@ Open questions:
   2026-12-16: old format (section 1).
 - **Boost bypasses the locked mode** (found 2026-12-16): a boost long press gives
   full power above 25 km/h with no speed limit, in locked mode too (section 3).
-  Proposed fix: an unlock hook that ignores the boost bit while locked. Owner to
-  decide.
+  Owner decided 2026-12-16 to leave boost as stock (section 9).
 - After switch-on, the toggle's `last` level starts at 0, so the first level
   frame (level 1) counts as one "up" press. Harmless today; keep it in mind.
 - The engine keeps state in module globals and exits via `sys.exit`; a Model
@@ -663,7 +664,7 @@ Untested third-party data (noted, not used): the repo's `Firmwares/Readme.md`
 
 | Date       | Change |
 |------------|--------|
-| 2026-12-16 | Forum study checks A5/A8 (section 3, 4, 10). No second speed cap in the ride chain on any build (the limit getter has one caller). Boost (display long press) gives full demand above 25 km/h with no taper, bypassing the locked mode: fix proposed. Speed-sensor watchdog (error 21) decoded and emulated on all six: trips after ~1.5–14 s without wheel pulses, then stops assist; until then speed reads 0. PAS band above 60 km/h returns a stray multiplier, still capped at the level max. |
+| 2026-12-16 | Forum study checks A5/A8 (section 3, 4, 10). No second speed cap in the ride chain on any build (the limit getter has one caller). Boost (display long press) gives full demand above 25 km/h with no taper, bypassing the locked mode; owner decided to leave it as stock. Speed-sensor watchdog (error 21) decoded and emulated on all six: trips after ~1.5–14 s without wheel pulses, then stops assist; until then speed reads 0. PAS band above 60 km/h returns a stray multiplier, still capped at the level max. |
 | 2026-12-16 | Endless Sphere "Bafang M500/M600 thread" studied (all 1,912 posts, `docs/endless_sphere_study.md`): forum reports match our start surge, charge derate, 43/48 V currents and cut-offs, 59 V trip, PT1000 sensor and no-checksum image; eight reversing action items (A1–A8) and owner questions recorded. Owner confirmed his bike: M500 motor, M600 controller, 46.7; and that BESST accepted his relabelled file, which runs on the bike now; so the bike has the old (boot 89) bootloader (sections 1, 9, 10). Own check: none of the 46.2 parameter-block (`0x6011`/`0x6012`) byte runs occurs in any of the 35 controller images in the reference repo. No engine change. |
 | 2026-12-16 | Two-mode spec re-verified on all six: start-up data-init emulated (unlock flag cleared = locked at power-on), speed-limit getter has one caller (the speed taper) on every build, unlock suite 0 failures. Start-level rule added to section 6 and the `unlock.c` header (blobs rebuild byte-identical). |
 | 2026-12-16 | Pedal assist re-reversed: the outer function caps every level at its max in normal riding, adds an effort boost and a low-cadence blend; the curve's internal drop on L1-L2 only shows in the 300-cycle start window. `--pas-level-max-pct` now changes all three copies of each level max (it changed only the curve's copy before). New emulator `assist()` / `effort()`, sites `PAS_LIMIT`, tests L5-L7 (321 + 290 checks pass). Assist charts and the parameter doc redrawn with the full chain. |

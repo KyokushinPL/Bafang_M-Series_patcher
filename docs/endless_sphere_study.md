@@ -238,7 +238,8 @@ None of these needs the bike. Results go into the KB.
   **Done 2026-12-16 (KB sections 3, 10):** no second speed cap on any build; the limit
   getter has one caller, the taper. Boost (display long press, `0x6300` byte 0 bit 5)
   gives full demand above 25 km/h with no taper at all, so it bypasses the locked
-  mode; a fix is proposed. The forum's ~32 km/h is not a firmware cap in 46.7.
+  mode; the owner chose to leave it as stock. The forum's ~32 km/h is not a firmware
+  cap in 46.7.
 - **A6 — Assist tail after pedalling stops.** Locate the ramp-down that sets the
   overrun (46.7 short, 46.8 ~1.5 s) and the start ramp; candidate patch knobs.
 - **A7 — Power-on voltage check.** Look for a switch-on maximum near 58 V (~2414
