@@ -290,6 +290,25 @@ m536: +0x7C) and the voltage / current objects at +0x20 / +0x24 (others +0x1C /
   10.0, m536 17.0 A). Absent on m543. **RISKY:** too much advance makes the motor
   hotter and weaker past its best point, can push voltage up at high revs, and can
   run rough. Tool range 0–25° and 1–60 A. [reversed; needs bike]
+- **Ride chain** (ride function m600 `0x14D38`, same structure on all six). Pedal
+  assist: PAS demand → speed taper → charge derate → controller temperature → motor
+  temperature. Throttle: per-level cap → taper → the same three → throttle soft
+  start (m600 `0x157AC`: 50–85 % until a motor-speed value reaches 46). Walk mode
+  only below 6.1 km/h. The speed-limit getter has exactly one caller (the taper) on
+  all six builds, and no other stage uses wheel speed, so there is **no second speed
+  cap** (no ~32 km/h limit) in 46.7 and the other five. [reversed 2026-12-16, all six]
+- **Boost** (display long press; the owner confirmed it from the display manual):
+  `0x6300` byte 0 bit 5 sets state bit 19. With that bit set, speed ≥ 25.0 km/h,
+  level ≥ 1 and the throttle not in use, the ride function sends **full demand
+  (4096) with no PAS curve, no speed taper and no controller-temperature stage**
+  (charge derate and motor temperature still apply). Boost therefore has no speed
+  limit at all. Same code on all six builds. **It bypasses the locked mode and the
+  unlocked safety limit**: no unlock hook sits on this path (section 10).
+  [reversed 2026-12-16, all six]
+- **PAS band above 60 km/h:** the band lookup runs past its last threshold and
+  returns the low 16 bits of the object pointer, a fixed but meaningless
+  multiplier. In normal riding the outer function still caps assist at the level
+  max, so it cannot go above the level max. [reversed 2026-12-16]
 
 ## 4. Derating and protection
 
@@ -314,6 +333,21 @@ m536: +0x7C) and the voltage / current objects at +0x20 / +0x24 (others +0x1C /
   estimate reads 0 % exactly at the new riding cut. [verified 2026-12-16, R4/B3]
 - **Over-voltage trip:** > 59.18 V, clears < 57.19 V on M600 48 V (display error
   07). The tool never touches it. [verified M600, toolkit S6/A4]
+- **Speed-sensor watchdog (display error 21)** (method m600/m643/m636 `0x131AC`,
+  m500 `0x13464`, m543 `0x13394`, m536 `0x13350`; called from the 10 ms status
+  task). It counts while the controller is in the riding state (12), a motor-speed
+  value is ≥ 10 and a wheel-speed channel reads 0. It trips after 146 calls (~1.5 s)
+  with the motor value ≥ 200, and after 290 / 506 / 794 / 1154 / 1442 calls below
+  200 / 150 / 100 / 50 / 20 (up to ~14.4 s); in walk mode 234–2322. It never counts
+  with the motor value < 10, and never trips while the brake is held. The caller
+  passes 400 (walk 1000) but truncates it to 8 bits (144 / 232), a stock bug that
+  shortens the intended timeouts. On a trip: fault bit 21 → error 21; the start
+  check refuses any fault, so the run request drops and the riding state goes to
+  the stop sequence. It latches until both wheel-speed channels pulse again.
+  **Until it trips, speed reads 0**, so the speed limit and the locked throttle cap
+  see 0 km/h: full assist and throttle for ~1.5–14 s. Timing assumes the usual
+  8 MHz crystal (core 80 MHz, SysTick reload 40,000 = 0.5 ms, status task every 20th
+  tick). [timeouts emulated 2026-12-16 on all six; stop path reversed]
 - **Charge derate** (m600 0x151F6): state of charge × battery temperature band ×
   capacity class. A battery that sends no data reads as 0 °C, so the cold rows
   apply and the cap starts around 30–40 % charge — the "goes weak too early"
@@ -573,6 +607,10 @@ Open questions:
   the risk, or find space inside the image?
 - ~~**Bootloader:** old or 2023+ (boot3.0) on the owner's bike?~~ Answered
   2026-12-16: old format (section 1).
+- **Boost bypasses the locked mode** (found 2026-12-16): a boost long press gives
+  full power above 25 km/h with no speed limit, in locked mode too (section 3).
+  Proposed fix: an unlock hook that ignores the boost bit while locked. Owner to
+  decide.
 - After switch-on, the toggle's `last` level starts at 0, so the first level
   frame (level 1) counts as one "up" press. Harmless today; keep it in mind.
 - The engine keeps state in module globals and exits via `sys.exit`; a Model
@@ -625,6 +663,7 @@ Untested third-party data (noted, not used): the repo's `Firmwares/Readme.md`
 
 | Date       | Change |
 |------------|--------|
+| 2026-12-16 | Forum study checks A5/A8 (section 3, 4, 10). No second speed cap in the ride chain on any build (the limit getter has one caller). Boost (display long press) gives full demand above 25 km/h with no taper, bypassing the locked mode: fix proposed. Speed-sensor watchdog (error 21) decoded and emulated on all six: trips after ~1.5–14 s without wheel pulses, then stops assist; until then speed reads 0. PAS band above 60 km/h returns a stray multiplier, still capped at the level max. |
 | 2026-12-16 | Endless Sphere "Bafang M500/M600 thread" studied (all 1,912 posts, `docs/endless_sphere_study.md`): forum reports match our start surge, charge derate, 43/48 V currents and cut-offs, 59 V trip, PT1000 sensor and no-checksum image; eight reversing action items (A1–A8) and owner questions recorded. Owner confirmed his bike: M500 motor, M600 controller, 46.7; and that BESST accepted his relabelled file, which runs on the bike now; so the bike has the old (boot 89) bootloader (sections 1, 9, 10). Own check: none of the 46.2 parameter-block (`0x6011`/`0x6012`) byte runs occurs in any of the 35 controller images in the reference repo. No engine change. |
 | 2026-12-16 | Two-mode spec re-verified on all six: start-up data-init emulated (unlock flag cleared = locked at power-on), speed-limit getter has one caller (the speed taper) on every build, unlock suite 0 failures. Start-level rule added to section 6 and the `unlock.c` header (blobs rebuild byte-identical). |
 | 2026-12-16 | Pedal assist re-reversed: the outer function caps every level at its max in normal riding, adds an effort boost and a low-cadence blend; the curve's internal drop on L1-L2 only shows in the 300-cycle start window. `--pas-level-max-pct` now changes all three copies of each level max (it changed only the curve's copy before). New emulator `assist()` / `effort()`, sites `PAS_LIMIT`, tests L5-L7 (321 + 290 checks pass). Assist charts and the parameter doc redrawn with the full chain. |

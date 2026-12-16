@@ -235,6 +235,10 @@ None of these needs the bike. Results go into the KB.
 - **A5 — Second speed ceiling / BOOST.** Search for a fixed ~32 km/h cap, a boost
   ceiling or a throttle speed limit separate from the `0x3203` limit, and for any
   BOOST handling in the display frames. Matters for the unlocked mode.
+  **Done 2026-12-16 (KB sections 3, 10):** no second speed cap on any build; the limit
+  getter has one caller, the taper. Boost (display long press, `0x6300` byte 0 bit 5)
+  gives full demand above 25 km/h with no taper at all, so it bypasses the locked
+  mode; a fix is proposed. The forum's ~32 km/h is not a firmware cap in 46.7.
 - **A6 — Assist tail after pedalling stops.** Locate the ramp-down that sets the
   overrun (46.7 short, 46.8 ~1.5 s) and the start ramp; candidate patch knobs.
 - **A7 — Power-on voltage check.** Look for a switch-on maximum near 58 V (~2414
@@ -243,6 +247,11 @@ None of these needs the bike. Results go into the KB.
   with no limit ([#1781]); error 21 appears on some faults ([#245]–[#247], [#1161]).
   Check what 46.7 does with no speed pulses while the motor turns, since our unlock
   logic trusts the speed signal.
+  **Done 2026-12-16 (KB section 4):** a speed-sensor watchdog on all six builds raises
+  error 21 after ~1.5 s (motor fast) to ~14 s (motor slow) without wheel pulses, then
+  stops assist until pulses return; never while braking. Until it trips, speed reads 0,
+  so the limit and the locked throttle cap see 0 km/h. The forum report may come from
+  a sensor that still gave some pulses.
 
 ## Bricking and recovery notes
 
