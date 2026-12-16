@@ -41,6 +41,19 @@ ceiling on top.
   image too; their unit is not decoded yet.
 - The display switches on at level 1 and offers 0 to 5 (C240 manual).
 
+![Assist output by level](img/m600_48v_assist_levels.png)
+
+How to read it **[emulated]**: each level's assist rises with pedal input at a rate
+set by its gain. At the level's full-load point the output switches to the level's
+max output; on levels 1 and 2 that is lower than the curve just before it, on levels
+3 to 5 it is higher. The pedal input is in raw firmware units, because how it maps to
+real pedal force is not decoded yet.
+
+To soften a level, lower its gain. The max output only changes very hard pedalling,
+past the full-load point:
+
+![Level 1 with gain 7, 5 and 3](img/m600_48v_level1_gain.png)
+
 ## Speed and throttle
 
 | What | Stock value |
@@ -89,6 +102,8 @@ Resting voltage to charge %, **[emulated]**:
 The estimate has no sag compensation: under load the voltage drops and the estimate
 follows it down slowly, then climbs back after a rest **[emulated]**.
 
+![Charge estimate](img/m600_48v_charge_estimate.png)
+
 ## Power by charge level (charge derate)
 
 Power available as a share of full, **[emulated]**. A battery that sends no data is
@@ -120,6 +135,8 @@ Large-capacity class (reported capacity 12,000 or more):
 
 The capacity is in the battery's own CAN units (12,000 would be 12 Ah if it is mAh).
 
+![Charge derate, small-capacity class](img/m600_48v_charge_derate.png)
+
 ## Temperature protection
 
 Power available as a share of full, by the firmware's temperature reading
@@ -135,6 +152,8 @@ Power available as a share of full, by the firmware's temperature reading
 | 78–81 | 35 % | 150–154 | 50 % |
 | 82–150 | 0 % | 155–164 | 30 % |
 | | | 165 and up | 0 % |
+
+![Temperature fade](img/m600_48v_temperature_fade.png)
 
 - Controller sensor: NTC; motor sensor: PT1000. A controller reading above 150
   (sensor-fault range) gives 35 %.
