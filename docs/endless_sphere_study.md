@@ -207,8 +207,8 @@ because the field names may name our ROM constants.
   and boot-93 M600 only; not on 46.7 ([#1436], [#1437], [#1453], [#1755]).
 - A 600C display can write speed and wheel; settings persisted, and a display swap
   afterwards gave Error 30 ([#1785]).
-- Ready-made CAN boxes (K1 BlackBox: limit by magnet or "3 clicks", reset at power-on,
-  [#1489]) and DIY Arduino/ESP32 nodes do the street/offroad switch from outside
+- Ready-made CAN boxes (other 3rd party custom tool: limit by magnet or "3 clicks",
+  reset at power-on, [#1489]) and DIY CAN nodes do the street/offroad switch from outside
   ([#1303], [#1795]). M510/M560 need a power cycle before a new limit applies
   ([#1799]); on M500/M600 it applies on the fly ([#1271]).
 
@@ -261,13 +261,12 @@ None of these needs the bike. Results go into the KB.
 
 - OpenSourceEBike `Bafang_M500_M600` repo (upstream of our reference fork): CAN notes,
   connector PDF, BESST parameter doc, display schematics.
-- Luna "M600 Ludicrous V2" VESC controller: code in the VESC repo
-  (`hwconf/luna/m600/`), reads the stock torque sensor at `0x01F83100` ([#1589],
-  [#1858]). KiCad reverse in ES thread 127833.
-- stancecoke's open firmware for the newer GD32F303 Bafang controllers (ES thread
-  128869); not for our NXP boards ([#1881]). His note that those images carry a
-  32-byte version header before the code ([#1865]) mirrors our 0x4FE0 header.
-- CAN message list: github `gilesp1729/Babelfish` ([#1859]); other 3rd party custom tool (PR #1).
+- A replacement controller with its own firmware (other 3rd party custom tool) reads
+  the stock torque sensor at `0x01F83100` ([#1589], [#1858]).
+- Open firmware for the newer GD32F303 Bafang controllers (other 3rd party custom
+  tool); not for our NXP boards ([#1881]). Its author notes that those images carry a
+  32-byte version header before the code ([#1865]), which mirrors our 0x4FE0 header.
+- CAN message lists in two other 3rd party custom tools ([#1859]; PR #1).
 - Telegram development group `t.me/bafang_m500_m600_development` ([#1068]).
 
 [#51]: https://endless-sphere.com/sphere/threads/bafang-m500-m600-thread.100777/post-1501064
