@@ -10,7 +10,9 @@
  * Toggle:              enter the code stored in CFG (u = one level up, d = one
  *                      level down; default uuuudddduuuudddd) one press at a
  *                      time, with no pause of CFG.idle_frames (default 30 =
- *                      3 s) or more between presses. Any start level works.
+ *                      3 s) or more between presses. Start from a level that
+ *                      leaves room for the code's up and down runs (default
+ *                      code on a 0-5 display: level 0 or 1).
  *
  * All addresses below were found by reversing these builds (see the write-up).
  * Nothing here has been tested on hardware.
