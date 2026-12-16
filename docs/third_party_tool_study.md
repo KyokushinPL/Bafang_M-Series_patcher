@@ -52,8 +52,8 @@ was flashed.
   (speed, 0.1 km/h), `0x1D` (circumference), `0x1E` (wheel ×10), so it survives a
   power cycle. Wheel code: high 12 bits = whole inches, low nibble = tenths.
 - **Update announce `0x2000` is ignored by the running firmware** (an empty
-  function, all six) [checked]. Only the bootloader handles it, so an update has to
-  start at power-up. Not in the other tool. [needs bike]
+  function, all six) [checked]. So presumably only the bootloader handles it, at
+  power-up. [hypothesis, needs bike] Not in the other tool.
 - **Battery `0x3400`:** bytes 0–1 full capacity, 2–3 remaining, 4 RSOC %, 5 ASOC, 6 SOH.
   Our controller takes the charge % from byte 4 (if ≤ 100) and the capacity class from
   bytes 0–1 [checked].

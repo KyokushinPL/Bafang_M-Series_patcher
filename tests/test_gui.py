@@ -151,6 +151,12 @@ def cases(key):
         ("pas-gain", dict(gain=True, gain_v="8,10,12,14,16"), ["--pas-level-gain", "8,10,12,14,16"]),
         ("pas-max", dict(pmax=True, pmax_v="40,60,80,90,100"), ["--pas-level-max-pct", "40,60,80,90,100"]),
     ]
+    if m["START_CAP"]:
+        c += [("start-cap", dict(sw=True, sw_v="20, 40, 60, 80, 90"), ["--start-window-max-pct", "20,40,60,80,90"]),
+              ("start-len", dict(swl=True, swl_v="1.5"), ["--start-window-s", "1.5"]),
+              ("start-off", dict(swl=True, swl_v="0"), ["--start-window-s", "0"]),
+              ("start-both", dict(sw=True, sw_v="10,30,50,70,90", swl=True, swl_v="2.0"),
+               ["--start-window-max-pct", "10,30,50,70,90", "--start-window-s", "2.0"])]
     if m["DERATE_OK"]:
         c += [("derate-steps", dict(derate="steps", t1="15", p1="74", t2="10", p2="37", t3="5", p3="30"),
                ["--charge-steps", "15:74,10:37,5:30"]),
@@ -196,6 +202,33 @@ def test_build(app, key, src, exact):
           pa_state == ({"normal"} if m["PA_OK"] else {"disabled"}), str(pa_state))
     if not m["DERATE_OK"]:
         check(tag + "/derate-note", "derate note shown", "Not available" in app.derate_note.cget("text"))
+    sw_state = {str(w.cget("state")) for w in (app.row_lbl["sw"], app.row_entry["sw"],
+                                                app.row_lbl["swl"], app.row_entry["swl"])}
+    check(tag + "/sw-ui", "start-window cap and length %s" % ("enabled" if m["START_CAP"] else "disabled, with a note"),
+          sw_state == ({"normal"} if m["START_CAP"] else {"disabled"})
+          and ("not available" in app.sw_hint.cget("text")) == (m["START_CAP"] is None), str(sw_state))
+    want_s = "%.1f" % (s["start_s"] or 0)
+    check(tag + "/sw-stock", "start-window rows off, showing stock values (cap 100 each, length %s s)" % want_s,
+          not app.v["sw"].get() and not app.v["swl"].get()
+          and app.v["sw_v"].get() == "100,100,100,100,100" and app.v["swl_v"].get() == want_s
+          and "stock 100,100,100,100,100" in app.row_lbl["sw"].cget("text")
+          and ("stock %s" % want_s) in app.row_lbl["swl"].cget("text"),
+          "%s | %s" % (app.v["sw_v"].get(), app.v["swl_v"].get()))
+    if m["START_CAP"]:
+        app.v["pmax_v"].set("25,45,65,85,95")
+        app.v["sw"].set(True)
+        check(tag + "/sw-prefill", "ticking the start-window cap copies the max row; summary lists it",
+              app.v["sw_v"].get() == "25,45,65,85,95" and "start-window cap" in app.summary_lbl.cget("text"))
+        app.set_stock()
+        app.v["sw_v"].set("10,20,30,40,50")
+        app.v["sw"].set(True)
+        check(tag + "/sw-typed", "ticking keeps start-window values the rider typed",
+              app.v["sw_v"].get() == "10,20,30,40,50")
+        app.set_stock()
+        app.v["swl"].set(True)
+        check(tag + "/swl-summary", "summary lists the start-window length",
+              "start-window length" in app.summary_lbl.cget("text"))
+        app.set_stock()
 
     # summary line and tab markers follow the fields
     check(tag + "/summary-none", "summary says no changes after Open",
@@ -230,6 +263,17 @@ def test_build(app, key, src, exact):
             asked = [b for b in boxes if b[0] == "ask"]
             check("%s/%s-sizebox" % (tag, name), "size confirm %s" % ("asked" if big else "not asked"),
                   bool(asked) == big)
+    if m["START_CAP"] and bp.output_size(key, True, True) > bp.LARGEST_OFFICIAL:
+        both = dict(unlock=True, sw=True, sw_v=f["pmax_v"])     # the cap at the max row's values
+        data, written, boxes = run_gui(app, both, [False])
+        check(tag + "/sw-size-no", "unlock + start-window cap is %d B (over %d): 'No' writes nothing"
+              % (bp.output_size(key, True, True), bp.LARGEST_OFFICIAL),
+              data is None and written is None and any(b[0] == "ask" for b in boxes))
+        check(tag + "/sw-size-note", "size note names the start-window cap",
+              "start-window cap" in app.size_lbl.cget("text"))
+        data, _, boxes = run_gui(app, both, [True])
+        check(tag + "/sw-size-yes", "'Yes' writes the same as the CLI (cap = the max row)",
+              data is not None and data == cli(src, ["--unlock", "--start-window-max-pct", f["pmax_v"]]))
     if s["unlock_size"] > bp.LARGEST_OFFICIAL:
         data, written, boxes = run_gui(app, dict(unlock=True), [False])
         check(tag + "/size-no", "size confirm 'No' writes nothing", data is None and written is None)
@@ -255,7 +299,12 @@ def test_build(app, key, src, exact):
                          ("bad-amps-high", dict(amps=True, amps_v=str(s["current_max"] + 10))),
                          ("bad-lv", dict(lv=True, lv_r="10", lv_s="11", lv_b="12")),
                          ("bad-unlock-speed", dict(unlock=True, spd=True, spd_v="32")),
-                         ("bad-levels", dict(thr_lvl=True, thr_lvl_v="40,55,70"))):
+                         ("bad-levels", dict(thr_lvl=True, thr_lvl_v="40,55,70"))) + (
+                         (("bad-start-len", dict(swl=True, swl_v="5.5")),
+                          ("bad-start-step", dict(swl=True, swl_v="1.25")),
+                          ("bad-start-off-cap", dict(sw=True, swl=True, swl_v="0")),
+                          ("bad-start-cap", dict(sw=True, sw_v="35,55,76,88,101")),
+                          ("bad-start-cap-inf", dict(sw=True, sw_v="inf,55,76,88,1e309"))) if m["START_CAP"] else ()):
         big = "unlock" in fields and s["unlock_size"] > bp.LARGEST_OFFICIAL
         data, written, boxes = run_gui(app, fields, [True] if big else [])
         check("%s/%s" % (tag, name), "refused with an error, nothing written",
