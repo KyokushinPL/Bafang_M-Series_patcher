@@ -1,0 +1,182 @@
+"""Unicorn emulators for the battery, charge-derate and per-level assist code of
+all six supported builds. Each function runs the image's own code.
+
+Ported from the M600-46.7-only m600-toolkit emulators. Per-build function
+addresses were found by signature search against 46.7 and by following the BL
+calls between them; the M500 48/43 V builds keep two object pointers 4 bytes
+further on (CAN +0x80 instead of +0x7C, sensor list +0x20/+0x24 instead of
++0x1C/+0x20), and M500 36 V keeps the PAS config pointer at +0x98 instead of
++0x9C. tests/run_all.py checks every emulator against the stock values stored
+in each image before it trusts it for patched images.
+
+Load this file by path (importlib), never by putting its folder on sys.path.
+"""
+import struct
+
+from unicorn import Uc, UC_ARCH_ARM, UC_MODE_THUMB, UC_MODE_MCLASS, UC_HOOK_CODE
+from unicorn.arm_const import UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_SP, UC_ARM_REG_LR, UC_ARM_REG_PC
+
+B = 0x4FE0                       # file offset = flash - B
+STOP = 0x3FF00                   # unused flash, used as return address
+K = 9842 / 4096 / 100            # volts per voltage count
+
+_M600 = dict(vcut=0x95EA, vback=0x9632, soc_tab=0x6164, son=0x572E, est=0x6286, est2=0x645E,
+             derate=0x151F6, pas=0x13CA2, tq=0x13C20, band=0x13BE8, thrcap=0xAADE, state=0x94E0,
+             can_sub=0x7C, can_vobj=0x1C, can_iobj=0x20, pas_cfg=0x9C)
+_M500 = dict(_M600, vcut=0x96EA, vback=0x9732, soc_tab=0x6198, son=0x5730, est=0x62BC, est2=0x6496,
+             derate=0x154AE, pas=0x13F5A, tq=0x13ED8, band=0x13EA0, thrcap=0xAE46, state=0x95E0,
+             can_sub=0x80, can_vobj=0x20, can_iobj=0x24)
+SITES = {
+    "m600": _M600, "m643": _M600, "m636": _M600,
+    "m500": _M500,
+    "m543": dict(_M500, derate=None, pas=0x13E8E, tq=0x13E0C, band=0x13DD4, thrcap=0xADFE),
+    "m536": dict(_M600, derate=0x15316, pas=0x13E46, tq=0x13DC4, band=0x13D8C, pas_cfg=0x98),
+}
+
+
+def _uc(img):
+    mu = Uc(UC_ARCH_ARM, UC_MODE_THUMB | UC_MODE_MCLASS)
+    mu.mem_map(0, 0x40000)
+    mu.mem_write(B, bytes(img[:0x40000 - B]))
+    mu.mem_map(0x1FFF0000, 0x20000)          # SRAM and scratch objects
+    return mu
+
+
+def _call(mu, fn, r0, r1=None, hooks=None, count=200000):
+    mu.reg_write(UC_ARM_REG_SP, 0x2000F000)
+    mu.reg_write(UC_ARM_REG_R0, r0 & 0xFFFFFFFF)
+    if r1 is not None:
+        mu.reg_write(UC_ARM_REG_R1, r1 & 0xFFFFFFFF)
+    mu.reg_write(UC_ARM_REG_LR, STOP | 1)
+    mu.emu_start(fn | 1, STOP, count=count)
+    return mu.reg_read(UC_ARM_REG_R0)
+
+
+# ---------------------------------------------------------------- battery voltage
+VOBJ, CAN, SUB = 0x20001000, 0x20002000, 0x20003000
+
+
+class Battery:
+    """Voltage monitor (cut / back-on checks), charge-estimate table, switch-on check
+    and the no-data charge-estimate loop of one image."""
+
+    def __init__(self, img, key, model):
+        self.s, self.m = SITES[key], model
+        self.mu = _uc(img)
+
+    def setup(self, counts, mode):
+        mu, s = self.mu, self.s
+        mu.mem_write(VOBJ + 0x3C, struct.pack("<I", self.m["VOLT_CFG"]))
+        mu.mem_write(VOBJ + 0x10, bytes([0, mode]))           # record 0, mode (0 rest, 1 riding)
+        mu.mem_write(VOBJ + 0x18, struct.pack("<i", counts))  # measured voltage
+        mu.mem_write(CAN + s["can_sub"], struct.pack("<I", SUB))
+        mu.mem_write(SUB + 0x5B8, struct.pack("<I", self.m["SOC_CFG"]))
+        mu.mem_write(CAN + 0x3C + s["can_vobj"], struct.pack("<I", VOBJ))
+
+    def thresholds(self, lo, hi):
+        """{mode: (cut, back)}: lowest count that is not below the cut, lowest that is back on."""
+        res = {}
+        for mode in (0, 1):
+            cut = back = None
+            for c in range(lo, hi):
+                self.setup(c, mode)
+                if cut is None and _call(self.mu, self.s["vcut"], VOBJ) == 0:
+                    cut = c
+                if back is None and _call(self.mu, self.s["vback"], VOBJ) == 1:
+                    back = c
+                if cut is not None and back is not None:
+                    break
+            res[mode] = (cut, back)
+        return res
+
+    def table_pct(self, volts):
+        self.setup(int(volts / K + 0.5), 0)
+        return _call(self.mu, self.s["soc_tab"], CAN)
+
+    def switch_on(self, volts):
+        """(estimate at switch-on, voltage-table %) for a pack at `volts`."""
+        self.setup(int(volts / K + 0.5), 0)
+        _call(self.mu, self.s["son"], CAN)
+        return self.mu.mem_read(SUB + 0x2D4 + 0x16, 1)[0], _call(self.mu, self.s["soc_tab"], CAN)
+
+
+class ChargeSim:
+    """The no-data charge estimate as the main loop runs it (est, then est2 with 20)."""
+    SYS, IOBJ, ICFG = 0x20004000, 0x20004100, 0x20004200
+
+    def __init__(self, img, key, model, volts):
+        self.b = Battery(img, key, model)
+        mu, s = self.b.mu, self.b.s
+        self.b.setup(int(volts / K + 0.5), 0)
+        mu.mem_write(CAN + 0x3C + 8, struct.pack("<I", self.SYS))
+        mu.mem_write(CAN + 0x3C + s["can_iobj"], struct.pack("<I", self.IOBJ))
+        mu.mem_write(self.IOBJ + 0x40, struct.pack("<I", self.ICFG))
+        mu.mem_write(self.ICFG + 4, struct.pack("<i", 4096))
+        mu.mem_write(SUB + 0x1FA, b"\x01")                    # set at boot
+        _call(mu, s["son"], CAN)
+
+    def est(self):
+        return self.b.mu.mem_read(SUB + 0x2D4 + 0x16, 1)[0]
+
+    def run(self, volts, current, loops):
+        mu, s = self.b.mu, self.b.s
+        out = raw = None
+        for _ in range(loops):
+            mu.mem_write(VOBJ + 0x18, struct.pack("<i", int(volts / K + 0.5)))
+            mu.mem_write(self.IOBJ + 0x14, struct.pack("<i", current))
+            if mu.mem_read(SUB + 0x1F9, 1)[0] == 0:           # no Bafang battery frame
+                _call(mu, s["est"], CAN)
+            _call(mu, s["est2"], CAN, 20)
+            out, raw = mu.mem_read(VOBJ + 0x10 + 0x1C, 1)[0], mu.mem_read(SUB + 0x2D4 + 0x18, 1)[0]
+        return out, raw
+
+
+# ---------------------------------------------------------------- charge derate
+def derate(img, key, soc, temp=0, cap=0, demand=4096):
+    """Output of the charge-derate stage for a demand of `demand` (of 4096)."""
+    fn = SITES[key]["derate"]
+    if fn is None:
+        raise ValueError("no charge-derate emulation for " + key)
+    mu = _uc(img)
+    this, vobj, scr = 0x20001000, 0x20002000, 0x20003000
+    mu.mem_write(this + 0x24 + 0xC, struct.pack("<I", vobj))
+    mu.mem_write(this + 0x64, struct.pack("<I", scr))
+    mu.mem_write(vobj + 0x2C, bytes([soc]))
+    mu.mem_write(vobj + 0x28 + 0x10, struct.pack("<h", temp))
+    mu.mem_write(vobj + 0x10 + 0x18, struct.pack("<H", cap))
+    return _call(mu, fn, this, demand, count=5000)
+
+
+# ---------------------------------------------------------------- per-level assist
+def _fake(mu, table):
+    def code(uc, addr, size, ud):
+        if addr in table:
+            v = table[addr](uc)
+            if v is not None:
+                uc.reg_write(UC_ARM_REG_R0, v)
+            uc.reg_write(UC_ARM_REG_PC, uc.reg_read(UC_ARM_REG_LR))
+    mu.hook_add(UC_HOOK_CODE, code)
+
+
+def pas(img, key, model, level, torque, boost=4096):
+    """Pedal-assist demand (of 4096) at `level` for torque helper output `torque`."""
+    s = SITES[key]
+    mu = _uc(img)
+    obj, r5 = 0x20001000, 0x20002000
+    _fake(mu, {s["tq"]: lambda uc: torque, s["band"]: lambda uc: boost})
+    mu.mem_write(obj + 0x64, struct.pack("<I", r5))
+    mu.mem_write(r5 + s["pas_cfg"], struct.pack("<I", model["PAS_CFG"]))
+    mu.mem_write(r5, bytes([level]))
+    return _call(mu, s["pas"], obj, 0, count=500000)
+
+
+def thr(img, key, level):
+    """Throttle cap (of 4096) at assist `level`."""
+    s = SITES[key]
+    mu = _uc(img)
+
+    def state(uc):                    # fills [r0] with the state word; level in bits 6..9
+        uc.mem_write(uc.reg_read(UC_ARM_REG_R0), struct.pack("<I", level << 6))
+        return None
+    _fake(mu, {s["state"]: state})
+    return _call(mu, s["thrcap"], 0x20001000, count=10000)
