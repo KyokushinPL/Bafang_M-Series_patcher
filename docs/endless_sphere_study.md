@@ -3,7 +3,7 @@
 Study of the whole forum topic
 [Bafang M500/M600 thread](https://endless-sphere.com/sphere/threads/bafang-m500-m600-thread.100777/)
 (77 pages, 1,912 posts, 2019-06-12 to 2026-10-18), read on 2026-12-16 and compared
-with `docs/knowledge_base.md` (KB) and `docs/openbafangtool_study.md` (PR #1).
+with `docs/knowledge_base.md` (KB) and the other 3rd party custom tool study (PR #1).
 
 **Everything below from the forum is an untested user report.** It is noted, never
 relied on. Nothing here changes the engine, and nothing was flashed. Items marked
@@ -267,7 +267,7 @@ None of these needs the bike. Results go into the KB.
 - stancecoke's open firmware for the newer GD32F303 Bafang controllers (ES thread
   128869); not for our NXP boards ([#1881]). His note that those images carry a
   32-byte version header before the code ([#1865]) mirrors our 0x4FE0 header.
-- CAN message list: github `gilesp1729/Babelfish` ([#1859]); OpenBafangTool (PR #1).
+- CAN message list: github `gilesp1729/Babelfish` ([#1859]); other 3rd party custom tool (PR #1).
 - Telegram development group `t.me/bafang_m500_m600_development` ([#1068]).
 
 [#51]: https://endless-sphere.com/sphere/threads/bafang-m500-m600-thread.100777/post-1501064
