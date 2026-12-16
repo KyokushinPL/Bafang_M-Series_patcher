@@ -34,6 +34,8 @@ Last updated: 2026-12-16. Home: `docs/knowledge_base.md` in the private
   parameters (template for the other five builds, once the owner is happy with it).
 - **`docs/third_party_tool_study.md`** — what an other 3rd party custom tool offers
   us (third-party, unverified, with our own checks).
+- **`docs/endless_sphere_study.md`** — study of the Endless Sphere M500/M600 forum
+  topic: what matches us, what doesn't, action items A1–A8 (untested user reports).
 - **Changelog.**
 
 Status tags used below: **[verified]** = checked by an emulator run or a byte
@@ -105,12 +107,17 @@ python3 -I bafangpatch.py STOCK_46.7.bin OUT-UNTESTED.bin --unlock \
 - **Integrity:** the controller image carries **no checksum**, the firmware never
   checks itself, and the over-CAN update sends none. A patched image therefore
   flashes without a checksum fix-up. The bootloader is not in the dump, so a
-  post-upload check can't be fully ruled out. [reversed]
+  post-upload check can't be fully ruled out. [reversed] Owner report
+  (2026-12-16): his bike runs his label-edited 46.7 file, so the bootloader accepts
+  an image whose label bytes differ from stock. A code patch is still untested on
+  the bike.
 - **Bootloader generations:** the six supported images are the old format. The
   repo also holds a 2023+ M600 image ("new bootloader") whose header is
   `93 69 82 00 40 …` (boot3.0, 74,010 B); the M510 boot3.0 images keep a CRC-16 in
-  the header. The tool does not support boot3.0. **Check which bootloader the bike
-  has before any flash.** [needs bike]
+  the header. The tool does not support boot3.0. **Owner's bike: old format**
+  (owner report 2026-12-16: the file running on it starts `89 45 82`; forum users
+  report that boot-93 controllers refuse old-format files). Check again before
+  flashing any other bike.
 - **Free space:** the image has no internal gap of 0xFF/0x00 large enough for the
   unlock blob (checked on M500 15.8), so the blob is appended after the image.
   [verified 2026-12-15]
@@ -287,6 +294,25 @@ m536: +0x7C) and the voltage / current objects at +0x20 / +0x24 (others +0x1C /
   10.0, m536 17.0 A). Absent on m543. **RISKY:** too much advance makes the motor
   hotter and weaker past its best point, can push voltage up at high revs, and can
   run rough. Tool range 0–25° and 1–60 A. [reversed; needs bike]
+- **Ride chain** (ride function m600 `0x14D38`, same structure on all six). Pedal
+  assist: PAS demand → speed taper → charge derate → controller temperature → motor
+  temperature. Throttle: per-level cap → taper → the same three → throttle soft
+  start (m600 `0x157AC`: 50–85 % until a motor-speed value reaches 46). Walk mode
+  only below 6.1 km/h. The speed-limit getter has exactly one caller (the taper) on
+  all six builds, and no other stage uses wheel speed, so there is **no second speed
+  cap** (no ~32 km/h limit) in 46.7 and the other five. [reversed 2026-12-16, all six]
+- **Boost** (display long press; the owner confirmed it from the display manual):
+  `0x6300` byte 0 bit 5 sets state bit 19. With that bit set, speed ≥ 25.0 km/h,
+  level ≥ 1 and the throttle not in use, the ride function sends **full demand
+  (4096) with no PAS curve, no speed taper and no controller-temperature stage**
+  (charge derate and motor temperature still apply). Boost therefore has no speed
+  limit at all. Same code on all six builds. **It bypasses the locked mode and the
+  unlocked safety limit**: no unlock hook sits on this path (section 10).
+  [reversed 2026-12-16, all six]
+- **PAS band above 60 km/h:** the band lookup runs past its last threshold and
+  returns the low 16 bits of the object pointer, a fixed but meaningless
+  multiplier. In normal riding the outer function still caps assist at the level
+  max, so it cannot go above the level max. [reversed 2026-12-16]
 
 ## 4. Derating and protection
 
@@ -311,6 +337,21 @@ m536: +0x7C) and the voltage / current objects at +0x20 / +0x24 (others +0x1C /
   estimate reads 0 % exactly at the new riding cut. [verified 2026-12-16, R4/B3]
 - **Over-voltage trip:** > 59.18 V, clears < 57.19 V on M600 48 V (display error
   07). The tool never touches it. [verified M600, toolkit S6/A4]
+- **Speed-sensor watchdog (display error 21)** (method m600/m643/m636 `0x131AC`,
+  m500 `0x13464`, m543 `0x13394`, m536 `0x13350`; called from the 10 ms status
+  task). It counts while the controller is in the riding state (12), a motor-speed
+  value is ≥ 10 and a wheel-speed channel reads 0. It trips after 146 calls (~1.5 s)
+  with the motor value ≥ 200, and after 290 / 506 / 794 / 1154 / 1442 calls below
+  200 / 150 / 100 / 50 / 20 (up to ~14.4 s); in walk mode 234–2322. It never counts
+  with the motor value < 10, and never trips while the brake is held. The caller
+  passes 400 (walk 1000) but truncates it to 8 bits (144 / 232), a stock bug that
+  shortens the intended timeouts. On a trip: fault bit 21 → error 21; the start
+  check refuses any fault, so the run request drops and the riding state goes to
+  the stop sequence. It latches until both wheel-speed channels pulse again.
+  **Until it trips, speed reads 0**, so the speed limit and the locked throttle cap
+  see 0 km/h: full assist and throttle for ~1.5–14 s. Timing assumes the usual
+  8 MHz crystal (core 80 MHz, SysTick reload 40,000 = 0.5 ms, status task every 20th
+  tick). [timeouts emulated 2026-12-16 on all six; stop path reversed]
 - **Charge derate** (m600 0x151F6): state of charge × battery temperature band ×
   capacity class. A battery that sends no data reads as 0 °C, so the cold rows
   apply and the cap starts around 30–40 % charge — the "goes weak too early"
@@ -372,9 +413,9 @@ controller's own decode matches this layout. [verified 2026-12-16, disassembly]
   (0 → 25.00 km/h), wheel code (high 12 bits inches, low nibble tenths; 0 or `FF FF`
   → 28.0"), circumference mm (0 → 2232). Stored as params `0x1C` (speed, 0.1 km/h),
   `0x1D`, `0x1E`, so it survives a power cycle; acked with op 2. [reversed]
-- `0x2000` (update announce) calls an empty function in the application on all six,
-  so only the bootloader can take an update, i.e. at power-up. [verified 2026-12-16,
-  disassembly; bootloader behaviour needs bike]
+- `0x2000` (update announce) calls an empty function in the application on all six.
+  [verified 2026-12-16, disassembly] So only the bootloader can take an update,
+  presumably at power-up. [hypothesis, needs bike; open question in section 10]
 - Battery `0x3400` (source 4): bytes 0–1 capacity (→ charge-derate class, section 4),
   2–3 remaining, byte 4 charge % (used if ≤ 100). [reversed]
 - Third-party notes on these frames: `docs/third_party_tool_study.md`.
@@ -562,8 +603,17 @@ real Windows PC. [needs bike]
   plan of two per-family apps.
 - The owner's custom M600 48 V file (label-edited 46.7) must be accepted as M600
   48 V input (2026-12-16).
+- The owner relabelled that file only as a test, and BESST accepted it (owner,
+  2026-12-16): BESST does not refuse a file whose label bytes differ from stock.
+  That relabelled file is what runs on the bike now.
 - Workspace: the private Bafang_M-Series_patcher repo holds all code and docs
   (2026-12-16). Firmware files and the custom file stay out of it.
+- **Owner's bike (confirmed by the owner 2026-12-16):** M500 motor with an M600
+  controller running 46.7. So the M600 builds and the 15873 current scale apply.
+  The M500 gearbox still has its plastic gear (owner, 2026-12-16), so keep the
+  current modest: the owner preset keeps the stock 18 A, which he rides today.
+- Boost stays as stock (2026-12-16): the unlock does not block it, so a boost long
+  press still gives full power above 25 km/h in locked mode (section 3).
 - Nothing flashed to a bike yet.
 - Use only our own reversing and the provided documents (2026-12-15).
 
@@ -593,8 +643,11 @@ Open questions:
   offset?
 - **M500 48 V size:** 75,476 B with the unlock, above any official image. Accept
   the risk, or find space inside the image?
-- **Bootloader:** old or 2023+ (boot3.0) on the owner's bike? The tool supports
-  only the old format.
+- ~~**Bootloader:** old or 2023+ (boot3.0) on the owner's bike?~~ Answered
+  2026-12-16: old format (section 1).
+- **Boost bypasses the locked mode** (found 2026-12-16): a boost long press gives
+  full power above 25 km/h with no speed limit, in locked mode too (section 3).
+  Owner decided 2026-12-16 to leave boost as stock (section 9).
 - After switch-on, the toggle's `last` level starts at 0, so the first level
   frame (level 1) counts as one "up" press. Harmless today; keep it in mind.
 - `0x32FE` from BESST stores two bytes (params `0x49`/`0x4A`); purpose unknown.
@@ -618,8 +671,8 @@ Open questions:
 2. ~~One GUI for all six builds, phase-advance confirm~~ (done 2026-12-16).
 3. ~~Tests on all six builds~~ (done 2026-12-16); CI runs them on every push.
 4. Run `BafangPatcher.exe` on a real Windows PC.
-5. Decide the 36 V record handling, the M500 48 V size issue and the bootloader
-   check (section 10).
+5. Decide the 36 V record handling and the M500 48 V size issue (section 10). The
+   bootloader check is done: old format on the owner's bike (2026-12-16).
 6. On the bike: prove the re-flash path with stock → stock first, then a minimal
    single-option patch, then the unlock.
 7. Custom firmware goals beyond patching (button-driven limit/throttle control,
@@ -654,12 +707,15 @@ Untested third-party data (noted, not used): the repo's `Firmwares/Readme.md`
 "Information after Diffing"; the repo's `BESST Parameter 6011-6012-6017-6018.md`
 (parameter blocks our builds don't handle);
 an other 3rd party custom tool (BESST USB and CAN protocol code; study in
-`docs/third_party_tool_study.md`).
+`docs/third_party_tool_study.md`); the Endless Sphere
+"Bafang M500/M600 thread", all 1,912 posts (study in `docs/endless_sphere_study.md`).
 
 ## Changelog
 
 | Date       | Change |
 |------------|--------|
+| 2026-12-16 | Forum study checks A5/A8 (section 3, 4, 10). No second speed cap in the ride chain on any build (the limit getter has one caller). Boost (display long press) gives full demand above 25 km/h with no taper, bypassing the locked mode; owner decided to leave it as stock. Speed-sensor watchdog (error 21) decoded and emulated on all six: trips after ~1.5–14 s without wheel pulses, then stops assist; until then speed reads 0. PAS band above 60 km/h returns a stray multiplier, still capped at the level max. |
+| 2026-12-16 | Endless Sphere "Bafang M500/M600 thread" studied (all 1,912 posts, `docs/endless_sphere_study.md`): forum reports match our start surge, charge derate, 43/48 V currents and cut-offs, 59 V trip, PT1000 sensor and no-checksum image; eight reversing action items (A1–A8) and owner questions recorded. Owner confirmed his bike: M500 motor, M600 controller, 46.7; and that BESST accepted his relabelled file, which runs on the bike now; so the bike has the old (boot 89) bootloader (sections 1, 9, 10). Own check: none of the 46.2 parameter-block (`0x6011`/`0x6012`) byte runs occurs in any of the 35 controller images in the reference repo. No engine change. |
 | 2026-12-16 | Other 3rd party custom tool studied (`docs/third_party_tool_study.md`). Own checks: CAN ID layout and the BESST services the controller answers (section 5); no `0x6011`–`0x6018` handler on any build; `0x3203` stores the limit (params `0x1C`–`0x1E`); the application ignores `0x2000`. Correction: the charge derate has a third capacity class (6,000–9,999, harsher), emulated on five builds (section 4, parameter doc). |
 | 2026-12-16 | Two-mode spec re-verified on all six: start-up data-init emulated (unlock flag cleared = locked at power-on), speed-limit getter has one caller (the speed taper) on every build, unlock suite 0 failures. Start-level rule added to section 6 and the `unlock.c` header (blobs rebuild byte-identical). |
 | 2026-12-16 | Pedal assist re-reversed: the outer function caps every level at its max in normal riding, adds an effort boost and a low-cadence blend; the curve's internal drop on L1-L2 only shows in the 300-cycle start window. `--pas-level-max-pct` now changes all three copies of each level max (it changed only the curve's copy before). New emulator `assist()` / `effort()`, sites `PAS_LIMIT`, tests L5-L7 (321 + 290 checks pass). Assist charts and the parameter doc redrawn with the full chain. |
