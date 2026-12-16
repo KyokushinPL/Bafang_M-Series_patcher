@@ -51,10 +51,12 @@ images; everything else is a forum claim. A link like [#994] opens that post
    builds and the 15873 current scale apply, but the current limit should stay
    modest for the M500 plastic gear (you used 15 A firmware first, then 46.7, which
    peaked at about 17 A and rarely 20 A, [#1189]).
-2. Your custom file carries the label `CRX10NC4810i142015.5` (an M500 48 V 10 A
-   identity, [#767], [#768], [#1484]) on 46.7 M600 code. Was it relabelled so BESST
-   accepts it for the M500 motor's serial ([#291], [#563])? That tells us whether a
-   patched stock 46.7 would be refused by your BESST login.
+2. ~~Was your custom file relabelled so BESST accepts it?~~ **Answered 2026-12-16:
+   relabelled only as a test (label `CRX10NC4810i142015.5`, an M500 48 V 10 A
+   identity, [#767], [#768], [#1484], on 46.7 M600 code), and BESST accepted it.**
+   So BESST does not refuse a file whose label bytes differ from stock, which fits
+   "no checksum" ([#628], [#720]) and the serial check reported in [#291], [#563]
+   not covering the label.
 3. Your controller came with 46.x code, so it should be a **boot 89** board (the
    only kind our tool supports). The KB still lists the bootloader as "needs bike";
    the first byte of the file BESST shows for your controller settles it (0x89).
