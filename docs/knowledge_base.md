@@ -299,7 +299,8 @@ m536: +0x7C) and the voltage / current objects at +0x20 / +0x24 (others +0x1C /
     of the M600 value below the level max; the max itself is unchanged. Its throttle
     caps are ×0.92 too (ride function, after the cap lookup). [emulated 2026-12-16;
     the earlier "on L5 ×0.92 after 200 cycles" reading was backwards. The repo
-    emulator's m536 `assist()` starts after this stage, so it shows m536 at ×1.0.]
+    emulator's m536 `assist()` starts after this stage, so it shows m536 at ×1.0;
+    open item in section 10.]
   - Start window measured (m600 and m543 alike, 80 rpm, start-window peak vs riding,
     % of full demand) [emulated 2026-12-16]. Stock: L1 at 2,400 / 2,800 mV gives
     34–41 / 42–51 % (5–15 km/h) vs 35 % riding; L2 48–57 / 59–71 % vs 55 %; L3–L5
@@ -401,8 +402,10 @@ m536: +0x7C) and the voltage / current objects at +0x20 / +0x24 (others +0x1C /
   5/10/20/40 %; ≥ 10 °C 30/60 % up to 10/20 % (same on m600/m643/m636/m500/m536;
   m543 not emulated) [verified 2026-12-16; class 8 and the below −10 °C band were
   missed before]. `--charge-steps` changes only the class 10 0–9 °C row; `warm`
-  uses the ≥ 10 °C row at every temperature, for every class (all four bands);
-  `off` leaves only the 0 % cut.
+  uses the ≥ 10 °C row at every temperature, for every class (all four bands), so it
+  also drops the cold caps of a battery that reports a real sub-zero temperature (a
+  user-chosen override: a −15 °C pack then gets the warm caps); `off` leaves only the
+  0 % cut.
 - **Charge estimate without battery data** (0x6286): voltage → % via 0x6164 and
   the `SOC_CFG` table. No sag compensation. It rises toward the reading when the
   reading is well above it and ticks down slowly otherwise. [emulator B9 on M600]
@@ -715,6 +718,10 @@ Open questions:
   for m536 read ~8 % high). [needs bike or hardware]
 - The current limit word carries a fixed ~1 A on top of the stored limit (section 2).
   Does the measured current carry the same offset? [needs bike]
+- **Repo emulator, m536 assist:** `emu/emulators.py` runs m536's outer function from
+  `0x14584`, after its ×0.92 stage at `0x14534`, so `assist()` gives M500 36 V assist
+  at ×1.0 (the tests don't catch it). Fix it before using the emulator for M500 36 V
+  numbers, for example the planned per-build parameter docs.
 - The engine keeps state in module globals and exits via `sys.exit`; a Model
   object with exceptions would make the GUI and tests sturdier.
 

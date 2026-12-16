@@ -167,6 +167,9 @@ temperature can get there:
 | 21–50 % | 50 % |
 | 51 % and up | 83 % |
 
+`--battery-derate warm` treats every battery as 10 °C or warmer, so it removes this cap
+and the −10 to −1 °C one too, also for a battery that reports a real cold temperature.
+
 Standard class (reported capacity under 6,000 or 10,000–11,999; also every battery that sends no data):
 
 | Charge | −10 to −1 °C | 0–9 °C | 10 °C and warmer |
