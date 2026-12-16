@@ -1,0 +1,153 @@
+# Bafang M-Series patcher (M500 / M600)
+
+One application that patches the controller firmware of all six supported Bafang
+M500 and M600 builds. Open a firmware file, pick options, press Generate. The
+window and the command line run the same engine, so every check and refusal is the
+same in both.
+
+> **Nothing here has been tested on a bike.** Every output is UNTESTED. Keep the
+> unmodified stock file and a working way to re-flash it before you flash anything.
+
+## What's here
+
+- `bafanggui.pyw` — the window (tkinter). Built into `BafangPatcher.exe` for Windows.
+- `bafangpatch.py` — the patch engine and command line. One `MODELS` table holds every
+  address for all six builds. Standard library only.
+- `emu/emulators.py` — runs the firmware's own battery, derate, pedal-assist and
+  throttle code in Unicorn, for the tests.
+- `unlock/` — C source of the key-code unlock blob, its build script, the built blobs
+  and the emulator test (`test_unlock.py`). The engine already embeds the built blobs.
+- `tests/` — `run_all.py` (engine, 312 checks), `test_gui.py` (window, 291 checks),
+  `fetch_stock.py` (downloads the six stock images) and `TEST_MATRIX.md`.
+- `disasm.py` — the Capstone disassembler used for the `.asm` listings.
+- `docs/knowledge_base.md` — everything we know about these controllers: hardware,
+  addresses per build, derating, CAN, unlock design, verification status, decisions.
+  **Read this before changing the engine.**
+- `.github/workflows/build.yml` — runs the tests and builds the Windows exe on GitHub.
+
+## Supported firmware
+
+| Key | Build | Stock file | Size (bytes) | sha256 |
+|---|---|---|---|---|
+| m600 | M600 48 V (46.7) | CRX10NC4818i132046.7-28-2230-20201121.bin | 74,298 | 4dd80a40... |
+| m643 | M600 43 V (45.7) | CRX10NC4320i132045.7-28-2230-20200115.bin | 74,298 | ae6abf85... |
+| m636 | M600 36 V (47.7) | CRX10NC3625i132047.7-28-2230-20201121.bin | 74,298 | 978838a9... |
+| m500 | M500 48 V (15.8) | CRX10NC4813i142015.8-28-2230-20210805.bin | 74,994 | d343d6b6... |
+| m543 | M500 43 V (43.9) | CRX10NC4315i142043.9-20-1652-20220408.bin | 74,506 | 2f43cef6... |
+| m536 | M500 36 V (17.7) | CRX10NC3617i142017.7-28-2230-20200911.bin | 74,414 | 125441fb... |
+
+The stock files are in the public
+[Bafang_M500_M600](https://github.com/KyokushinPL/Bafang_M500_M600) repo under
+`Firmwares/Official/Motor` (M600: the "old bootloader" folder). Newer boot3.0 images
+(2023 and later) and the M510 are not supported.
+
+Per build:
+
+| Key | Stock current / max (A) | Low-voltage cut riding / rest / back on (V) | Switch-on (V) | Charge derate | Phase advance | Size with unlock |
+|---|---|---|---|---|---|---|
+| m600 | 18.0 / 26 | 40.0 / 42.0 / 46.0 | 44.0 | yes | yes (15 deg at 18 A) | 74,780 |
+| m643 | 20.0 / 26 | 36.0 / 38.0 / 42.0 | 41.0 | yes | yes (15 deg at 20 A) | 74,780 |
+| m636 | 25.5 / 26 | 30.4 / 32.4 / 35.4 | 33.8 | yes | yes (15 deg at 25 A) | 74,780 |
+| m500 | 13.0 / 20 | 40.0 / 42.0 / 46.0 | 44.0 | yes | yes (15 deg at 10 A) | 75,476 (482 over the largest official image) |
+| m543 | 15.0 / 20 | 36.0 / 38.0 / 42.0 | 41.0 | no (restructured, not supported yet) | no (no such stage) | 74,988 |
+| m536 | 18.5 / 20 | 30.8 / 32.8 / 35.8 | 33.8 | yes | yes (15 deg at 17 A) | 74,896 |
+
+## Which files are accepted
+
+The file itself picks the build: size, header and the 16-byte current-sense table.
+
+| What you open | Result |
+|---|---|
+| An official stock file | accepted |
+| A stock file whose identification label was edited (three 64-byte text strings), such as the owner's custom M600 48 V file | accepted; the label is kept in the output and never changed |
+| Any other change outside the label | refused ("not stock") |
+| A file that is already patched | refused: open the original instead |
+| Anything else (other versions, boot3.0, M510, display firmware) | refused, with the list of supported files |
+
+Every patch also checks the original bytes at its own site first and refuses on any
+mismatch. With no options the output is byte-for-byte the input.
+
+## Windows app
+
+Run `BafangPatcher.exe` (no install, no Python needed). You can also drop a firmware
+file onto the exe.
+
+1. **Open firmware...** and pick a stock file (or your label-edited copy). The status
+   line says which build it is; the fields switch to that build's stock values.
+2. Set options on the three tabs: **Key-code unlock**, **Battery**, **Power and
+   assist**. A tab with a change shows `*`, and the line above the buttons lists every
+   change Generate will write.
+   - **All stock** clears everything.
+   - **My M600 48 V build** (M600 48 V files only) loads the owner's build: unlock,
+     charge steps 15:74,10:37,5:30, low-voltage cut 39/41/45 V, switch-on 43 V.
+3. **Generate...** asks where to save, then writes the file. Phase advance asks for an
+   extra confirmation; so does the unlock on M500 48 V (the file grows past the
+   largest official image). Any value out of range shows an error and nothing is
+   written. The log shows the engine's output and the equivalent command line.
+
+The exe is not signed, so SmartScreen may say "Windows protected your PC": click
+"More info", then "Run anyway".
+
+With Python 3 installed you can run the window directly: `python bafanggui.pyw`
+(keep it next to `bafangpatch.py`).
+
+## Command line
+
+```
+python3 bafangpatch.py STOCK.bin OUT.bin [options]
+python3 bafangpatch.py -h             # every option with its limits
+```
+
+The owner's M600 48 V build (add `--unlock-code` with your own u/d code):
+
+```
+python3 bafangpatch.py IN.bin OUT-UNTESTED.bin --unlock --charge-steps 15:74,10:37,5:30 \
+    --low-voltage-cut 39,41,45 --switch-on-empty 43
+```
+
+Options: `--unlock` (with `--unlock-code`, `--throttle-cap-kmh`, `--unlock-limit-kmh`,
+`--unlock-gap-s`, `--no-unlock-display`), `--charge-steps`, `--battery-derate warm|off`,
+`--low-voltage-cut R,S,B`, `--switch-on-empty V`, `--current-amps`, `--speed-cap-kmh`,
+`--throttle-level-pct`, `--pas-level-gain`, `--pas-level-max-pct`,
+`--phase-advance-deg`, `--phase-advance-amps`. `--family m600|m500` limits the engine
+to one motor family (not used by the combined app).
+
+## Tests
+
+```
+pip install unicorn capstone               # the emulator and disassembler
+python3 -I tests/fetch_stock.py            # the six stock images into firmware/ (checked by sha256)
+python3 -I tests/run_all.py [--custom MY_LABEL_EDITED.bin]
+xvfb-run -a python3 tests/test_gui.py [--custom MY_LABEL_EDITED.bin]    # Windows: python tests\test_gui.py
+python3 unlock/test_unlock.py PATCHED.bin  # the unlock suite on any patched file
+```
+
+`--fw DIR` points the tests at another folder (they search it recursively and pick
+files by sha256; any other motor image found there must be refused). Inside the
+Bafang_M500_M600 repo the default is its `Firmwares/Official/Motor`.
+`tests/TEST_MATRIX.md` lists every check and what it is based on.
+
+## Building the Windows exe
+
+On GitHub every push runs the tests and builds `BafangPatcher.exe`; download it from
+the run's **Artifacts** (Actions tab). Locally on Windows:
+
+```
+pip install pyinstaller
+pyinstaller --onefile --windowed --name BafangPatcher bafanggui.pyw
+```
+
+The engine embeds the unlock blobs, so the exe needs no data files.
+
+## Rebuilding the unlock blob
+
+See `unlock/README.md`. Needs clang and ld.lld (`sh unlock/build.sh m600|m500|m500-43|m500-36`);
+the four blobs rebuild byte-identical to the copies embedded in `bafangpatch.py`.
+
+## Ground rules
+
+- Every address comes from disassembling the official images ourselves. Hex/offset
+  notes from elsewhere (including the "Information after Diffing" section of the
+  Bafang_M500_M600 repo's `Firmwares/Readme.md`) are untested and not used.
+- Never flash without the stock file and a tested way back.
+- Never commit firmware files to this repo; `firmware/` is ignored by git.

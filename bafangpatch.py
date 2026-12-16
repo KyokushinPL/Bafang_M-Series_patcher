@@ -1,0 +1,797 @@
+#!/usr/bin/env python3
+"""Patch tool for Bafang M500 / M600 motor firmware.
+
+Six official builds are supported (all found by our own reversing; the repo's
+hex/offset data is not used). The input file picks the build by a fingerprint of
+its size, header and current-sense table. Accepted inputs: the official stock file,
+or a copy of it whose identification label (three 64-byte text strings) was edited,
+such as the owner's custom M600 48 V file. Every other byte must equal stock; any
+other change is refused. Every patch also checks the original bytes at its site
+first and refuses on any mismatch. The label is never changed by a patch. Nothing
+here has been tested on a bike.
+
+  key    model / voltage   stock file                                  size
+  m600   M600 48 V         CRX10NC4818i132046.7-28-2230-20201121.bin   74298
+  m643   M600 43 V         CRX10NC4320i132045.7-28-2230-20200115.bin   74298
+  m636   M600 36 V         CRX10NC3625i132047.7-28-2230-20201121.bin   74298
+  m500   M500 48 V         CRX10NC4813i142015.8-28-2230-20210805.bin   74994
+  m543   M500 43 V         CRX10NC4315i142043.9-20-1652-20220408.bin   74506
+  m536   M500 36 V         CRX10NC3617i142017.7-28-2230-20200911.bin   74414
+
+With no options the output is byte-for-byte the input, so each field defaults to
+the loaded build's stock value. Run with -h for the full option list.
+
+Image format: file[0:3] = hardware id (0x89 M600, 0x88 M500), factory 0x45,
+software type 0x82; the bootloader answers the update announce with these, so
+they must not change. file[4:16] = 0 on this (pre boot3.0) format; no checksum
+is stored in the image or sent over CAN. Flash address = file offset + 0x4FE0.
+The identification label (software id, hardware id, hardware id + rating) sits at
+LABEL in each build, 3 x 64 bytes.
+"""
+import argparse
+import os
+import re
+import struct
+import sys
+import hashlib
+
+FLASH_BASE = 0x4FE0
+NOP = bytes.fromhex("00bf")
+FB18 = "0a2243895343e372438902fb03f212122273"
+
+# Same in every build (stock bytes are checked before patching).
+VOLT_SCALE = 9842                                       # counts * 9842/4096 = 0.01 V
+DERATE_WARM_ORIG = (bytes.fromhex("15db"), bytes.fromhex("13db"), bytes.fromhex("12db"))
+DERATE_SKIP_ORIG = bytes.fromhex("a87d")                # ldrb r0,[r5,#0x16]
+DERATE_SKIP_NEW = bytes.fromhex("37e2")                 # b to the SOC = 0 check
+SPEED_GETTER_ORIG = bytes.fromhex("b0f84a007047")       # ldrh.w r0,[r0,#0x4a]; bx lr
+PAS_GAIN_ORIG = bytes([7, 9, 11, 13, 15])
+PA_MOVS_ORIG = bytes.fromhex("0f20")                    # movs r0,#0xf
+PA_RSBS_ORIG = bytes.fromhex("d0f10f00")                # rsbs.w r0,r0,#0xf
+UNLOCK_MAGIC = b"ULK3"
+LARGEST_OFFICIAL = 74994          # largest official image of this format (M500 15.8)
+LABEL_LEN = 0xC0                  # identification label: three 64-byte zero-padded strings
+
+# Per-level stock immediates (identical across all six builds).
+THR_TEMPL = ("40f26660", "40f6cc00", "40f63330", "40f69950", "4ff48050")      # 40/55/70/85/100%
+PAS_MAX_TEMPL = ("40f29954", "40f6cc04", "40f62844", "40f61464", "4ff48054")  # 35/55/76/88/100%
+# Charge-step row (10 Ah class, 0-9 C): (relative addr, stock bytes, kind). Shifted per build.
+CHG_TEMPL = ((0x15398, "1538", "subs"), (0x1539A, "0a28", "cmp"), (0x1539E, "40f6d730", "movw"),
+             (0x153AC, "0b38", "subs"), (0x153AE, "0a28", "cmp"), (0x153B2, "40f2eb50", "movw"),
+             (0x153C0, "0b28", "cmp"), (0x153CA, "40f2cc40", "movw"))
+DERATE_WARM_TEMPL = (0x15232, 0x15362, 0x15480)
+DERATE_SKIP_TEMPL = 0x15218
+
+# Voltage classes: (ride_lo, ride_hi, rest_hi, back_hi, son_lo, son_hi), stock riding V.
+V48 = ((36.0, 42.0, 45.0, 50.0, 36.0, 50.0), 40.0)
+V43 = ((33.0, 38.5, 41.5, 46.0, 33.0, 46.0), 36.0)
+V36 = ((27.5, 32.0, 34.6, 38.5, 27.5, 38.5), 30.4)
+
+# ---- embedded unlock blobs (unlock/build.sh m600|m500|m500-36|m500-43) ----
+UNLOCK_BLOB_M600 = bytes.fromhex(
+    "554c4b333200101ede03f0f001b5e17a00f026f8bde8014048f2990c604710b5"
+    "4af631318847040009d0d9f8080049f65311884700f0b5f8002808bf00242000"
+    "10bd054b1b7813b1044a128900e042890a235a4370470000242500201c720100"
+    "80b501f00f01032911d0092908d005291cd147f2ec334ff0060cc0f201030ce0"
+    "47f2f2334ff00a0cc0f2010305e047f2e8334ff0040cc0f20103c0b2002100bf"
+    "5a5c824203d001318c45f9d1ff2142f22550c2f20000437899420bd147f21c22"
+    "c0f201028178d27991420cd281780131817080bd0022ff298270417018bfff2b"
+    "04d1027080bd0021017080bdcb1a591c01d0012bf5d147f21c2cc0f2010c9cf8"
+    "06e0b0f8051002784900012b08bf01310f2a9abf027801321022724512d34ff0"
+    "ff3303fa0ef36fea030ebcf80ac001ea0e03634506d110f8012c82f0010200f8"
+    "012c0022a0f80510cbe742f22452c2f20002b0f84a001178002947f21c21c0f2"
+    "010102d00831088870471279002a08bf704731f8042f904288bf0888704710b5"
+    "42f22454c2f200042378b3fa83f35b09237145f2a113c0f20103984700212171"
+    "10bd42f22451c2f20001097809b101207047014647f21c20c0f20100808800f1"
+    "140200208a42c8bf01207047000c0203000b0d15170300010b0c0d0215161703")
+UNLOCK_SYMS_M600 = {'CFG': 94748, 'hook_level': 94760, 'thr_active': 94778, 'fb_limit': 94814,
+                    'seq_feed': 94844, 'speed_limit_get': 95078, 'thr_taper': 95130,
+                    'thr_allowed': 95166, 'lv3': 95208, 'lv5': 95212, 'lv9': 95218}
+UNLOCK_BLOB_M500 = bytes.fromhex(
+    "554c4b333200101ede03f0f001b5e17a00f026f8bde8014048f2431c604710b5"
+    "4af699618847040009d0d9f8080049f65321884700f0b5f8002808bf00242000"
+    "10bd054b1b7813b1044a128900e042890a235a437047000024250020d4740100"
+    "80b501f00f01032911d0092908d005291cd147f2a4634ff0060cc0f201030ce0"
+    "47f2aa634ff00a0cc0f2010305e047f2a0634ff0040cc0f20103c0b2002100bf"
+    "5a5c824203d001318c45f9d1ff2142f22550c2f20000437899420bd147f2d442"
+    "c0f201028178d27991420cd281780131817080bd0022ff298270417018bfff2b"
+    "04d1027080bd0021017080bdcb1a591c01d0012bf5d147f2d44cc0f2010c9cf8"
+    "06e0b0f8051002784900012b08bf01310f2a9abf027801321022724512d34ff0"
+    "ff3303fa0ef36fea030ebcf80ac001ea0e03634506d110f8012c82f0010200f8"
+    "012c0022a0f80510cbe742f22452c2f20002b0f84a001178002947f2d441c0f2"
+    "010102d00831088870471279002a08bf704731f8042f904288bf0888704710b5"
+    "42f22454c2f200042378b3fa83f35b09237145f25943c0f20103984700212171"
+    "10bd42f22451c2f20001097809b101207047014647f2d440c0f20100808800f1"
+    "140200208a42c8bf01207047000c0203000b0d15170300010b0c0d0215161703")
+UNLOCK_SYMS_M500 = {'CFG': 95444, 'hook_level': 95456, 'thr_active': 95474, 'fb_limit': 95510,
+                    'seq_feed': 95540, 'speed_limit_get': 95774, 'thr_taper': 95826,
+                    'thr_allowed': 95862, 'lv3': 95904, 'lv5': 95908, 'lv9': 95914}
+UNLOCK_BLOB_M500_36 = bytes.fromhex(
+    "554c4b333200101ede03f0f001b5e17a00f026f8bde8014048f2990c604710b5"
+    "4af631318847040009d0d9f8080049f65311884700f0b5f8002808bf00242000"
+    "10bd054b1b7813b1044a128900e042890a235a43704700001025002090720100"
+    "80b501f00f01032911d0092908d005291cd147f260434ff0060cc0f201030ce0"
+    "47f266434ff00a0cc0f2010305e047f25c434ff0040cc0f20103c0b2002100bf"
+    "5a5c824203d001318c45f9d1ff2142f21150c2f20000437899420bd147f29022"
+    "c0f201028178d27991420cd281780131817080bd0022ff298270417018bfff2b"
+    "04d1027080bd0021017080bdcb1a591c01d0012bf5d147f2902cc0f2010c9cf8"
+    "06e0b0f8051002784900012b08bf01310f2a9abf027801321022724512d34ff0"
+    "ff3303fa0ef36fea030ebcf80ac001ea0e03634506d110f8012c82f0010200f8"
+    "012c0022a0f80510cbe742f21052c2f20002b0f84a001178002947f29021c0f2"
+    "010102d00831088870471279002a08bf704731f8042f904288bf0888704710b5"
+    "42f21054c2f200042378b3fa83f35b09237145f2c123c0f20103984700212171"
+    "10bd42f21051c2f20001097809b101207047014647f29020c0f20100808800f1"
+    "140200208a42c8bf01207047000c0203000b0d15170300010b0c0d0215161703")
+UNLOCK_SYMS_M500_36 = {'CFG': 94864, 'hook_level': 94876, 'thr_active': 94894, 'fb_limit': 94930,
+                       'seq_feed': 94960, 'speed_limit_get': 95194, 'thr_taper': 95246,
+                       'thr_allowed': 95282, 'lv3': 95324, 'lv5': 95328, 'lv9': 95334}
+UNLOCK_BLOB_M500_43 = bytes.fromhex(
+    "554c4b333200101ede03f0f001b5e17a00f026f8bde8014048f2431c604710b5"
+    "4af651618847040009d0d9f8080049f65321884700f0b5f8002808bf00242000"
+    "10bd054b1b7813b1044a128900e042890a235a437047000024250020ec720100"
+    "80b501f00f01032911d0092908d005291cd147f2bc434ff0060cc0f201030ce0"
+    "47f2c2434ff00a0cc0f2010305e047f2b8434ff0040cc0f20103c0b2002100bf"
+    "5a5c824203d001318c45f9d1ff2142f22550c2f20000437899420bd147f2ec22"
+    "c0f201028178d27991420cd281780131817080bd0022ff298270417018bfff2b"
+    "04d1027080bd0021017080bdcb1a591c01d0012bf5d147f2ec2cc0f2010c9cf8"
+    "06e0b0f8051002784900012b08bf01310f2a9abf027801321022724512d34ff0"
+    "ff3303fa0ef36fea030ebcf80ac001ea0e03634506d110f8012c82f0010200f8"
+    "012c0022a0f80510cbe742f22452c2f20002b0f84a001178002947f2ec21c0f2"
+    "010102d00831088870471279002a08bf704731f8042f904288bf0888704710b5"
+    "42f22454c2f200042378b3fa83f35b09237145f28133c0f20103984700212171"
+    "10bd42f22451c2f20001097809b101207047014647f2ec20c0f20100808800f1"
+    "140200208a42c8bf01207047000c0203000b0d15170300010b0c0d0215161703")
+UNLOCK_SYMS_M500_43 = {'CFG': 94956, 'hook_level': 94968, 'thr_active': 94986, 'fb_limit': 95022,
+                       'seq_feed': 95052, 'speed_limit_get': 95286, 'thr_taper': 95338,
+                       'thr_allowed': 95374, 'lv3': 95416, 'lv5': 95420, 'lv9': 95426}
+
+
+def _m(**k):
+    """Finish a model: fill the derived site addresses from the base ones."""
+    k["CUR_LIMIT"] = k["CUR_STRUCT"] + 0x0C
+    k["VOLT_RECS"] = (k["VOLT_CFG"] + 0x10, k["VOLT_CFG"] + 0x40)
+    k["SOC_BP0"] = k["SOC_CFG"] + 0x28
+    k["SOC_SL0"] = k["SOC_CFG"] + 0x58
+    k["SOC_OF0"] = k["SOC_CFG"] + 0x84
+    k["PAS_GAIN"] = k["PAS_CFG"] + 0x114
+    t = k["THR_AT"]
+    k["THR_LEVEL"] = tuple((t + 6 * i, bytes.fromhex(THR_TEMPL[i])) for i in range(5))
+    k["PAS_MAX_SITES"] = tuple((a, bytes.fromhex(PAS_MAX_TEMPL[i])) for i, a in enumerate(k["PAS_MAX"]))
+    if k.get("DERATE_OK"):
+        s = k["DSHIFT"]
+        k["DERATE_WARM"] = tuple(a + s for a in DERATE_WARM_TEMPL)
+        k["DERATE_SKIP"] = DERATE_SKIP_TEMPL + s
+        k["CHG_STEP_SITES"] = tuple((a + s, bytes.fromhex(h), kind) for a, h, kind in CHG_TEMPL)
+    k["VLIM"], k["V_RIDE_STOCK"] = k.pop("VCLASS")
+    return k
+
+
+MODELS = {
+ "m600": _m(NAME="M600 48 V (46.7)", STOCK_FILE="CRX10NC4818i132046.7-28-2230-20201121.bin",
+    SIZE=74298, HEADER=bytes.fromhex("89458200"),
+    SHA="4dd80a40f7813ebe64fdfd1448452b2681c62a21888aa2c74dcf58f550bcb006",
+    LABEL=0x16D40, CODE_SHA="77b86fe854ba6395264931bfb3618b11c5239f81dc8cc169f5f819a74fc7401f",
+    CUR_STRUCT=0x16E80, CUR_ORIG=bytes.fromhex("00008813013e000081000000d0010000"),
+    CUR_SCALE=15873, CUR_STOCK=18.0, CUR_MAX=26.0,
+    CUR_NOTE="25.5 A is the highest official M600 build (36 V)",
+    VOLT_CFG=0x16B68, VOLT_REC_ORIG=((1747, 1914, 1664, 1914), (1747, 1914, 1664, 1914)),
+    SOC_CFG=0x16A34, SOC_ORIG=(1664, 1768, 196, -79), SON=0x574C, SON_IMM=42, VCLASS=V48,
+    SPEED_GETTER=0x995A, THR_AT=0xAB0A, PAS_CFG=0x1661C,
+    PAS_MAX=(0x13DF8, 0x13EFC, 0x14000, 0x14106, 0x1420C),
+    HOOK_LEVEL=(0x8192, bytes.fromhex("fff781ff")), HOOK_THR_ACTIVE=(0x14DE0, bytes.fromhex("f5f7a6fe")),
+    HOOK_THR_TAPER=(0x14E34, bytes.fromhex("00f0b4f9")), HOOK_FB=(0x6CC2, bytes.fromhex(FB18)),
+    DERATE_OK=True, DSHIFT=0,
+    PA_OK=True, PA_IFULL=(0x11734, bytes.fromhex("4ff4e161")), PA_AMPS=18.0,
+    PA_MOVS=0x11754, PA_RSBS=0x1175E,
+    UNLOCK_BASE=0x1721C, UNLOCK_BLOB=UNLOCK_BLOB_M600, UNLOCK_SYMS=UNLOCK_SYMS_M600, VARS_RAM=0x20002524),
+
+ "m643": _m(NAME="M600 43 V (45.7)", STOCK_FILE="CRX10NC4320i132045.7-28-2230-20200115.bin",
+    SIZE=74298, HEADER=bytes.fromhex("89458200"),
+    SHA="ae6abf85632579881481ab2ecb67a7e35d2c6063d4a5cbae0b353efb728fdffa",
+    LABEL=0x16D40, CODE_SHA="fff134501140bc8fc461baa1e92cdacefcf21ba9ea1cb5fa64bceb474748c587",
+    CUR_STRUCT=0x16E80, CUR_ORIG=bytes.fromhex("00008813013e00008100000004020000"),
+    CUR_SCALE=15873, CUR_STOCK=20.0, CUR_MAX=26.0,
+    CUR_NOTE="25.5 A is the highest official M600 build (36 V)",
+    VOLT_CFG=0x16B68, VOLT_REC_ORIG=((1581, 1747, 1498, 1747), (1581, 1747, 1498, 1747)),
+    SOC_CFG=0x16A34, SOC_ORIG=(1539, 1618, 259, -97), SON=0x574C, SON_IMM=39, VCLASS=V43,
+    SPEED_GETTER=0x995A, THR_AT=0xAB0A, PAS_CFG=0x1661C,
+    PAS_MAX=(0x13DF8, 0x13EFC, 0x14000, 0x14106, 0x1420C),
+    HOOK_LEVEL=(0x8192, bytes.fromhex("fff781ff")), HOOK_THR_ACTIVE=(0x14DE0, bytes.fromhex("f5f7a6fe")),
+    HOOK_THR_TAPER=(0x14E34, bytes.fromhex("00f0b4f9")), HOOK_FB=(0x6CC2, bytes.fromhex(FB18)),
+    DERATE_OK=True, DSHIFT=0,
+    PA_OK=True, PA_IFULL=(0x11734, bytes.fromhex("4ff4fa61")), PA_AMPS=20.0,
+    PA_MOVS=0x11754, PA_RSBS=0x1175E,
+    UNLOCK_BASE=0x1721C, UNLOCK_BLOB=UNLOCK_BLOB_M600, UNLOCK_SYMS=UNLOCK_SYMS_M600, VARS_RAM=0x20002524),
+
+ "m636": _m(NAME="M600 36 V (47.7)", STOCK_FILE="CRX10NC3625i132047.7-28-2230-20201121.bin",
+    SIZE=74298, HEADER=bytes.fromhex("89458200"),
+    SHA="978838a94727219626325461e4adf9efa28318215101ccd0219245f567a0ec58",
+    LABEL=0x16D40, CODE_SHA="e1665d113926f4ee69ecd076ce8458a19fd84619713f439e6b8c65f139a78086",
+    CUR_STRUCT=0x16E80, CUR_ORIG=bytes.fromhex("00008813013e00008100000092020000"),
+    CUR_SCALE=15873, CUR_STOCK=25.5, CUR_MAX=26.0,
+    CUR_NOTE="25.5 A is the highest official M600 build (36 V)",
+    VOLT_CFG=0x16B68, VOLT_REC_ORIG=((1348, 1473, 1265, 1473), (1352, 1477, 1269, 1477)),
+    SOC_CFG=0x16A34, SOC_ORIG=(1248, 1352, 196, -59), SON=0x574C, SON_IMM=32, VCLASS=V36,
+    SPEED_GETTER=0x995A, THR_AT=0xAB0A, PAS_CFG=0x1661C,
+    PAS_MAX=(0x13DF8, 0x13EFC, 0x14000, 0x14106, 0x1420C),
+    HOOK_LEVEL=(0x8192, bytes.fromhex("fff781ff")), HOOK_THR_ACTIVE=(0x14DE0, bytes.fromhex("f5f7a6fe")),
+    HOOK_THR_TAPER=(0x14E34, bytes.fromhex("00f0b4f9")), HOOK_FB=(0x6CC2, bytes.fromhex(FB18)),
+    DERATE_OK=True, DSHIFT=0,
+    PA_OK=True, PA_IFULL=(0x11734, bytes.fromhex("40f6c411")), PA_AMPS=25.0,
+    PA_MOVS=0x11754, PA_RSBS=0x1175E,
+    UNLOCK_BASE=0x1721C, UNLOCK_BLOB=UNLOCK_BLOB_M600, UNLOCK_SYMS=UNLOCK_SYMS_M600, VARS_RAM=0x20002524),
+
+ "m500": _m(NAME="M500 48 V (15.8)", STOCK_FILE="CRX10NC4813i142015.8-28-2230-20210805.bin",
+    SIZE=74994, HEADER=bytes.fromhex("88458200"),
+    SHA="d343d6b69f87a983e97273e20c87cf8ef8af40dab74109411df7b8c4a2e0811b",
+    LABEL=0x16FF8, CODE_SHA="58d0e2cb0d55d82af0c7ff190e931f9f38cf385c092ea369a860d47955cec11e",
+    CUR_STRUCT=0x17138, CUR_ORIG=bytes.fromhex("00008813001f0000020100009e020000"),
+    CUR_SCALE=7936, CUR_STOCK=13.0, CUR_MAX=20.0,
+    CUR_NOTE="20 A is the highest official M500 build (36 V); 48 V builds use 10-13 A",
+    VOLT_CFG=0x16E20, VOLT_REC_ORIG=((1747, 1914, 1664, 1914), (1747, 1914, 1664, 1914)),
+    SOC_CFG=0x16CEC, SOC_ORIG=(1664, 1768, 196, -79), SON=0x5750, SON_IMM=42, VCLASS=V48,
+    SPEED_GETTER=0x9A5A, THR_AT=0xAE72, PAS_CFG=0x168D4,
+    PAS_MAX=(0x140B0, 0x141B4, 0x142B8, 0x143BE, 0x144C4),
+    HOOK_LEVEL=(0x823C, bytes.fromhex("fff781ff")), HOOK_THR_ACTIVE=(0x15098, bytes.fromhex("f5f7fefe")),
+    HOOK_THR_TAPER=(0x150EC, bytes.fromhex("00f0b4f9")), HOOK_FB=(0x6D08, bytes.fromhex(FB18)),
+    DERATE_OK=True, DSHIFT=0x2B8,
+    PA_OK=True, PA_IFULL=(0x119D8, bytes.fromhex("4ff47a71")), PA_AMPS=10.0,
+    PA_MOVS=0x119F8, PA_RSBS=0x11A02,
+    UNLOCK_BASE=0x174D4, UNLOCK_BLOB=UNLOCK_BLOB_M500, UNLOCK_SYMS=UNLOCK_SYMS_M500, VARS_RAM=0x20002524),
+
+ "m543": _m(NAME="M500 43 V (43.9)", STOCK_FILE="CRX10NC4315i142043.9-20-1652-20220408.bin",
+    SIZE=74506, HEADER=bytes.fromhex("88458200"),
+    SHA="2f43cef603a0c762bf7b6ff1daa0adf33ff2221f0c03fe89988c49674ddd0938",
+    LABEL=0x16E10, CODE_SHA="a66fbf1ee7ec40a73d3671b685efc76cfa31a4a0c1470de2766593d04874fde3",
+    CUR_STRUCT=0x16F50, CUR_ORIG=bytes.fromhex("00008813001f00000201000006030000"),
+    CUR_SCALE=7936, CUR_STOCK=15.0, CUR_MAX=20.0,
+    CUR_NOTE="20 A is the highest official M500 build (36 V)",
+    VOLT_CFG=0x16C38, VOLT_REC_ORIG=((1581, 1747, 1498, 1747), (1581, 1747, 1498, 1747)),
+    SOC_CFG=0x16B04, SOC_ORIG=(1539, 1618, 259, -97), SON=0x5750, SON_IMM=39, VCLASS=V43,
+    SPEED_GETTER=0x9A5A, THR_AT=0xAE2A, PAS_CFG=0x166EC,
+    PAS_MAX=(0x13FE4, 0x140E8, 0x141EC, 0x142F2, 0x143F8),
+    HOOK_LEVEL=(0x823C, bytes.fromhex("fff781ff")), HOOK_THR_ACTIVE=(0x14FC0, bytes.fromhex("f5f746ff")),
+    HOOK_THR_TAPER=(0x15014, bytes.fromhex("00f0b4f9")), HOOK_FB=(0x6D08, bytes.fromhex(FB18)),
+    DERATE_OK=False, DERATE_NOTE="this build's SOC derate is restructured; not supported yet",
+    PA_OK=False, PA_NOTE="this build has no phase-advance stage",
+    UNLOCK_BASE=0x172EC, UNLOCK_BLOB=UNLOCK_BLOB_M500_43, UNLOCK_SYMS=UNLOCK_SYMS_M500_43, VARS_RAM=0x20002524),
+
+ "m536": _m(NAME="M500 36 V (17.7)", STOCK_FILE="CRX10NC3617i142017.7-28-2230-20200911.bin",
+    SIZE=74414, HEADER=bytes.fromhex("88458200"),
+    SHA="125441fb99b853a89e5d22805250288ade73ead1650c0ddd887d0367e6ecfc2f",
+    LABEL=0x16DB4, CODE_SHA="feafaddf8b220114514a5d47cd21fcbd8812f1ae0bdeee4dc155f89c101cfad3",
+    CUR_STRUCT=0x16EF4, CUR_ORIG=bytes.fromhex("00008813001f000002010000ba030000"),
+    CUR_SCALE=7936, CUR_STOCK=18.5, CUR_MAX=20.0,
+    CUR_NOTE="20 A is the highest official M500 build (36 V)",
+    VOLT_CFG=0x16BDC, VOLT_REC_ORIG=((1364, 1489, 1281, 1489), (1352, 1477, 1269, 1477)),
+    SOC_CFG=0x16AA8, SOC_ORIG=(1248, 1352, 196, -59), SON=0x574C, SON_IMM=32, VCLASS=V36,
+    SPEED_GETTER=0x995A, THR_AT=0xAB0A, PAS_CFG=0x16690,
+    PAS_MAX=(0x13F9C, 0x140A0, 0x141A4, 0x142AA, 0x143B0),
+    HOOK_LEVEL=(0x8192, bytes.fromhex("fff781ff")), HOOK_THR_ACTIVE=(0x14F04, bytes.fromhex("f5f714fe")),
+    HOOK_THR_TAPER=(0x14F64, bytes.fromhex("00f0acf9")), HOOK_FB=(0x6CC2, bytes.fromhex(FB18)),
+    DERATE_OK=True, DSHIFT=0x120,
+    PA_OK=True, PA_IFULL=(0x118D8, bytes.fromhex("40f2a461")), PA_AMPS=17.0,
+    PA_MOVS=0x118F8, PA_RSBS=0x11902,
+    UNLOCK_BASE=0x17290, UNLOCK_BLOB=UNLOCK_BLOB_M500_36, UNLOCK_SYMS=UNLOCK_SYMS_M500_36, VARS_RAM=0x20002510),
+}
+
+
+def init_units(counts):
+    return (((counts * VOLT_SCALE) >> 12) * 40) >> 12
+
+
+def volts_to_counts(v):
+    return int(v * 100 * 4096 / VOLT_SCALE + 1e-9)
+
+
+def counts_to_volts(c):
+    return c * VOLT_SCALE / 4096 / 100
+
+
+# Inputs recognised by their exact sha256 beyond the six official files. Each one
+# must still pass the label-only check below (same code as its stock build).
+KNOWN_INPUTS = {
+    "86d4ecd24c87ce4e8ea80abc541114e18358ac2d4f83ce93594e2eb444fbfc6a":
+        ("m600", "owner's custom M600 48 V firmware (46.7 code, custom label)"),
+}
+
+
+def read_labels(d, key):
+    """The three identification strings of build `key` in image `d`."""
+    o = MODELS[key]["LABEL"] - FLASH_BASE
+    return [bytes(d[o + 64 * i:o + 64 * (i + 1)]).split(b"\0")[0].decode("ascii", "replace")
+            for i in range(3)]
+
+
+def code_sha(d, key):
+    """sha256 of the image with the identification label zeroed."""
+    o = MODELS[key]["LABEL"] - FLASH_BASE
+    m = bytearray(d)
+    m[o:o + LABEL_LEN] = bytes(LABEL_LEN)
+    return hashlib.sha256(m).hexdigest()
+
+
+def identify(d):
+    """Classify an input image. Returns a dict with:
+      kind  "stock"   the official file (exact sha256)
+            "custom"  a known custom file (KNOWN_INPUTS) with stock code
+            "label"   stock code with an edited identification label
+            "modified" the build is recognised but bytes outside the label differ
+            "patched" the build is recognised and already carries a patch block
+            "unknown" not one of the six supported builds
+      key, name, labels (for the first five kinds), note (custom files)."""
+    d = bytes(d)
+    sha = hashlib.sha256(d).hexdigest()
+    cands = [(key, m) for key, m in MODELS.items() if d[:4] == m["HEADER"]]
+
+    def cur_ok(m):
+        o = m["CUR_STRUCT"] - FLASH_BASE
+        return d[o:o + 16] == m["CUR_ORIG"]
+
+    # 1. a supported build: size + header + current-sense table
+    for key, m in cands:
+        if len(d) == m["SIZE"] and cur_ok(m):
+            info = dict(key=key, name=m["NAME"], labels=read_labels(d, key), note="")
+            if sha == m["SHA"]:
+                info["kind"] = "stock"
+            elif code_sha(d, key) == m["CODE_SHA"]:
+                known = KNOWN_INPUTS.get(sha)
+                if known and known[0] == key:
+                    info["kind"], info["note"] = "custom", known[1]
+                else:
+                    info["kind"] = "label"
+            else:
+                info["kind"] = "modified"
+            return info
+    # 2. already patched: an unlock block appended at a supported build's base
+    hits = [(key, m) for key, m in cands if len(d) > m["SIZE"]
+            and d[off(m["UNLOCK_BASE"]):off(m["UNLOCK_BASE"]) + 3] == b"ULK"]
+    if hits:
+        key, m = next(((k, mm) for k, mm in hits if cur_ok(mm)), hits[0])
+        return dict(kind="patched", key=key, name=m["NAME"], labels=read_labels(d, key), note="")
+    # 3. size and header of a supported build, but the current table differs (patched in place)
+    for key, m in cands:
+        if len(d) == m["SIZE"]:
+            return dict(kind="modified", key=key, name=FAMILY_NAME[family_of(key)] + " (%d bytes)" % len(d),
+                        labels=read_labels(d, key), note="")
+    return dict(kind="unknown", key=None, name=None, labels=None, note="")
+
+
+def detect_model(d):
+    """Return (key, exact) for an accepted input, else (None, False).
+    Accepted: the official stock file (exact = True) or a copy that differs only
+    in its identification label (exact = False)."""
+    info = identify(d)
+    if info["kind"] in ("stock", "custom", "label"):
+        return info["key"], info["kind"] == "stock"
+    return None, False
+
+
+def stock_values(key):
+    """Stock values of build `key`, for front ends (GUI fields, hints)."""
+    m = MODELS[key]
+    rec = m["VOLT_REC_ORIG"][0]                 # rest-cut, rest-back, ride-cut, ride-back
+    son_v = counts_to_volts(min(n for n in range(1000, 3000) if init_units(n) > m["SON_IMM"]))
+    return dict(
+        name=m["NAME"], family=family_of(key), stock_file=m["STOCK_FILE"], size=m["SIZE"],
+        current=m["CUR_STOCK"], current_max=m["CUR_MAX"], current_note=m["CUR_NOTE"],
+        lv_ride=round(counts_to_volts(rec[2]), 1), lv_rest=round(counts_to_volts(rec[0]), 1),
+        lv_back=round(counts_to_volts(rec[1]), 1), lv_records_differ=m["VOLT_REC_ORIG"][0] != m["VOLT_REC_ORIG"][1],
+        lv_limits=m["VLIM"], volts_class=m["V_RIDE_STOCK"], son=round(son_v, 1),
+        derate=m["DERATE_OK"], derate_note=m.get("DERATE_NOTE", ""),
+        pa=m["PA_OK"], pa_note=m.get("PA_NOTE", ""), pa_deg=15, pa_amps=m.get("PA_AMPS"),
+        charge_steps="30:74,20:37,10:30", thr_levels="40,55,70,85,100", pas_gain="7,9,11,13,15",
+        pas_max="35,55,76,88,100",
+        unlock_size=off(m["UNLOCK_BASE"]) + len(m["UNLOCK_BLOB"]))
+
+
+def select_model(key):
+    globals().update(MODELS[key])
+    globals()["MODEL"] = key
+    return MODELS[key]
+
+
+# Variant families, keyed by the header's first byte (0x89 = M600, 0x88 = M500).
+FAMILIES = {"m600": [k for k, m in MODELS.items() if m["HEADER"][0] == 0x89],
+            "m500": [k for k, m in MODELS.items() if m["HEADER"][0] == 0x88]}
+FAMILY_NAME = {"m600": "M600", "m500": "M500"}
+# Which variants this build accepts. A single-family app narrows it via set_family();
+# left at all six, the tool is the combined patcher.
+ALLOWED = set(MODELS)
+
+
+def set_family(fam):
+    """Restrict this build to one family (used by the per-model apps)."""
+    global ALLOWED
+    ALLOWED = set(FAMILIES[fam])
+    return ALLOWED
+
+
+def family_of(key):
+    return "m600" if MODELS[key]["HEADER"][0] == 0x89 else "m500"
+
+
+select_model("m600")       # import-time default; main() selects by the input file
+
+
+def off(addr):
+    return addr - FLASH_BASE
+
+
+def movw(rd, imm):
+    imm4 = (imm >> 12) & 0xF
+    i = (imm >> 11) & 1
+    imm3 = (imm >> 8) & 7
+    imm8 = imm & 0xFF
+    return struct.pack("<HH", 0xF240 | (i << 10) | imm4, (imm3 << 12) | (rd << 8) | imm8)
+
+
+def movw_r0(imm):
+    return movw(0, imm)
+
+
+def level_list(text, name, lo, hi, conv=float):
+    try:
+        v = [conv(x) for x in text.split(",")]
+    except ValueError:
+        sys.exit("%s: give 5 comma-separated numbers" % name)
+    if len(v) != 5 or not all(lo <= x <= hi for x in v):
+        sys.exit("%s: give 5 values (levels 1-5), each %s..%s" % (name, lo, hi))
+    return v
+
+
+def patch_levels(d, sites, regs, values, what):
+    for (addr, orig) in sites:
+        if d[off(addr):off(addr) + 4] != orig:
+            sys.exit("%s at 0x%X does not match stock bytes; refusing" % (what, addr))
+    for (addr, _), rd, v in zip(sites, regs, values):
+        d[off(addr):off(addr) + 4] = movw(rd, v)
+
+
+def thumb_branch(src, dst, link=True):
+    o = dst - (src + 4)
+    if o % 2 or not -(1 << 24) <= o < (1 << 24):
+        raise ValueError("branch out of range")
+    s = (o >> 24) & 1
+    j1 = (~((o >> 23) & 1) ^ s) & 1
+    j2 = (~((o >> 22) & 1) ^ s) & 1
+    return struct.pack("<HH", 0xF000 | (s << 10) | ((o >> 12) & 0x3FF),
+                       (0xD000 if link else 0x9000) | (j1 << 13) | (j2 << 11) | ((o >> 1) & 0x7FF))
+
+
+def load_unlock(build_dir):
+    if not build_dir:
+        return UNLOCK_BLOB, UNLOCK_SYMS
+    suffix = {"m600": "", "m643": "", "m636": "", "m500": "-m500",
+              "m536": "-m500-36", "m543": "-m500-43"}[MODEL]
+    with open(os.path.join(build_dir, "unlock%s.bin" % suffix), "rb") as f:
+        blob = f.read()
+    syms = {}
+    with open(os.path.join(build_dir, "unlock%s.sym" % suffix)) as f:
+        for line in f:
+            addr, kind, name = line.split()
+            if kind in ("T", "t"):
+                syms[name] = int(addr, 16)
+    return blob, syms
+
+
+def apply_unlock(d, a):
+    blob, syms = load_unlock(a.unlock_build)
+    if syms.get("CFG") != UNLOCK_BASE or blob[:4] != UNLOCK_MAGIC:
+        sys.exit("unlock blob is not linked at 0x%X or has no config block" % UNLOCK_BASE)
+    for name in ("hook_level", "thr_active", "thr_taper", "speed_limit_get", "fb_limit"):
+        if name not in syms:
+            sys.exit("unlock blob lacks symbol " + name)
+    sites = [HOOK_LEVEL, HOOK_THR_ACTIVE, HOOK_THR_TAPER, (SPEED_GETTER, SPEED_GETTER_ORIG)]
+    if not a.no_unlock_display:
+        sites.append(HOOK_FB)
+    for addr, orig in sites:
+        if d[off(addr):off(addr) + len(orig)] != orig:
+            sys.exit("hook site 0x%X does not match stock bytes; refusing" % addr)
+
+    cap = round(a.throttle_cap_kmh * 10)
+    if not 10 <= cap <= 40:
+        sys.exit("--throttle-cap-kmh must be 1.0..4.0: the locked throttle fades to zero 2 km/h "
+                 "above it and must give nothing from 6 km/h (EU start-up assistance)")
+    code = a.unlock_code.strip().lower()
+    if not re.fullmatch(r"[ud]{4,16}", code):
+        sys.exit("--unlock-code: 4 to 16 letters, u (level up) or d (level down)")
+    pos = lo = hi = 0
+    for c in code:
+        pos += 1 if c == "u" else -1
+        lo, hi = min(lo, pos), max(hi, pos)
+    if hi - lo > 5:
+        sys.exit("--unlock-code needs %d levels between its lowest and highest point; "
+                 "a 5-level display has 5" % (hi - lo))
+    code_bits = 0
+    for c in code:
+        code_bits = (code_bits << 1) | (c == "u")
+    ulim = round(a.unlock_limit_kmh * 10)
+    if not cap < ulim <= 3000:
+        sys.exit("--unlock-limit-kmh must be above the throttle cap and at most 300")
+    gap = round(a.unlock_gap_s * 10)
+    if not 5 <= gap <= 255:
+        sys.exit("--unlock-gap-s must be 0.5..25.5")
+    blob = bytearray(blob)
+    struct.pack_into("<HBBHH", blob, 4, cap, len(code), gap, ulim, code_bits)
+
+    pad = off(UNLOCK_BASE) - len(d)
+    if pad < 0 or pad > 3:
+        sys.exit("unexpected image end")
+    d += b"\xff" * pad + blob
+
+    put = lambda addr, data: d.__setitem__(slice(off(addr), off(addr) + len(data)), data)
+    put(HOOK_LEVEL[0], thumb_branch(HOOK_LEVEL[0], syms["hook_level"]))
+    put(HOOK_THR_ACTIVE[0], thumb_branch(HOOK_THR_ACTIVE[0], syms["thr_active"]))
+    put(HOOK_THR_TAPER[0], thumb_branch(HOOK_THR_TAPER[0], syms["thr_taper"]))
+    put(SPEED_GETTER, thumb_branch(SPEED_GETTER, syms["speed_limit_get"], link=False))
+    if not a.no_unlock_display:
+        put(HOOK_FB[0], thumb_branch(HOOK_FB[0], syms["fb_limit"])
+            + bytes.fromhex("e272120a2273") + NOP * 4)
+    print("unlock: %d bytes at flash 0x%X (file 0x%X), throttle cap %.1f km/h when locked,"
+          " unlocked limit %.1f km/h, code %s, gap < %.1f s, display feedback %s"
+          % (len(blob), UNLOCK_BASE, off(UNLOCK_BASE), cap / 10, ulim / 10, code,
+             gap / 10, "off" if a.no_unlock_display else "on"))
+
+
+def apply_phase_advance(d, a):
+    if not PA_OK:
+        sys.exit("--phase-advance-* not available: %s" % PA_NOTE)
+    if a.phase_advance_deg is not None:
+        n = a.phase_advance_deg
+        if not 0 <= n <= 25:
+            sys.exit("--phase-advance-deg: need 0..25 degrees (0 disables it)")
+        if d[off(PA_MOVS):off(PA_MOVS) + 2] != PA_MOVS_ORIG or \
+           d[off(PA_RSBS):off(PA_RSBS) + 4] != PA_RSBS_ORIG:
+            sys.exit("phase-advance angle site does not match stock bytes; refusing")
+        d[off(PA_MOVS)] = n                       # movs r0,#n
+        d[off(PA_RSBS) + 2] = n                   # rsbs.w r0,r0,#n (imm8 low byte)
+        print("phase advance (RISKY): max angle %d deg (stock 15; 0 = off) at file 0x%X/0x%X"
+              % (n, off(PA_MOVS), off(PA_RSBS)))
+    if a.phase_advance_amps is not None:
+        amps = a.phase_advance_amps
+        if not 1.0 <= amps <= 60.0:
+            sys.exit("--phase-advance-amps: need 1..60 A")
+        addr, orig = PA_IFULL
+        if d[off(addr):off(addr) + 4] != orig:
+            sys.exit("phase-advance current site does not match stock bytes; refusing")
+        counts = round(amps * 100)
+        d[off(addr):off(addr) + 4] = movw(1, counts)
+        print("phase advance (RISKY): full angle at %.1f A (stock %.1f A) at file 0x%X"
+              % (amps, PA_AMPS, off(addr)))
+
+
+def crc16_xmodem(data):
+    """CRC16-XMODEM, as the display image header uses (not used for controller images)."""
+    crc = 0
+    for b in data:
+        crc ^= b << 8
+        for _ in range(8):
+            crc = ((crc << 1) ^ 0x1021) & 0xFFFF if crc & 0x8000 else (crc << 1) & 0xFFFF
+    return crc
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("inp")
+    ap.add_argument("out")
+    ap.add_argument("--current-amps", type=float, help="battery current limit (A)")
+    ap.add_argument("--speed-cap-kmh", type=float, help="fixed speed limit (km/h)")
+    ap.add_argument("--battery-derate", choices=("warm", "off"), help="charge derate behaviour")
+    ap.add_argument("--charge-steps", metavar="T1:P1,T2:P2,T3:P3", help="no-data charge derate steps")
+    ap.add_argument("--low-voltage-cut", metavar="R,S,B", help="riding,rest,back-on volts")
+    ap.add_argument("--switch-on-empty", type=float, metavar="V", help="switch-on 0%% voltage")
+    ap.add_argument("--throttle-level-pct", metavar="P1,..,P5")
+    ap.add_argument("--pas-level-gain", metavar="G1,..,G5")
+    ap.add_argument("--pas-level-max-pct", metavar="M1,..,M5")
+    ap.add_argument("--phase-advance-deg", type=int, metavar="DEG",
+                    help="RISKY: motor phase-advance max angle, 0-25 (0 = off)")
+    ap.add_argument("--phase-advance-amps", type=float, metavar="A",
+                    help="RISKY: battery current at which the angle is full")
+    ap.add_argument("--unlock", action="store_true")
+    ap.add_argument("--throttle-cap-kmh", type=float, default=4.0)
+    ap.add_argument("--unlock-limit-kmh", type=float, default=99.0)
+    ap.add_argument("--unlock-code", default="uuuudddduuuudddd")
+    ap.add_argument("--unlock-gap-s", type=float, default=3.0)
+    ap.add_argument("--no-unlock-display", action="store_true")
+    ap.add_argument("--unlock-build", metavar="DIR")
+    ap.add_argument("--family", choices=("m600", "m500"),
+                    help="accept only this motor family (the per-model apps set it)")
+    a = ap.parse_args(argv)
+    if a.family:
+        set_family(a.family)
+
+    same = os.path.normcase(os.path.abspath(a.out)) == os.path.normcase(os.path.abspath(a.inp))
+    if same or (os.path.exists(a.out) and os.path.samefile(a.out, a.inp)):
+        sys.exit("output file must differ from the input file (keep the stock file)")
+    if a.charge_steps and a.battery_derate:
+        sys.exit("--charge-steps and --battery-derate both change the charge derate; pick one")
+    if a.unlock and a.speed_cap_kmh is not None:
+        sys.exit("--unlock and --speed-cap-kmh both patch the speed-limit getter; pick one")
+
+    with open(a.inp, "rb") as f:
+        d = bytearray(f.read())
+    info = identify(d)
+    kind, key = info["kind"], info["key"]
+    if kind == "unknown":
+        sys.exit("not a supported stock firmware (size/header/current-table mismatch). Supported: "
+                 + "; ".join("%s (%d B)" % (MODELS[k]["STOCK_FILE"], MODELS[k]["SIZE"])
+                             for k in MODELS if k in ALLOWED))
+    if kind == "patched":
+        sys.exit("this %s file is already patched (it carries a patch block); open the unmodified "
+                 "stock file" % info["name"])
+    if kind == "modified":
+        sys.exit("this %s file is not stock: bytes outside the identification label differ. Only the "
+                 "official stock file or a copy with an edited label is accepted" % info["name"])
+    if key not in ALLOWED:
+        fam = family_of(key)
+        sys.exit("this is an %s firmware (%s); use the %s app"
+                 % (FAMILY_NAME[fam], MODELS[key]["NAME"], FAMILY_NAME[fam]))
+    select_model(key)
+    print("model: %s  [%s]" % (NAME, {
+        "stock": "official stock file",
+        "custom": info["note"],
+        "label": "stock code, edited identification label"}[kind]))
+    if kind != "stock":
+        print("label: %s (kept unchanged)" % " | ".join(info["labels"]))
+
+    rl, rh, sh, bh, snl, snh = VLIM
+
+    if a.current_amps is not None:
+        o = off(CUR_STRUCT)
+        if d[o:o + 16] != CUR_ORIG:
+            sys.exit("current struct does not match stock bytes; refusing")
+        if not 5.0 <= a.current_amps <= CUR_MAX:
+            sys.exit("--current-amps: need 5 <= A <= %g (%s; stock here %g A)"
+                     % (CUR_MAX, CUR_NOTE, CUR_STOCK))
+        counts = round(a.current_amps * 4096 * 100 / CUR_SCALE)
+        stock_counts = struct.unpack_from("<I", CUR_ORIG, 0x0C)[0]
+        struct.pack_into("<I", d, off(CUR_LIMIT), counts)
+        print("current limit: %.2f A -> %d counts at file 0x%X (stock %d = %.1f A)"
+              % (a.current_amps, counts, off(CUR_LIMIT), stock_counts, CUR_STOCK))
+
+    if a.speed_cap_kmh is not None:
+        o = off(SPEED_GETTER)
+        if d[o:o + 6] != SPEED_GETTER_ORIG:
+            sys.exit("speed getter does not match stock bytes; refusing")
+        val = round(a.speed_cap_kmh * 10)
+        if not 0 < val <= 3000:
+            sys.exit("speed cap must be 0.1..300.0 km/h")
+        d[o:o + 4] = movw_r0(val)
+        print("speed getter: returns %d (%.1f km/h) at file 0x%X" % (val, val / 10, o))
+
+    if (a.battery_derate or a.charge_steps) and not DERATE_OK:
+        sys.exit("--battery-derate / --charge-steps: %s" % DERATE_NOTE)
+
+    if a.battery_derate == "warm":
+        for addr, orig in zip(DERATE_WARM, DERATE_WARM_ORIG):
+            if d[off(addr):off(addr) + 2] != orig:
+                sys.exit("derate branch at 0x%X does not match stock bytes; refusing" % addr)
+        for addr in DERATE_WARM:
+            d[off(addr):off(addr) + 2] = NOP
+        print("battery derate: always >=10 C rows (nop at %s)"
+              % ", ".join("0x%X" % off(x) for x in DERATE_WARM))
+    elif a.battery_derate == "off":
+        o = off(DERATE_SKIP)
+        if d[o:o + 2] != DERATE_SKIP_ORIG:
+            sys.exit("derate entry does not match stock bytes; refusing")
+        d[o:o + 2] = DERATE_SKIP_NEW
+        print("battery derate: caps skipped, SOC 0 cut kept (file 0x%X)" % o)
+
+    if a.charge_steps:
+        try:
+            (t1, p1), (t2, p2), (t3, p3) = [tuple(float(x) for x in st.split(":"))
+                                            for st in a.charge_steps.split(",")]
+        except ValueError:
+            sys.exit("--charge-steps: give T1:P1,T2:P2,T3:P3, e.g. 15:74,10:37,5:30")
+        if not all(t == int(t) for t in (t1, t2, t3)):
+            sys.exit("--charge-steps: charge points must be whole percents")
+        t1, t2, t3 = int(t1), int(t2), int(t3)
+        if not 99 >= t1 > t2 > t3 >= 1:
+            sys.exit("--charge-steps: need 99 >= T1 > T2 > T3 >= 1")
+        if not all(0 <= p <= 100 for p in (p1, p2, p3)):
+            sys.exit("--charge-steps: power caps must be 0..100")
+        caps = [int(p * 4096 / 100) for p in (p1, p2, p3)]
+        for addr, orig, _ in CHG_STEP_SITES:
+            if d[off(addr):off(addr) + len(orig)] != orig:
+                sys.exit("charge step at 0x%X does not match stock bytes; refusing" % addr)
+        new = (bytes([t2 + 1, 0x38]), bytes([t1 - t2, 0x28]), movw(0, caps[0]),
+               bytes([t3 + 1, 0x38]), bytes([t2 - t3, 0x28]), movw(0, caps[1]),
+               bytes([t3 + 1, 0x28]), movw(0, caps[2]))
+        for (addr, _, _), b in zip(CHG_STEP_SITES, new):
+            d[off(addr):off(addr) + len(b)] = b
+        print("charge steps (no-data battery): %g%% from %d%%, %g%% from %d%%, %g%% from %d%%"
+              % (p1, t1, p2, t2, p3, t3))
+
+    if a.low_voltage_cut:
+        try:
+            r_v, s_v, b_v = (float(x) for x in a.low_voltage_cut.split(","))
+        except ValueError:
+            sys.exit("--low-voltage-cut: give riding,rest,back-on volts")
+        if not (rl <= r_v <= rh and r_v <= s_v <= sh and s_v + 1.0 <= b_v <= bh):
+            sys.exit("--low-voltage-cut: need %g <= riding <= %g, riding <= rest <= %g, "
+                     "rest + 1 <= back-on <= %g (this is a %g V build)"
+                     % (rl, rh, sh, bh, V_RIDE_STOCK))
+        if struct.unpack_from("<i", d, off(VOLT_CFG + 4))[0] != VOLT_SCALE:
+            sys.exit("voltage scale does not match stock; refusing")
+        for rec, orig in zip(VOLT_RECS, VOLT_REC_ORIG):
+            if struct.unpack_from("<4i", d, off(rec + 6 * 4)) != orig:
+                sys.exit("low-voltage record at 0x%X does not match stock; refusing" % rec)
+        bp0, bp1 = struct.unpack_from("<2i", d, off(SOC_BP0))
+        sl0 = struct.unpack_from("<i", d, off(SOC_SL0))[0]
+        of0 = struct.unpack_from("<h", d, off(SOC_OF0))[0]
+        if (bp0, bp1, sl0, of0) != SOC_ORIG:
+            sys.exit("charge-estimate table does not match stock; refusing")
+        if bytes(d[off(SON):off(SON) + 2]) != bytes([SON_IMM, 0x21]):
+            sys.exit("switch-on charge check at 0x%X does not match stock; refusing" % SON)
+        rc, sc, bc = (volts_to_counts(v) for v in (r_v, s_v, b_v))
+        for rec in VOLT_RECS:
+            struct.pack_into("<4i", d, off(rec + 6 * 4), sc, bc, rc, bc)
+        if rc != bp0:
+            nsl = round(5 * 4096 / (bp1 - rc))
+            struct.pack_into("<i", d, off(SOC_BP0), rc)
+            struct.pack_into("<i", d, off(SOC_SL0), nsl)
+            struct.pack_into("<h", d, off(SOC_OF0), -((rc * nsl) >> 12))
+        init_c = init_units(rc) - 1
+        d[off(SON)] = init_c
+        init_v = min(c for c in range(rc - 200, rc + 1) if init_units(c) > init_c)
+        print("low-voltage cut: riding %.2f V, rest %.2f V, back on above %.2f V; charge estimate "
+              "0%% at %.2f V; switch-on reads 0%% only below %.2f V"
+              % (counts_to_volts(rc), counts_to_volts(sc), counts_to_volts(bc),
+                 counts_to_volts(rc), counts_to_volts(init_v)))
+
+    if a.switch_on_empty is not None:
+        v = a.switch_on_empty
+        if not snl <= v <= snh:
+            sys.exit("--switch-on-empty: need %g <= V <= %g (this is a %g V build)"
+                     % (snl, snh, V_RIDE_STOCK))
+        cur = bytes(d[off(SON):off(SON) + 2])
+        if cur[1] != 0x21 or (not a.low_voltage_cut and cur[0] != SON_IMM):
+            sys.exit("switch-on charge check at 0x%X does not match stock; refusing" % SON)
+
+        def init_thr(c):
+            return counts_to_volts(min(n for n in range(1000, 3000) if init_units(n) > c))
+        c = min(range(20, 55), key=lambda c: abs(init_thr(c) - v))
+        d[off(SON)] = c
+        print("switch-on: starts at 0%% (no assist) below %.2f V (imm %d at file 0x%X)"
+              % (init_thr(c), c, off(SON)))
+
+    if a.throttle_level_pct:
+        pct = level_list(a.throttle_level_pct, "--throttle-level-pct", 0, 100)
+        vals = [round(p * 4096 / 100) for p in pct]
+        patch_levels(d, THR_LEVEL, [0] * 5, vals, "throttle level cap")
+        print("throttle level caps: " + ", ".join("L%d %.0f%%" % (i + 1, p) for i, p in enumerate(pct)))
+
+    if a.pas_level_gain:
+        g = level_list(a.pas_level_gain, "--pas-level-gain", 1, 60, int)
+        o = off(PAS_GAIN)
+        if d[o:o + 5] != PAS_GAIN_ORIG:
+            sys.exit("assist gain bytes do not match stock; refusing")
+        d[o:o + 5] = bytes(g)
+        print("assist gains: %s at file 0x%X (stock 7,9,11,13,15)" % (",".join(map(str, g)), o))
+
+    if a.pas_level_max_pct:
+        pct = level_list(a.pas_level_max_pct, "--pas-level-max-pct", 0, 100)
+        vals = [round(p * 4096 / 100) for p in pct]
+        patch_levels(d, PAS_MAX_SITES, [4] * 5, vals, "assist full-load output")
+        print("assist output above full load: " + ", ".join("L%d %.0f%%" % (i + 1, p)
+              for i, p in enumerate(pct)))
+
+    if a.phase_advance_deg is not None or a.phase_advance_amps is not None:
+        apply_phase_advance(d, a)
+
+    if a.unlock:
+        apply_unlock(d, a)
+
+    with open(a.out, "wb") as f:
+        f.write(d)
+    print("wrote", a.out)
+    if len(d) > LARGEST_OFFICIAL:
+        print("note: %d bytes is %d more than the largest official image of this format (%d B); "
+              "whether the bootloader accepts it is untested"
+              % (len(d), len(d) - LARGEST_OFFICIAL, LARGEST_OFFICIAL))
+
+
+if __name__ == "__main__":
+    main()
