@@ -122,6 +122,8 @@ Small-capacity class (reported capacity under 12,000; also every battery that se
 | 31–40 % | 54 % | 100 % | 100 % |
 | 41 % and up | 100 % | 100 % | 100 % |
 
+![Charge derate, small-capacity class](img/m600_48v_charge_derate.png)
+
 Large-capacity class (reported capacity 12,000 or more):
 
 | Charge | Below 0 °C | 0–9 °C | 10 °C and warmer |
@@ -134,8 +136,6 @@ Large-capacity class (reported capacity 12,000 or more):
 | 31 % and up | 100 % | 100 % | 100 % |
 
 The capacity is in the battery's own CAN units (12,000 would be 12 Ah if it is mAh).
-
-![Charge derate, small-capacity class](img/m600_48v_charge_derate.png)
 
 ## Temperature protection
 
