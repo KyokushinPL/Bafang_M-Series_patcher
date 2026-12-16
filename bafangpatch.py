@@ -55,6 +55,14 @@ LABEL_LEN = 0xC0                  # identification label: three 64-byte zero-pad
 # Per-level stock immediates (identical across all six builds).
 THR_TEMPL = ("40f26660", "40f6cc00", "40f63330", "40f69950", "4ff48050")      # 40/55/70/85/100%
 PAS_MAX_TEMPL = ("40f29954", "40f6cc04", "40f62844", "40f61464", "4ff48054")  # 35/55/76/88/100%
+# The outer assist function (the caller of the PAS curve) keeps its own copies of the same
+# per-level max: the value it jumps to once the effort estimate reaches 150, and the cap it
+# applies every cycle in normal riding. All are movw r0 except L5, which uses mov.w #0x1000;
+# the L5 cap is a cmp.w/mov.w pair that is rewritten as the L1-L4 pattern when L5 < 100 %.
+PAS_EFF_TEMPL = ("40f29950", "40f6cc00", "40f62840", "40f61460", "4ff48050")
+PAS_CAP_TEMPL = PAS_EFF_TEMPL[:4]
+PAS_L5_CAP_ORIG = bytes.fromhex("b068b0f5805f02db4ff48050b060")  # ldr r0,[r6,#8]; cmp.w r0,#0x1000; blt; mov.w r0,#0x1000; str
+PAS_L5_CAP_TAIL = bytes.fromhex("b168814200dbb06000bf")           # ldr r1,[r6,#8]; cmp r1,r0; blt +2; str r0,[r6,#8]; nop
 # Charge-step row (10 Ah class, 0-9 C): (relative addr, stock bytes, kind). Shifted per build.
 CHG_TEMPL = ((0x15398, "1538", "subs"), (0x1539A, "0a28", "cmp"), (0x1539E, "40f6d730", "movw"),
              (0x153AC, "0b38", "subs"), (0x153AE, "0a28", "cmp"), (0x153B2, "40f2eb50", "movw"),
@@ -157,6 +165,10 @@ def _m(**k):
     t = k["THR_AT"]
     k["THR_LEVEL"] = tuple((t + 6 * i, bytes.fromhex(THR_TEMPL[i])) for i in range(5))
     k["PAS_MAX_SITES"] = tuple((a, bytes.fromhex(PAS_MAX_TEMPL[i])) for i, a in enumerate(k["PAS_MAX"]))
+    a = k["PAS_LIMIT"]                # outer function, L1 effort-max movw; one block per level 0x36 apart
+    k["PAS_EFF_SITES"] = tuple((a + 0x36 * i, bytes.fromhex(PAS_EFF_TEMPL[i])) for i in range(5))
+    k["PAS_CAP_SITES"] = tuple((a + 6 + 0x36 * i, bytes.fromhex(PAS_CAP_TEMPL[i])) for i in range(4))
+    k["PAS_L5_CAP"] = a + 0xDE
     if k.get("DERATE_OK"):
         s = k["DSHIFT"]
         k["DERATE_WARM"] = tuple(a + s for a in DERATE_WARM_TEMPL)
@@ -177,7 +189,7 @@ MODELS = {
     VOLT_CFG=0x16B68, VOLT_REC_ORIG=((1747, 1914, 1664, 1914), (1747, 1914, 1664, 1914)),
     SOC_CFG=0x16A34, SOC_ORIG=(1664, 1768, 196, -79), SON=0x574C, SON_IMM=42, VCLASS=V48,
     SPEED_GETTER=0x995A, THR_AT=0xAB0A, PAS_CFG=0x1661C,
-    PAS_MAX=(0x13DF8, 0x13EFC, 0x14000, 0x14106, 0x1420C),
+    PAS_MAX=(0x13DF8, 0x13EFC, 0x14000, 0x14106, 0x1420C), PAS_LIMIT=0x144BC,
     HOOK_LEVEL=(0x8192, bytes.fromhex("fff781ff")), HOOK_THR_ACTIVE=(0x14DE0, bytes.fromhex("f5f7a6fe")),
     HOOK_THR_TAPER=(0x14E34, bytes.fromhex("00f0b4f9")), HOOK_FB=(0x6CC2, bytes.fromhex(FB18)),
     DERATE_OK=True, DSHIFT=0,
@@ -195,7 +207,7 @@ MODELS = {
     VOLT_CFG=0x16B68, VOLT_REC_ORIG=((1581, 1747, 1498, 1747), (1581, 1747, 1498, 1747)),
     SOC_CFG=0x16A34, SOC_ORIG=(1539, 1618, 259, -97), SON=0x574C, SON_IMM=39, VCLASS=V43,
     SPEED_GETTER=0x995A, THR_AT=0xAB0A, PAS_CFG=0x1661C,
-    PAS_MAX=(0x13DF8, 0x13EFC, 0x14000, 0x14106, 0x1420C),
+    PAS_MAX=(0x13DF8, 0x13EFC, 0x14000, 0x14106, 0x1420C), PAS_LIMIT=0x144BC,
     HOOK_LEVEL=(0x8192, bytes.fromhex("fff781ff")), HOOK_THR_ACTIVE=(0x14DE0, bytes.fromhex("f5f7a6fe")),
     HOOK_THR_TAPER=(0x14E34, bytes.fromhex("00f0b4f9")), HOOK_FB=(0x6CC2, bytes.fromhex(FB18)),
     DERATE_OK=True, DSHIFT=0,
@@ -213,7 +225,7 @@ MODELS = {
     VOLT_CFG=0x16B68, VOLT_REC_ORIG=((1348, 1473, 1265, 1473), (1352, 1477, 1269, 1477)),
     SOC_CFG=0x16A34, SOC_ORIG=(1248, 1352, 196, -59), SON=0x574C, SON_IMM=32, VCLASS=V36,
     SPEED_GETTER=0x995A, THR_AT=0xAB0A, PAS_CFG=0x1661C,
-    PAS_MAX=(0x13DF8, 0x13EFC, 0x14000, 0x14106, 0x1420C),
+    PAS_MAX=(0x13DF8, 0x13EFC, 0x14000, 0x14106, 0x1420C), PAS_LIMIT=0x144BC,
     HOOK_LEVEL=(0x8192, bytes.fromhex("fff781ff")), HOOK_THR_ACTIVE=(0x14DE0, bytes.fromhex("f5f7a6fe")),
     HOOK_THR_TAPER=(0x14E34, bytes.fromhex("00f0b4f9")), HOOK_FB=(0x6CC2, bytes.fromhex(FB18)),
     DERATE_OK=True, DSHIFT=0,
@@ -231,7 +243,7 @@ MODELS = {
     VOLT_CFG=0x16E20, VOLT_REC_ORIG=((1747, 1914, 1664, 1914), (1747, 1914, 1664, 1914)),
     SOC_CFG=0x16CEC, SOC_ORIG=(1664, 1768, 196, -79), SON=0x5750, SON_IMM=42, VCLASS=V48,
     SPEED_GETTER=0x9A5A, THR_AT=0xAE72, PAS_CFG=0x168D4,
-    PAS_MAX=(0x140B0, 0x141B4, 0x142B8, 0x143BE, 0x144C4),
+    PAS_MAX=(0x140B0, 0x141B4, 0x142B8, 0x143BE, 0x144C4), PAS_LIMIT=0x14774,
     HOOK_LEVEL=(0x823C, bytes.fromhex("fff781ff")), HOOK_THR_ACTIVE=(0x15098, bytes.fromhex("f5f7fefe")),
     HOOK_THR_TAPER=(0x150EC, bytes.fromhex("00f0b4f9")), HOOK_FB=(0x6D08, bytes.fromhex(FB18)),
     DERATE_OK=True, DSHIFT=0x2B8,
@@ -249,7 +261,7 @@ MODELS = {
     VOLT_CFG=0x16C38, VOLT_REC_ORIG=((1581, 1747, 1498, 1747), (1581, 1747, 1498, 1747)),
     SOC_CFG=0x16B04, SOC_ORIG=(1539, 1618, 259, -97), SON=0x5750, SON_IMM=39, VCLASS=V43,
     SPEED_GETTER=0x9A5A, THR_AT=0xAE2A, PAS_CFG=0x166EC,
-    PAS_MAX=(0x13FE4, 0x140E8, 0x141EC, 0x142F2, 0x143F8),
+    PAS_MAX=(0x13FE4, 0x140E8, 0x141EC, 0x142F2, 0x143F8), PAS_LIMIT=0x146A8,
     HOOK_LEVEL=(0x823C, bytes.fromhex("fff781ff")), HOOK_THR_ACTIVE=(0x14FC0, bytes.fromhex("f5f746ff")),
     HOOK_THR_TAPER=(0x15014, bytes.fromhex("00f0b4f9")), HOOK_FB=(0x6D08, bytes.fromhex(FB18)),
     DERATE_OK=False, DERATE_NOTE="this build's SOC derate is restructured; not supported yet",
@@ -266,7 +278,7 @@ MODELS = {
     VOLT_CFG=0x16BDC, VOLT_REC_ORIG=((1364, 1489, 1281, 1489), (1352, 1477, 1269, 1477)),
     SOC_CFG=0x16AA8, SOC_ORIG=(1248, 1352, 196, -59), SON=0x574C, SON_IMM=32, VCLASS=V36,
     SPEED_GETTER=0x995A, THR_AT=0xAB0A, PAS_CFG=0x16690,
-    PAS_MAX=(0x13F9C, 0x140A0, 0x141A4, 0x142AA, 0x143B0),
+    PAS_MAX=(0x13F9C, 0x140A0, 0x141A4, 0x142AA, 0x143B0), PAS_LIMIT=0x145FC,
     HOOK_LEVEL=(0x8192, bytes.fromhex("fff781ff")), HOOK_THR_ACTIVE=(0x14F04, bytes.fromhex("f5f714fe")),
     HOOK_THR_TAPER=(0x14F64, bytes.fromhex("00f0acf9")), HOOK_FB=(0x6CC2, bytes.fromhex(FB18)),
     DERATE_OK=True, DSHIFT=0x120,
@@ -773,10 +785,20 @@ def main(argv=None):
 
     if a.pas_level_max_pct:
         pct = level_list(a.pas_level_max_pct, "--pas-level-max-pct", 0, 100)
-        vals = [round(p * 4096 / 100) for p in pct]
+        vals = [int(p * 4096 / 100) for p in pct]       # truncated like stock: 35 % = 1433
+        o5 = off(PAS_L5_CAP)
+        if d[o5:o5 + len(PAS_L5_CAP_ORIG)] != PAS_L5_CAP_ORIG:
+            sys.exit("assist level 5 cap at 0x%X does not match stock bytes; refusing" % PAS_L5_CAP)
         patch_levels(d, PAS_MAX_SITES, [4] * 5, vals, "assist full-load output")
-        print("assist output above full load: " + ", ".join("L%d %.0f%%" % (i + 1, p)
-              for i, p in enumerate(pct)))
+        patch_levels(d, PAS_EFF_SITES, [0] * 5, vals, "assist high-effort output")
+        patch_levels(d, PAS_CAP_SITES, [0] * 4, vals[:4], "assist level cap")
+        if vals[4] != 4096:
+            d[o5:o5 + len(PAS_L5_CAP_ORIG)] = movw(0, vals[4]) + PAS_L5_CAP_TAIL
+        else:                                          # keep the stock mov.w #0x1000 encodings
+            for addr, orig in (PAS_MAX_SITES[4], PAS_EFF_SITES[4]):
+                d[off(addr):off(addr) + 4] = orig
+        print("assist max per level (cap, high-effort and full-load values): "
+              + ", ".join("L%d %.0f%%" % (i + 1, p) for i, p in enumerate(pct)))
 
     if a.phase_advance_deg is not None or a.phase_advance_amps is not None:
         apply_phase_advance(d, a)

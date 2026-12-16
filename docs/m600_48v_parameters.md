@@ -11,6 +11,7 @@ emulator (Dec 2026).
 | Battery current limit | 18.0 A |
 | Speed limit | set by the display / service tool |
 | Assist levels | 0 to 5 (level 1 at switch-on) |
+| Pedal-assist max per level | 35 / 55 / 76 / 88 / 100 % |
 | Low-voltage cut, riding | 40.0 V |
 | Low-voltage cut, at rest | 42.0 V |
 | Power back on above | 46.0 V |
@@ -24,36 +25,69 @@ emulator (Dec 2026).
 Percentages are of full motor demand; the 18 A battery current limit is always the
 ceiling on top.
 
-| Level | Throttle cap | Pedal-assist gain | Pedal-assist max output |
-|---|---|---|---|
-| 0 | 0 % (off) | n/a | 0 % (off) |
-| 1 | 40 % | 7 | 35 % |
-| 2 | 55 % | 9 | 55 % |
-| 3 | 70 % | 11 | 76 % |
-| 4 | 85 % | 13 | 88 % |
-| 5 | 100 % | 15 | 100 % |
+| Level | Throttle cap | Pedal-assist gain | Pedal-assist max (cap) | Effort boost from | Start value |
+|---|---|---|---|---|---|
+| 0 | 0 % (off) | n/a | 0 % (off) | n/a | n/a |
+| 1 | 40 % | 7 | 35 % | 100 | 4.9 % |
+| 2 | 55 % | 9 | 55 % | 90 | 4.9 % |
+| 3 | 70 % | 11 | 76 % | 80 | 4.9 % |
+| 4 | 85 % | 13 | 88 % | 75 | 7.3 % |
+| 5 | 100 % | 15 | 100 % | 65 | 19.5 % |
 
 - Throttle caps **[emulated]**: 1638 / 2252 / 2867 / 3481 / 4096 of 4096.
-- Max output **[emulated]**: with heavy pedalling the assist settles at
-  1433 / 2252 / 3112 / 3604 / 4096 of 4096 (35 / 55 / 76 / 88 / 100 %).
-- Gain is how strongly assist follows your pedal force (stored bytes 7 to 15). The
-  full-load points per level (raw 11878 / 11059 / 10240 / 9216 / 8601) are in the
-  image too; their unit is not decoded yet.
+- Max (cap) **[emulated]**: 1433 / 2252 / 3112 / 3604 / 4096 of 4096. Assist never goes
+  above it in normal riding (checked over torque 760 to 4100 mV at 40, 60 and 80 rpm).
 - The display switches on at level 1 and offers 0 to 5 (C240 manual).
+
+### How the firmware works out pedal assist
+
+Every control cycle in normal riding, in this order **[emulated]**:
+
+1. **Assist curve.** From 806 mV on the torque signal (750 mV = no force) assist rises
+   in proportion to pedal force, at the level's gain. Below 806 mV the level gets the
+   small fixed start value from the table. The rise is ×1.0 up to 10 km/h, ×1.2 up to
+   15, ×1.3 up to 20, ×1.4 up to 25, ×1.5 up to 30, ×1.6 up to 35 and ×1.7 up to 60 km/h.
+2. **Effort boost.** The firmware keeps a smoothed effort number:
+   (torque mV − 901) × cadence rpm × 88 / 3195 × 10 / 95. It may be rider power in
+   watts, but that is not proven. Above the level's "effort boost from" value, assist
+   is multiplied by effort ÷ that value. At 150 or more it goes straight to the level's
+   max. At 80 rpm the effort number reaches 150 at about 1550 mV, at 60 rpm at about
+   1765 mV.
+3. **Cap.** Assist is limited to the level's max.
+4. **Low-cadence blend.** Below 71 rpm: assist × rpm × 50 / 4096 + 11 × (70 − rpm)
+   (in units of 4096). At 60 rpm that is 73 % of the value plus 2.7 points; as cadence
+   drops towards 0 it tends to 19 %.
+
+Only in a short start window, the first 300 control cycles after you start pedalling,
+the firmware uses step 1 alone. In that window the curve has one more switch: at its
+full-load point (3599 / 3351 / 3103 / 2792 / 2606 mV, the stored 11878 / 11059 / 10240 /
+9216 / 8601 divided by 3.3) it jumps to the level's max, which on levels 1 and 2 is
+lower than the curve just before it. The cap hides this in normal riding. The cycle
+time, and so the window's length in seconds, is not pinned yet.
+
+Where the units come from: the torque signal in mV and the cadence in rpm are as the
+CAN notes in the reference repo describe the torque-sensor frame `0x01F83100`; every
+log there shows 750 mV at rest and holds no riding data. Speed is read in 0.1 km/h,
+like the speed limit (not checked on the bike). Bafang's M600 manual and workbook name the same three inputs:
+an integrated torque and cadence sensor plus a wheel speed sensor. How mV maps to real
+pedal force (Nm) is not known, so judge feel on the bike.
 
 ![Assist output by level](img/m600_48v_assist_levels.png)
 
-How to read it **[emulated]**: each level's assist rises with pedal input at a rate
-set by its gain. At the level's full-load point the output switches to the level's
-max output; on levels 1 and 2 that is lower than the curve just before it, on levels
-3 to 5 it is higher. The switch is instant (one input unit apart); in every chart a thin
-dotted line marks such a jump, not data in between. The pedal input is in raw firmware units, because how it maps to
-real pedal force is not decoded yet.
+How to read it: each level climbs with pedal force, a bit steeper once the effort boost
+starts, then goes straight to its max when the effort number reaches 150 and stays
+there. At 60 rpm the low-cadence blend lowers every level. A thin dotted line marks an
+instant switch in the firmware, not data in between.
 
-To soften a level, lower its gain. The max output only changes very hard pedalling,
-past the full-load point:
+### Softening a level
 
-![Level 1 with gain 7, 5 and 3](img/m600_48v_level1_gain.png)
+Lower its **max**. In normal riding the effort boost brings each level up to its max
+quickly, so the max sets how strong the level feels. The gain only shapes light
+pedalling, before the effort number reaches 150. The app's max option changes all
+three copies of the max in the firmware: the cap, the value used at effort 150, and the
+curve's full-load value.
+
+![Level 1: gain 5 against max 25 %](img/m600_48v_level1_gain.png)
 
 ## Speed and throttle
 
