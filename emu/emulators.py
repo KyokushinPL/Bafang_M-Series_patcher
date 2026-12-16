@@ -24,17 +24,18 @@ K = 9842 / 4096 / 100            # volts per voltage count
 _M600 = dict(vcut=0x95EA, vback=0x9632, soc_tab=0x6164, son=0x572E, est=0x6286, est2=0x645E,
              derate=0x151F6, pas=0x13CA2, tq=0x13C20, band=0x13BE8, thrcap=0xAADE, state=0x94E0,
              can_sub=0x7C, can_vobj=0x1C, can_iobj=0x20, pas_cfg=0x9C,
-             post=0x14444, post_end=0x145DC, effort=0x200001C8)
+             post=0x14444, post_end=0x145DC, effort=0x200001C8, outer=(0x1430E, 0x14600))
 _M500 = dict(_M600, vcut=0x96EA, vback=0x9732, soc_tab=0x6198, son=0x5730, est=0x62BC, est2=0x6496,
              derate=0x154AE, pas=0x13F5A, tq=0x13ED8, band=0x13EA0, thrcap=0xAE46, state=0x95E0,
-             can_sub=0x80, can_vobj=0x20, can_iobj=0x24, post=0x146FC, post_end=0x14894)
+             can_sub=0x80, can_vobj=0x20, can_iobj=0x24, post=0x146FC, post_end=0x14894,
+             outer=(0x145C6, 0x148B8))
 SITES = {
     "m600": _M600, "m643": _M600, "m636": _M600,
     "m500": _M500,
     "m543": dict(_M500, derate=None, pas=0x13E8E, tq=0x13E0C, band=0x13DD4, thrcap=0xADFE,
-                 post=0x14630, post_end=0x147C8),
+                 post=0x14630, post_end=0x147C8, outer=(0x144FA, 0x147EC)),
     "m536": dict(_M600, derate=0x15316, pas=0x13E46, tq=0x13DC4, band=0x13D8C, pas_cfg=0x98,
-                 post=0x14584, post_end=0x146F6, effort=0x200001C4),
+                 post=0x14584, post_end=0x146F6, effort=0x200001C4, outer=(0x144A0, 0x1471A)),
 }
 
 
@@ -220,3 +221,41 @@ def thr(img, key, level):
         return None
     _fake(mu, {s["state"]: state})
     return _call(mu, s["thrcap"], 0x20001000, count=10000)
+
+
+# ---------------------------------------------------------------- start window
+def start_window(img, key, model, level=1, curve=4096, ticks=1000):
+    """Run the outer assist function (SITES "outer", called every 10 ms on the bike) tick by
+    tick from idle while pedalling goes on, with every function it calls from the original
+    image stubbed: the PAS curve returns `curve`, the others 0. Code appended after the image
+    (the start-window cap routine) runs for real. Returns (window, out): the ticks spent in
+    the start window (state 1) before normal riding (state 2), 0 when idle goes straight to
+    riding, and the assist value the first window tick stores (None without a window).
+    window is None when the window is still running after `ticks` ticks (ticks=2 is enough
+    for `out`)."""
+    s = SITES[key]
+    lo, hi = s["outer"]
+    mu = _uc(img)
+    r5, r4 = 0x20001000, 0x20003000
+
+    def stub(uc, addr, size, ud):
+        uc.reg_write(UC_ARM_REG_R0, (curve if addr == s["pas"] else 0) & 0xFFFFFFFF)
+        uc.reg_write(UC_ARM_REG_PC, uc.reg_read(UC_ARM_REG_LR))
+    mu.hook_add(UC_HOOK_CODE, stub, None, 0, lo - 1)
+    mu.hook_add(UC_HOOK_CODE, stub, None, hi, model["SIZE"] + B - 1)
+    mu.mem_write(r5 + 0x64, struct.pack("<I", r4))
+    mu.mem_write(r4, bytes([level]))
+    mu.mem_write(r4 + 0x6E, b"\x01\x01")               # both "pedalling" flags set
+    mu.mem_write(r4 + 0x7C, struct.pack("<I", 100))     # start check: helper (stub 0) < 100
+    window, out = 0, None
+    for _ in range(ticks):
+        before = mu.mem_read(r4 + 0x6C, 1)[0]
+        _call(mu, lo, r5, count=10000)
+        after = mu.mem_read(r4 + 0x6C, 1)[0]
+        if before == 1:
+            window += 1
+            if out is None:
+                out = struct.unpack("<i", bytes(mu.mem_read(r5 + 0x2C + 8, 4)))[0]
+        if after == 2:
+            return window, out
+    return None, out

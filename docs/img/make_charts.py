@@ -125,10 +125,10 @@ fig.savefig(OUT + "m600_48v_level1_gain.png"); plt.close(fig)
 
 # ---- 3. charge derate ----
 S = list(range(0, 61))
-series = ((-10, "Below 0 °C"), (0, "0-9 °C: battery without data"), (20, "10 °C and warmer"))
+series = ((-10, "-10 to -1 °C"), (0, "0-9 °C: battery without data"), (20, "10 °C and warmer"))
 data = {t: [pct(emu.derate(stock, "m600", x, t, 0)) for x in S] for t, _ in series}
 fig, axs = plt.subplots(1, 3, figsize=(8, 4.6), dpi=200, sharey=True)
-fig.subplots_adjust(left=0.08, right=0.98, top=0.74, bottom=0.14, wspace=0.1)
+fig.subplots_adjust(left=0.08, right=0.98, top=0.70, bottom=0.14, wspace=0.1)
 for ax, (t, name) in zip(axs, series):
     for t2, _ in series:
         if t2 != t:
@@ -145,7 +145,8 @@ axs[0].set_ylabel("Power available, % of full")
 axs[1].set_xlabel("Battery charge, %  (100 % everywhere above 40 %)")
 frame(fig, "Power by charge level (charge derate), M600 48 V stock",
       "Emulated, standard capacity class (includes no-data batteries). A battery that sends no data is treated as 0 °C,\n"
-      "so it uses the middle panel: 74 % from 30 % charge, 37 % from 20 %, 30 % from 10 %. Grey: the other two bands.")
+      "so it uses the middle panel: 74 % from 30 % charge, 37 % from 20 %, 30 % from 10 %. Grey: the other two bands.\n"
+      "Below -10 °C (not shown; only a battery that reports its temperature): 20 / 30 / 50 / 83 %, never full power.")
 fig.savefig(OUT + "m600_48v_charge_derate.png"); plt.close(fig)
 
 # ---- 4. temperature fade ----
