@@ -144,7 +144,7 @@ for ax, (t, name) in zip(axs, series):
 axs[0].set_ylabel("Power available, % of full")
 axs[1].set_xlabel("Battery charge, %  (100 % everywhere above 40 %)")
 frame(fig, "Power by charge level (charge derate), M600 48 V stock",
-      "Emulated, small-capacity class (reported capacity under 12,000). A battery that sends no data is treated as 0 °C,\n"
+      "Emulated, standard capacity class (includes no-data batteries). A battery that sends no data is treated as 0 °C,\n"
       "so it uses the middle panel: 74 % from 30 % charge, 37 % from 20 %, 30 % from 10 %. Grey: the other two bands.")
 fig.savefig(OUT + "m600_48v_charge_derate.png"); plt.close(fig)
 
