@@ -109,8 +109,10 @@ Options: `--unlock` (with `--unlock-code`, `--throttle-cap-kmh`, `--unlock-limit
 `--unlock-gap-s`, `--no-unlock-display`), `--charge-steps`, `--battery-derate warm|off`,
 `--low-voltage-cut R,S,B`, `--switch-on-empty V`, `--current-amps`, `--speed-cap-kmh`,
 `--throttle-level-pct`, `--pas-level-gain`, `--pas-level-max-pct`,
-`--phase-advance-deg`, `--phase-advance-amps`. `--family m600|m500` limits the engine
-to one motor family (not used by the combined app).
+`--start-window-max-pct M1,..,M5` and `--start-window-s S` (the ~3 s start window after
+you start or resume pedalling: a cap per level, and its length 0-5 s, 0 = none; M600
+builds and M500 43 V only), `--phase-advance-deg`, `--phase-advance-amps`.
+`--family m600|m500` limits the engine to one motor family (not used by the combined app).
 
 ## Tests
 

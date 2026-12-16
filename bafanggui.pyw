@@ -40,7 +40,8 @@ def stock_fields(key):
         son=False, son_v=fmt(s["son"]),
         amps=False, amps_v=fmt(s["current"]), spd=False, spd_v="25.0",
         thr_lvl=False, thr_lvl_v=s["thr_levels"], gain=False, gain_v=s["pas_gain"],
-        pmax=False, pmax_v=s["pas_max"],
+        pmax=False, pmax_v=s["pas_max"], sw=False, sw_v=s["start_cap"],
+        swl=False, swl_v=fmt(s["start_s"] if s["start_s"] is not None else 0.0),
         pa=False, pa_deg=str(s["pa_deg"]), pa_amps=fmt(s["pa_amps"]) if s["pa_amps"] else "")
 
 
@@ -173,20 +174,25 @@ class App(ttk.Frame):
         self.nb.add(a, text=self.TABS[2])
         ttk.Label(a, text="Leave these off unless you know you need them.", foreground=GREY).grid(
             row=0, column=0, columnspan=2, sticky="w", pady=(0, 4))
-        self.row_lbl = {}
-        rows = (("amps", "amps_v"), ("spd", "spd_v"), ("thr_lvl", "thr_lvl_v"), ("gain", "gain_v"), ("pmax", "pmax_v"))
+        self.row_lbl, self.row_entry = {}, {}
+        rows = (("amps", "amps_v"), ("spd", "spd_v"), ("thr_lvl", "thr_lvl_v"), ("gain", "gain_v"), ("pmax", "pmax_v"),
+                ("sw", "sw_v"), ("swl", "swl_v"))
         for r, (flag, val) in enumerate(rows, 1):
             self.row_lbl[flag] = self._check(a, flag, "")
             self.row_lbl[flag].grid(row=r, column=0, sticky="w")
-            self._entry(a, val, 18).grid(row=r, column=1, sticky="w", padx=6)
+            self.row_entry[flag] = self._entry(a, val, 18)
+            self.row_entry[flag].grid(row=r, column=1, sticky="w", padx=6)
         self.row_lbl["amps"].configure(text="Battery current limit (A)")
         self.row_lbl["spd"].configure(text="Fixed speed limit (km/h, 0.1-300; not with unlock)")
         self.row_lbl["thr_lvl"].configure(text="Throttle cap per level 1-5 (%, stock 40,55,70,85,100)")
         self.row_lbl["gain"].configure(text="Pedal-assist gain per level 1-5 (1-60, stock 7,9,11,13,15)")
         self.row_lbl["pmax"].configure(text="Pedal-assist max per level 1-5 (%, stock 35,55,76,88,100)")
+        self.row_lbl["sw"].configure(text="Start-window cap per level 1-5 (%, stock 100,100,100,100,100)")
+        self.sw_hint = ttk.Label(a, text="", foreground=GREY, wraplength=760)
+        self.sw_hint.grid(row=len(rows) + 1, column=0, columnspan=2, sticky="w", padx=(22, 0))
 
         # Phase advance: risky, drawn in red with its own warning and a confirm on Generate
-        pr = len(rows) + 1
+        pr = len(rows) + 2
         ttk.Separator(a).grid(row=pr, column=0, columnspan=2, sticky="ew", pady=6)
         self.pa_check = tk.Checkbutton(a, text="RISKY CHANGE - motor phase advance", variable=self.v["pa"],
                                        fg=RED, activeforeground=RED)
@@ -241,6 +247,7 @@ class App(ttk.Frame):
                 "--switch-on-empty": ("switch-on threshold", 1), "--current-amps": ("current limit", 2),
                 "--speed-cap-kmh": ("fixed speed limit", 2), "--throttle-level-pct": ("throttle levels", 2),
                 "--pas-level-gain": ("pedal-assist gain", 2), "--pas-level-max-pct": ("pedal-assist max", 2),
+                "--start-window-max-pct": ("start-window cap", 2), "--start-window-s": ("start-window length", 2),
                 "--phase-advance-deg": ("PHASE ADVANCE (risky)", 2)}
 
     PA_RISK = ("Risky: too much advance makes the motor hotter and weaker past its best point, can push "
@@ -249,6 +256,8 @@ class App(ttk.Frame):
     def _wire(self):
         self.v["code"].trace_add("write", lambda *a: self.update_hint())
         self.v["unlock"].trace_add("write", lambda *a: self.update_size_note())
+        self.v["sw"].trace_add("write", lambda *a: self.sw_ticked())
+        self.v["sw_v"].trace_add("write", lambda *a: self.update_size_note())
         for var in self.v.values():
             var.trace_add("write", lambda *a: self.update_summary())
         self.update_hint()
@@ -273,6 +282,9 @@ class App(ttk.Frame):
                     w.configure(state="disabled")
             if not m["PA_OK"]:
                 for w in [self.pa_check] + self.pa_entries:
+                    w.configure(state="disabled")
+            if m["START_CAP"] is None:
+                for w in (self.row_lbl["sw"], self.row_entry["sw"], self.row_lbl["swl"], self.row_entry["swl"]):
                     w.configure(state="disabled")
         self.owner_btn.configure(state="normal" if on and self.key == "m600" else "disabled")
         self.update_summary()
@@ -313,14 +325,41 @@ class App(ttk.Frame):
                         else "%d to %d" % (starts[0], starts[-1])),
                 foreground=GREY if 1 in starts else AMBER)
 
+    def sw_ticked(self):
+        """Ticking the start-window cap while it still shows the stock 100s fills in the max
+        row's values (the max then holds from the first second); values the rider typed stay.
+        Lower values give gentler starts."""
+        if self.v["sw"].get():
+            try:
+                stock = all(float(x) == 100 for x in self.v["sw_v"].get().split(","))
+            except ValueError:
+                stock = False
+            if stock:
+                self.v["sw_v"].set(self.v["pmax_v"].get())
+        self.update_size_note()
+
+    def out_size(self, opts=None):
+        """Size of the file Generate would write, from the options (or the fields)."""
+        if opts is None:
+            opts = self.options()
+        cap = "--start-window-max-pct" in opts
+        if cap:
+            try:
+                pct = [float(x) for x in opts[opts.index("--start-window-max-pct") + 1].split(",")]
+                cap = pt.start_cap_table(pct) is not None   # 100 % everywhere writes nothing
+            except (ValueError, OverflowError):            # not a number, or inf: the patcher refuses it
+                pass
+        return pt.output_size(self.key, "--unlock" in opts, cap)
+
     def update_size_note(self):
         text = ""
         if self.key and self.v["unlock"].get():
-            size = pt.stock_values(self.key)["unlock_size"]
+            size = self.out_size()
             if size > pt.LARGEST_OFFICIAL:
-                text = ("With the unlock this file is %d bytes, %d more than the largest official image "
+                text = ("With the unlock%s this file is %d bytes, %d more than the largest official image "
                         "(%d). Whether the bootloader accepts it is untested."
-                        % (size, size - pt.LARGEST_OFFICIAL, pt.LARGEST_OFFICIAL))
+                        % (" and the start-window cap" if size != pt.stock_values(self.key)["unlock_size"] else "",
+                           size, size - pt.LARGEST_OFFICIAL, pt.LARGEST_OFFICIAL))
         self.size_lbl.configure(text=text)
 
     def apply_fields(self, values):
@@ -349,6 +388,15 @@ class App(ttk.Frame):
                  "The charge estimate's 0%% and the switch-on check move with the riding cut.%s"
                  % (s["lv_ride"], s["lv_rest"], s["lv_back"], rl, rh, sh, bh, rec_note))
         self.son_hint.configure(text="Stock %.1f V, allowed %g-%g V." % (s["son"], snl, snh))
+        self.row_lbl["swl"].configure(text="Start-window length (s, 0-5, stock %.1f; 0 = no window)"
+                                            % (s["start_s"] or 0))
+        self.sw_hint.configure(
+            text="Start window: the first seconds after you start or resume pedalling. Stock uses the assist "
+                 "curve alone there and ignores the level max, so a hard push on L1 or L2 gets more than its "
+                 "max. The cap holds each level to the % you set (ticking it fills in the max row, so the max "
+                 "holds from the first second; lower values give gentler starts). Length 0 goes straight to "
+                 "normal riding, as on M500 48 V." if s["start_window"] else
+                 "Start window: not available on this build: " + s["start_note"] + ".")
         self.derate_note.configure(text="" if s["derate"] else "Not available on this build: " + s["derate_note"])
         if s["pa"]:
             self.pa_amps_hint.configure(text="A (stock 15 deg at %.1f A)" % s["pa_amps"])
@@ -441,6 +489,10 @@ class App(ttk.Frame):
                                ("gain", "gain_v", "--pas-level-gain"), ("pmax", "pmax_v", "--pas-level-max-pct")):
             if self.v[flag].get():
                 o += [opt, g(val).replace(" ", "")]
+        if m["START_CAP"] is not None and self.v["sw"].get():
+            o += ["--start-window-max-pct", g("sw_v").replace(" ", "")]
+        if m["START_WIN"] is not None and self.v["swl"].get():
+            o += ["--start-window-s", g("swl_v")]
         if m["PA_OK"] and self.v["pa"].get():
             o += ["--phase-advance-deg", g("pa_deg")]
             try:
@@ -459,10 +511,10 @@ class App(ttk.Frame):
                     "hotter and weaker past its best point, can push voltage up at high revs, and can run "
                     "rough.\n\nWrite the file with this change?", icon="warning", default="no"):
                 return False
-        size = pt.stock_values(self.key)["unlock_size"]
-        if "--unlock" in opts and size > pt.LARGEST_OFFICIAL:
+        size = self.out_size(opts)
+        if size > pt.LARGEST_OFFICIAL:
             if not messagebox.askyesno(
-                    APP_TITLE, "With the unlock the file is %d bytes, %d more than the largest official image. "
+                    APP_TITLE, "With these options the file is %d bytes, %d more than the largest official image. "
                     "Whether the bootloader accepts it is untested.\n\nWrite it anyway?"
                     % (size, size - pt.LARGEST_OFFICIAL), icon="warning", default="no"):
                 return False
