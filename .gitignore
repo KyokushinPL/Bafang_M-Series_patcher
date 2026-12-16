@@ -1,0 +1,13 @@
+# stock / custom firmware never goes into this repo
+firmware/
+*.bin
+!unlock/*.bin
+# build output
+build/
+dist/
+*.spec
+__pycache__/
+*.pyc
+*.o
+*.elf
+*.lst

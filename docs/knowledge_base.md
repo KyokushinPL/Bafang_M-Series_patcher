@@ -1,0 +1,574 @@
+# Bafang M500 / M600 firmware — knowledge base
+
+The single working reference for the project. It collects everything we know about
+the M500/M600 controller firmware, the patch tool and its tests, the owner's
+decisions, and what is still open, so any session can pick up the work from here.
+Update it whenever a finding is made, a test is run or a decision is taken.
+
+Last updated: 2026-12-16. Home: `docs/knowledge_base.md` in the private
+[Bafang_M-Series_patcher](https://github.com/KyokushinPL/Bafang_M-Series_patcher) repo
+(copy in the project files).
+
+## What's here
+
+- **Scope and ground rules** — what we trust, what we never do. **Read this first.**
+- **Quick start** — run the tool and the tests in a few commands.
+- **1. Hardware and image format** — MCU, flash map, header, checksum, bootloaders.
+- **2. Supported variants** — the six official builds, their fingerprints and every
+  per-variant address.
+- **3. Speed, throttle, pedal assist, phase advance** — how the firmware limits
+  speed and power, and where the knobs are.
+- **4. Derating and protection** — low-voltage cut, charge derate, charge
+  estimate, switch-on check, temperature.
+- **5. CAN frames and display firmware** — the frames we use and the display's
+  level tables.
+- **6. Key-code mode toggle ("unlock")** — design, config block, hook sites, RAM.
+- **7. Code and tools** — the combined app, the engine, the emulators, the tests,
+  the Windows exe, the older toolkit, and how to rebuild.
+- **8. Verification status** — what is proven, how, and when.
+- **9. Owner decisions on record.**
+- **10. Open questions, known bugs and risks.**
+- **11. Roadmap** — next steps in order.
+- **12. Sources** — documents provided and our own reversing material.
+- **Changelog.**
+
+Status tags used below: **[verified]** = checked by an emulator run or a byte
+comparison (date given); **[reversed]** = read from the disassembly, not executed;
+**[unverified]** = stated somewhere, not yet checked; **[needs bike]** = only a
+bench or ride test can settle it.
+
+## Scope and ground rules
+
+- Every address and value comes from our own disassembly of the official images,
+  or from the documents listed in section 12. Nothing is taken from third-party
+  offset lists.
+- Third-party data such as the "Information after Diffing" notes in the repo's
+  `Firmwares/Readme.md` is untested. We note that it exists, but we neither use it
+  nor treat it as right or wrong.
+- Nothing has been flashed to a bike. Every output is `*-UNTESTED.bin`. Keep the
+  unmodified stock image and a proven way to re-flash it before any flash.
+- The tool only accepts the six official stock images, or a copy whose only
+  change is the identification label (such as the owner's custom M600 48 V file).
+  Anything else is refused.
+- Context of use: the owner services their own mid-drive e-bike for use on private
+  land. The work is reverse engineering of firmware the owner already runs, plus a
+  patch tool that edits that firmware offline.
+
+## Quick start
+
+Everything lives in the Bafang_M-Series_patcher repo. The app needs Python 3
+(standard library) or just `BafangPatcher.exe`; the tests also need
+`pip install unicorn capstone`. The six stock images are in the public
+Bafang_M500_M600 repo under `Firmwares/Official/Motor/m500` and
+`Firmwares/Official/Motor/m600/old bootloader (original version)`;
+`tests/fetch_stock.py` downloads them (sha256-checked) into `firmware/`.
+
+```
+python bafanggui.pyw                         # the window (or BafangPatcher.exe)
+python3 -I bafangpatch.py STOCK.bin OUT.bin  # no change -> identical file
+python3 -I bafangpatch.py -h                 # every option, with limits
+python3 -I tests/fetch_stock.py              # stock images into firmware/
+python3 -I tests/run_all.py [--custom MY_FILE.bin]       # engine, 312 checks
+xvfb-run -a python3 tests/test_gui.py [--custom ...]     # window, 291 checks
+python3 unlock/test_unlock.py PATCHED.bin    # unlock suite on one file
+sh unlock/build.sh m600                      # rebuild a blob (also m500, m500-36, m500-43)
+```
+
+The owner's current M600 build (sha256 of the result on stock 46.7 starts `e3484203`;
+in the window: **My M600 48 V build**):
+
+```
+python3 -I bafangpatch.py STOCK_46.7.bin OUT-UNTESTED.bin --unlock \
+    --charge-steps 15:74,10:37,5:30 --low-voltage-cut 39,41,45 --switch-on-empty 43
+```
+
+---
+
+## 1. Hardware and image format
+
+- **Controller MCU:** NXP S32K142 (ARM Cortex-M4F, Thumb-2), IAR-built image.
+  Flash 0x0–0x3FFFF (256 KB); SRAM_L 0x1FFFC000–0x1FFFFFFF, SRAM_U
+  0x20000000–0x20002FFF; initial SP 0x20003000 = top of SRAM_U. [verified M600,
+  toolkit S2]
+- **Display MCU:** STM32F103-class (Cortex-M3), Keil-built. The repo/dealer says
+  C8T6 / 64 KB, but the chip photo reads CBT6 / 128 KB. [unverified]
+- **Flash mapping:** the application image loads at flash `0x5000`, behind a
+  bootloader that is **not** in the firmware file. File offset = flash − `0x4FE0`.
+  The 32-byte header sits at flash 0x4FE0–0x4FFF; vectors at `0x5000`.
+- **Header:** `file[0:3]` = hardware id (`0x89` M600, `0x88` M500), factory
+  `0x45`, software type `0x82`. The bootloader answers the update announce with
+  these, so they must not change. `file[4:16]` = 0 on this (pre-boot3.0) format.
+- **Integrity:** the controller image carries **no checksum**, the firmware never
+  checks itself, and the over-CAN update sends none. A patched image therefore
+  flashes without a checksum fix-up. The bootloader is not in the dump, so a
+  post-upload check can't be fully ruled out. [reversed]
+- **Bootloader generations:** the six supported images are the old format. The
+  repo also holds a 2023+ M600 image ("new bootloader") whose header is
+  `93 69 82 00 40 …` (boot3.0, 74,010 B); the M510 boot3.0 images keep a CRC-16 in
+  the header. The tool does not support boot3.0. **Check which bootloader the bike
+  has before any flash.** [needs bike]
+- **Free space:** the image has no internal gap of 0xFF/0x00 large enough for the
+  unlock blob (checked on M500 15.8), so the blob is appended after the image.
+  [verified 2026-12-15]
+- **Speed limit:** the controller uses whatever limit arrives on the `0x3203` CAN
+  frame from the service/programming tool. Changing the limit itself needs no
+  patch; assist fades out between the limit and limit + 2 km/h.
+
+## 2. Supported variants
+
+Six official builds, one code base with per-variant data and small layout shifts.
+Detection: size + 4-byte header + 16-byte current-sense struct (so a label-edited
+copy is still recognised); `exact` = SHA-256 match. All six SHA-256s match the
+images in the repo. [verified 2026-12-15]
+
+| Key  | Model / build    | Stock file                                  | Size (B) | Header      | Stock current | SHA-256 (start) |
+|------|------------------|---------------------------------------------|----------|-------------|---------------|-----------------|
+| m600 | M600 48 V (46.7) | CRX10NC4818i132046.7-28-2230-20201121.bin   | 74,298   | 89 45 82 00 | 18.0 A        | 4dd80a40        |
+| m643 | M600 43 V (45.7) | CRX10NC4320i132045.7-28-2230-20200115.bin   | 74,298   | 89 45 82 00 | 20.0 A        | ae6abf85        |
+| m636 | M600 36 V (47.7) | CRX10NC3625i132047.7-28-2230-20201121.bin   | 74,298   | 89 45 82 00 | 25.5 A        | 978838a9        |
+| m500 | M500 48 V (15.8) | CRX10NC4813i142015.8-28-2230-20210805.bin   | 74,994   | 88 45 82 00 | 13.0 A        | d343d6b6        |
+| m543 | M500 43 V (43.9) | CRX10NC4315i142043.9-20-1652-20220408.bin   | 74,506   | 88 45 82 00 | 15.0 A        | 2f43cef6        |
+| m536 | M500 36 V (17.7) | CRX10NC3617i142017.7-28-2230-20200911.bin   | 74,414   | 88 45 82 00 | 18.5 A        | 125441fb        |
+
+**Identification label:** three zero-padded 64-byte ASCII strings (software id,
+hardware id, hardware id + rating; 0xC0 bytes) at `LABEL`: m600/m643/m636
+`0x16D40`, m500 `0x16FF8`, m543 `0x16E10`, m536 `0x16DB4`. No code reads it for
+control; patches never change it. [reversed; verified 2026-12-16]
+
+**Input classes** (`bafangpatch.identify`): `stock` (exact SHA-256); `custom` (a
+known label-edited file, listed in `KNOWN_INPUTS`); `label` (SHA-256 of the image
+with the label zeroed equals that build's `CODE_SHA`); `modified` (build recognised,
+other bytes differ: refused); `patched` (unlock block at `UNLOCK_BASE`: refused);
+`unknown` (refused). The first three are accepted. [verified 2026-12-16, I1-I5]
+
+**Owner's custom M600 48 V file** (`CRX10NC4818i132046.7-28-2230-20201121_fk.bin`,
+sha256 `86d4ecd2...`, 74,298 B): stock 46.7 code; only the label differs:
+`CRX10NC4810i142015.5 | CR X10N.250.FC 4.2 | CR X10N.250.FC 4.2 A30` (stock:
+`CRX10NC4818i132046.7 | CR X10N.500.FC 3.2 | CR X10N.500.FC 3.2 A18`). Accepted as
+m600; every patch of it equals the stock patch with its label kept. Not in any
+repo. [verified 2026-12-16, CUST-1..4]
+
+Notes: m643/m636 share every address with m600. m500 code is mostly +0x2B8 vs
+m600. m543 has a restructured charge derate and **no phase-advance stage**. m536
+has mixed layout shifts and its RAM pool at 0x200024C0.
+
+Current-sense scale: the stored limit word at `CUR_STRUCT + 0x0C` is in counts;
+amps = counts × scale / 409600 with scale **15873** on M600 (two shunts) and
+**7936** on M500 (one shunt). Stock counts: m600 464, m643 516, m636 658,
+m500 670, m543 774, m536 954.
+
+Per-variant key addresses (flash; subtract 0x4FE0 for file offset). The stock
+bytes at every patch site were confirmed on all six by applying each option.
+[verified 2026-12-15]
+
+```
+                 m600      m643   m636      m500      m543      m536
+CUR_STRUCT     0x16E80     =m600  =m600     0x17138   0x16F50   0x16EF4
+VOLT_CFG       0x16B68     =m600  =m600     0x16E20   0x16C38   0x16BDC
+SOC_CFG        0x16A34     =m600  =m600     0x16CEC   0x16B04   0x16AA8
+SPEED_GETTER   0x995A      =m600  =m600     0x9A5A    0x9A5A    0x995A
+THR_AT (caps)  0xAB0A      =m600  =m600     0xAE72    0xAE2A    0xAB0A
+PAS_CFG        0x1661C     =m600  =m600     0x168D4   0x166EC   0x16690
+HOOK_LEVEL     0x8192      =m600  =m600     0x823C    0x823C    0x8192
+HOOK_THR_ACT   0x14DE0     =m600  =m600     0x15098   0x14FC0   0x14F04
+HOOK_THR_TAPER 0x14E34     =m600  =m600     0x150EC   0x15014   0x14F64
+HOOK_FB        0x6CC2      =m600  =m600     0x6D08    0x6D08    0x6CC2
+SON imm site   0x574C      =m600  =m600     0x5750    0x5750    0x574C
+PA_IFULL       0x11734     =m600  =m600     0x119D8   none      0x118D8
+PA_MOVS/RSBS   0x11754/5E  =m600  =m600     0x119F8/A02 none    0x118F8/902
+UNLOCK_BASE    0x1721C     =m600  =m600     0x174D4   0x172EC   0x17290
+VARS (RAM)     0x20002524  =m600  =m600     0x20002524 0x20002524 0x20002510
+```
+
+Correction to the earlier brief: its address table gave m636 the m536 values for
+`CUR_STRUCT`, `VOLT_CFG`, `SOC_CFG`, `PAS_CFG`, `HOOK_THR_ACT` and
+`HOOK_THR_TAPER` (0x16EF4, 0x16BDC, 0x16AA8, 0x16690, 0x14F04, 0x14F64). The engine
+uses the m600 addresses for m636, and those are the ones its stock-byte checks and
+the unlock emulator pass on. [verified 2026-12-15]
+
+Derived sites: `CUR_LIMIT = CUR_STRUCT+0x0C`; voltage records at `VOLT_CFG+0x10`
+and `+0x40` (fields 6..9 = rest-cut / rest-back / ride-cut / ride-back counts);
+charge-estimate table at `SOC_CFG+0x28` (breakpoints), `+0x58` (slopes), `+0x84`
+(offsets); PAS gain bytes at `PAS_CFG+0x114`; throttle level caps at
+`THR_AT + 6·i` (i = 0..4).
+
+Stock functions the hooks call (decoded from the BL at each hook site, identical
+to the addresses hard-coded in `build.sh`) [verified 2026-12-15]:
+
+```
+                       m600/m643/m636   m500      m543      m536
+level-code mapper      0x8098           0x8142    0x8142    0x8098
+throttle-active fn     0xAB30           0xAE98    0xAE50    0xAB30
+speed taper            0x151A0          0x15458   0x15380   0x152C0
+current-speed fn       0x9952           0x9A52    0x9A52    0x9952
+```
+
+The mapper and throttle-active function read only r0, so the hook shims may
+clobber r1–r3 safely. [verified 2026-12-15, disassembly]
+
+Functions the emulators call (`emu/emulators.py`, Thumb addresses without the +1)
+[verified 2026-12-16 on all six stock images]:
+
+```
+                    m600/m643/m636  m500     m543     m536
+low-voltage status  0x95EA          0x96EA   =m500    =m600
+voltage back-on     0x9632          0x9732   =m500    =m600
+SOC table lookup    0x6164          0x6198   =m500    =m600
+switch-on check     0x572E          0x5730   =m500    =m600
+charge estimate     0x6286 / 0x645E 0x62BC / 0x6496   =m500  =m600
+charge derate       0x151F6         0x154AE  none     0x15316
+PAS output          0x13CA2         0x13F5A  0x13E8E  0x13E46
+torque filter       0x13C20         0x13ED8  0x13E0C  0x13DC4
+level band          0x13BE8         0x13EA0  0x13DD4  0x13D8C
+throttle cap        0xAADE          0xAE46   0xADFE   =m600
+ride state          0x94E0          0x95E0   =m500    =m600
+```
+
+Struct layout shifts: on M500 48/43 V the CAN sub-object sits at +0x80 (M600 and
+m536: +0x7C) and the voltage / current objects at +0x20 / +0x24 (others +0x1C /
++0x20); m536 reads the PAS config pointer at r5+0x98 (others +0x9C).
+
+## 3. Speed, throttle, pedal assist, phase advance
+
+- **Speed limit getter** (m600 `0x995A`): a 6-byte leaf, `ldrh.w r0,[r0,#0x4a];
+  bx lr` (limit in 0.1 km/h). Assist fades between the limit and limit + 2 km/h.
+  The taper does signed 16-bit math, so never use `0xFFFF` as "no limit"; keep
+  values well below 3276. `--speed-cap-kmh` replaces the load with
+  `movw r0,#limit`. [reversed; emulator-checked through the taper]
+- **Current limit (ceiling):** one stored word at `CUR_LIMIT`. m600 stock 464
+  counts = 18 A. It tracks the rated current on all six builds. An "18" seen
+  elsewhere in the image is for the battery gauge / display, not the ceiling.
+  Tool range 5 A to `CUR_MAX` (26 A M600, 20 A M500). [reversed; needs bike]
+- **Throttle:** the firmware has a real throttle ride mode. It reads the throttle
+  wire directly and uses the **same speed taper** as pedal assist. Per-level caps
+  are five `movw` immediates near `THR_AT`: stock 40 / 55 / 70 / 85 / 100 % (of
+  4096). [reversed; emulator L2]
+- **Pedal assist:** torque-sensor board over CAN (source 1, frame `0x3100`). The
+  PAS curve uses the per-level config at `PAS_CFG`: gain (u8 at +0x114, stock
+  7 / 9 / 11 / 13 / 15), full-load point (u32 at +0xE8), and the output above full
+  load (`PAS_MAX` movw sites, stock 35 / 55 / 76 / 88 / 100 %). Per-level values
+  are ROM constants, not exposed over CAN. [reversed; emulator L1]
+- **Phase advance** (m600 `0x11700`): angle = maxdeg × I / Ifull, no clamp above
+  Ifull. maxdeg = two `0xF` immediates (`movs r0,#0xf` and `rsbs.w r0,r0,#0xf`);
+  Ifull = a `mov(w) r1` in 0.01 A (stock m600 18.0, m643 20.0, m636 25.0, m500
+  10.0, m536 17.0 A). Absent on m543. **RISKY:** too much advance makes the motor
+  hotter and weaker past its best point, can push voltage up at high revs, and can
+  run rough. Tool range 0–25° and 1–60 A. [reversed; needs bike]
+
+## 4. Derating and protection
+
+- **Low-voltage cut** (status fn 0x106E0; voltage obj 0x20001EDC; 0.02403 V per
+  count, `counts × 9842 / 4096 = 0.01 V`). On/off, not a taper. Below the cut
+  for 100 checks sets a warning bit that stops the motor; it comes back only above
+  the back-on voltage or after a power cycle (state in RAM). Stock values:
+
+  | Build        | Rest cut | Ride cut | Back on | Charge 0 % | Switch-on 0 % below |
+  |--------------|----------|----------|---------|------------|---------------------|
+  | 48 V (m600, m500) | 42.0 V | 40.0 V | 46.0 V | 40.0 V | 44.0 V |
+  | 43 V (m643, m543) | 38.0 V | 36.0 V | 42.0 V | 37.0 V | 41.0 V |
+  | 36 V m636    | 32.4 / 32.5 V | 30.4 / 30.5 V | 35.4 / 35.5 V | 30.0 V | 33.8 V |
+  | 36 V m536    | 32.8 / 32.5 V | 30.8 / 30.5 V | 35.8 / 35.5 V | 30.0 V | 33.8 V |
+
+  "Rest" applies when battery current is under ~1 A. On the 36 V builds the two
+  voltage records differ (record 1 / record 2). [verified 2026-12-16, emulator
+  B0–B5 on all six]
+- **What `--low-voltage-cut` moves:** both voltage records, the switch-on threshold,
+  and, where the charge estimate's 0 % point differs from the riding cut (43 V and
+  36 V builds), the first breakpoint / slope / offset of the SOC table, so the
+  estimate reads 0 % exactly at the new riding cut. [verified 2026-12-16, R4/B3]
+- **Over-voltage trip:** > 59.18 V, clears < 57.19 V on M600 48 V (display error
+  07). The tool never touches it. [verified M600, toolkit S6/A4]
+- **Charge derate** (m600 0x151F6): state of charge × battery temperature band ×
+  capacity class. A battery that sends no data reads as 0 °C, so the cold rows
+  apply and the cap starts around 30–40 % charge — the "goes weak too early"
+  effect. Stock no-data steps: 74 % from 30 %, 37 % from 20 %, 30 % from 10 %.
+  Class-10 (0–9 °C) row at m600 `0x15398..0x153CA`. Same layout on
+  m600/m643/m636/m500/m536 at shifts {0, 0, 0, +0x2B8, +0x120}; **restructured on
+  m543 (0x153D6), not patched.** [reversed; emulator B6–B8 on M600]
+- **Charge estimate without battery data** (0x6286): voltage → % via 0x6164 and
+  the `SOC_CFG` table. No sag compensation. It rises toward the reading when the
+  reading is well above it and ticks down slowly otherwise. [emulator B9 on M600]
+- **Switch-on empty check** (0x572E, imm at the SON site): at switch-on, charge
+  is forced to 0 (no assist) if the pack is below the stored threshold.
+- **Temperature derates** (ride obj 0x20001F00): controller NTC and motor PT1000;
+  fade tables at 0x15696 (controller) and 0x15716 (motor). Hard protect:
+  controller > 90 °C, motor > 180 °C, with hysteresis; sensor-open faults on the
+  ADC rail. The tool never touches them. [reversed; toolkit A4]
+- **d-axis correction** (0xAFA4): when Id < 0 it adds a step per control cycle to
+  an output accumulator up to a limit. Ride effect unknown. [reversed]
+
+## 5. CAN frames and display firmware
+
+| Frame    | Direction            | What we use it for |
+|----------|----------------------|--------------------|
+| `0x3203` | service tool → controller, and controller broadcast | Speed limit (0.1 km/h in the settings object; reported in 0.01 km/h). Hooked at `HOOK_FB` so the display shows the active limit |
+| `0x6300` | display → controller, ~every 100 ms | Assist level: byte 0 bits 0–3 = level count (3/5/9), byte 1 = level code. `05 0B …` = 5-level display at level 1 |
+| `0x3100` | torque-sensor board → controller | Pedal torque/cadence for assist (source 1) |
+
+Level codes as the display sends them (display tables at `0x08019ACC/AD0/AD6`;
+the unlock blob uses the same tables) [verified, toolkit S8]:
+
+```
+3 levels: 00 0C 02 03
+5 levels: 00 0B 0D 15 17 03
+9 levels: 00 01 0B 0C 0D 02 15 16 17 03      walk = 06
+```
+
+Display firmware **DPC241CI10202.3** (92,864 B):
+
+- STM32F103-class, Keil, FreeRTOS, compressed `.data`. Flash = file offset +
+  `0x08003FE0` (image at `0x08004000`).
+- Header: `81 49 83` = hw/factory/sw type; `0x10` = len(file) − 32 (LE u32);
+  `0x14` = CRC16-XMODEM over `file[0x20:]` (LE). A modified display image must fix
+  both. (The controller image has neither.)
+- Keys are GPIO (PB10/PA10/PA9…). Scanner at `0x08005BC6`; event bits at RAM
+  `0x20000034`; dispatch table of {mask, handler} at RAM `0x20000038`.
+- Level index at `0x2000126C+0x8F`. The `0x6300` frame is built at `0x08007B7A`.
+- The display only shows the controller's speed limit (`0xFFFF` renders as "no
+  limit"); it never writes it. So level-sequence detection lives in the
+  controller alone and the display stays stock.
+- Display manual (DP C240.CAN; C241 is the Bluetooth twin): levels 0–5, level 1 at
+  switch-on, short press < 0.5 s, hold > 2 s (hold "−" = walk, hold "+" =
+  lights).
+
+## 6. Key-code mode toggle ("unlock")
+
+A rider-selectable mode for private land: toggle between the configured limit and
+a higher owner-set safety limit, with the throttle kept compliant while locked.
+
+- **Always starts locked.** The unlocked flag lives only in RAM (a free slot in a
+  RAM pool), never in EEPROM, so every power-on starts at the configured limit with
+  the throttle capped.
+- **Locked throttle:** full up to `thr_cap` (default 4.0 km/h), fading to zero by
+  `thr_cap + 2` km/h, and ignored above that so pedal assist keeps working. The
+  tool refuses a cap above 4.0, so the throttle gives nothing from 6 km/h
+  (EN 15194 start-up assistance).
+- **Unlocked:** pedal assist and throttle run to the owner-set safety limit
+  (default 99.0 km/h; a cap so an off-ground wheel can't spin up without bound).
+- **Toggle:** enter a code of level presses (u = one up, d = one down; default
+  `uuuudddduuuudddd`), each within the gap (default 3 s = 30 frames). A pause,
+  walk mode or a two-level jump starts over. The same code toggles back;
+  power-off always locks. Only the last N presses are compared, so extra presses
+  before the code don't matter.
+- **Blob:** ~480 bytes, appended after the image at `UNLOCK_BASE`, built from
+  `unlock.c` + `shims.S` per target (m600 covers m600/m643/m636; m500; m500-36;
+  m500-43). Five hook sites branch into it:
+
+  | Hook              | Replaces                              | Blob entry        |
+  |-------------------|---------------------------------------|-------------------|
+  | `HOOK_LEVEL`      | `bl mapper` in the `0x6300` handler    | `hook_level`      |
+  | `HOOK_THR_ACTIVE` | `bl throttle-active` in the ride state machine | `thr_active` |
+  | `HOOK_THR_TAPER`  | `bl taper` in the throttle ride mode   | `thr_taper`       |
+  | `SPEED_GETTER`    | the getter itself (`b`, not `bl`)      | `speed_limit_get` |
+  | `HOOK_FB`         | 18 bytes in the `0x3203` broadcast     | `fb_limit` (optional, `--no-unlock-display`) |
+
+- **Config block** at the blob start (`CFG`):
+
+  ```
+  +0  "ULK3" magic
+  +4  u16 thr_cap        0.1 km/h   (tool: 1.0–4.0 km/h)
+  +6  u8  code_len       presses    (tool: 4–16)
+  +7  u8  gap            0.1 s      (tool: 0.5–25.5 s)
+  +8  u16 unlocked_limit 0.1 km/h   (tool: above thr_cap, max 300 km/h)
+  +10 u16 code_bits      last press in bit 0, 1 = up
+  ```
+
+- **RAM vars** (8 bytes at `VARS`): unlocked, count, last level, idle frames,
+  thr_override, pad, u16 history. `VARS` is the third slot of a 3-slot object pool
+  (0x200024D4 on most builds, 0x200024C0 on m536; 0x28 bytes each). Only two
+  objects are ever created, so the slot is zeroed at start-up and never touched.
+  On M600 the slot is inside .bss below the stack, and no stock literal points into
+  it. [verified M600, toolkit S3/S5; reversed on the other five]
+- **Image size with the blob:** M600 74,780 B (below the largest official image);
+  **M500 48 V 75,476 B, 482 B above the largest official image (74,994 B).**
+  Bootloader acceptance at that size is unknown. [needs bike]
+
+## 7. Code and tools
+
+Repo: private **KyokushinPL/Bafang_M-Series_patcher** (the project workspace since
+2026-12-16). No firmware files are committed; `firmware/` is git-ignored.
+
+- `bafanggui.pyw` — **one window for all six builds** (2026-12-16). The opened file
+  picks the build; fields reset to that build's stock values; three tabs (Key-code
+  unlock, Battery, Power and assist) with `*` on a tab that holds a change and a
+  summary line of every change; "All stock"; "My M600 48 V build" preset (M600 48 V
+  files only); phase advance in red with a RISKY CHANGE confirm; a size confirm for
+  the M500 48 V unlock build; charge-derate and phase-advance controls disabled on
+  m543. It calls `bafangpatch.main()`, so checks and refusals equal the command
+  line. Accepts label-edited files and shows their label.
+- `bafangpatch.py` — the engine. One `MODELS` table (a `_m()` finisher derives the
+  sites), `identify()` / `stock_values()` for front ends, per-site stock-byte checks,
+  per-build limits, the four embedded unlock blobs. `--family m600|m500` still
+  exists but the combined app does not use it. With no options the output is
+  byte-identical. Outputs are unchanged vs the export engine on 140 regression cases.
+- `emu/emulators.py` — Unicorn harnesses for the low-voltage cut, back-on, SOC
+  table, switch-on check, charge estimate (with a sag/recovery sim), charge derate,
+  pedal assist and throttle caps on all six builds (call sites in section 2).
+- `tests/run_all.py` (engine, 312 checks), `tests/test_gui.py` (window, 291),
+  `tests/fetch_stock.py`, `tests/TEST_MATRIX.md`.
+- `unlock/` — `unlock.c`, `shims.S`, `link.ld`, `build.sh` (clang 18 + ld.lld),
+  `test_unlock.py` (Unicorn; reads code, cap and limit from the image), reference
+  `.bin`/`.sym` blobs.
+- `disasm.py` — Capstone Thumb disassembler (flash = file offset + 0x4FE0).
+- `.github/workflows/build.yml` — on every push: engine and GUI tests on Linux, then
+  `BafangPatcher.exe` built with PyInstaller on Windows and uploaded as an artifact.
+- `BafangPatcher.exe` — PyInstaller 6.22 one-file build (Windows Python 3.12.10,
+  Tk 8.6.15). Built under Wine on 2026-12-16; unsigned; not yet run on a real PC.
+- Older material (superseded, kept in the project files): the export package
+  (`src/` engine + a broken GUI), `m600-toolkit/` (M600 46.7 only: `m600patch.py`,
+  `m600gui.pyw`, per-feature emulators, tests) and `M600Patcher.exe` (its GUI).
+  The engine matches the toolkit's output on M600 46.7.
+- The public Bafang_M500_M600 repo (fork of OpenSourceEBike) keeps documents, CAN
+  dumps, BESST and the firmware images; no tool code.
+
+Patch options (engine):
+
+```
+--current-amps A               battery current limit
+--speed-cap-kmh K              fixed speed limit (not with --unlock)
+--battery-derate warm|off      charge derate: always >=10 C rows, or caps skipped
+--charge-steps T1:P1,T2:P2,T3:P3   no-data charge derate steps (not m543)
+--low-voltage-cut R,S,B        riding, rest, back-on volts
+--switch-on-empty V            switch-on 0 % voltage
+--throttle-level-pct P1..P5    throttle cap per level
+--pas-level-gain G1..G5        assist gain per level (1-60)
+--pas-level-max-pct M1..M5     assist output above full load per level
+--phase-advance-deg DEG        RISKY, 0-25 (not m543)
+--phase-advance-amps A         RISKY, 1-60 A (not m543)
+--unlock [--unlock-code ud..] [--throttle-cap-kmh] [--unlock-limit-kmh]
+         [--unlock-gap-s] [--no-unlock-display] [--unlock-build DIR]
+--family m600|m500
+```
+
+## 8. Verification status
+
+Run on 2026-12-15 against the stock images from the repo:
+
+| Check | Variants | Result |
+|-------|----------|--------|
+| SHA-256 of stock images vs `MODELS` | all 6 | match |
+| No options → byte-identical output | all 6 | pass |
+| `--unlock` → `test_unlock.py` (39 checks each) | all 6 | 0 failures |
+| Rebuild 4 unlock blobs from source (clang 18) | 4 targets | byte-identical to shipped and embedded blobs |
+| `build.sh` call targets vs stock BL targets | all 6 | match |
+| Every option applies or refuses as designed | all 6 | pass (m543 refuses derate, charge steps, phase advance) |
+| Engine vs toolkit output | M600 46.7 | identical (owner build + 7 single options) |
+| Toolkit `run_all.py` | M600 46.7 | 57/57 pass |
+| Toolkit `test_gui.py` (xvfb) | M600 46.7 | 25/25 pass |
+| Export GUI `bafanggui.pyw` opens a file | M600, M500 | **fails** (NameError); replaced 2026-12-16 |
+| New engine vs export engine output (140 cases) | all 6 + custom file | identical (2026-12-16) |
+| `tests/run_all.py` (S, R, I, C, A, U, B, L, FW, CUST) | all 6 + custom file | 312/312 pass (2026-12-16) |
+| `tests/test_gui.py`, Linux xvfb | all 6 + custom file | 291/291 pass (2026-12-16) |
+| `tests/test_gui.py`, Windows Python 3.12.10 + Tk 8.6.15 under Wine | all 6 + custom file | 290/290 pass (2026-12-16) |
+| `BafangPatcher.exe` under Wine opens the custom file | M600 48 V | identified correctly (2026-12-16) |
+| Unlock blobs rebuilt after the comment fixes in `unlock.c` | 4 targets | byte-identical (2026-12-16) |
+
+Not covered by any test: the bootloader (never dumped), real loop timing, real
+voltage sag, ride feel, throttle between 4 and 6 km/h on the road, the exe on a
+real Windows PC. [needs bike]
+
+## 9. Owner decisions on record
+
+- All variants default to their own stock values in the GUI; Generate with no
+  change reproduces the input file. The owner's build is one button away ("My M600
+  48 V build") on M600 48 V files. (Implemented 2026-12-16.)
+- Locked throttle stays compliant: zero from 6 km/h (`--throttle-cap-kmh` default
+  and maximum 4.0).
+- Unlocked safety limit default 99.0 km/h (configurable).
+- Phase advance exposed but marked red "RISKY CHANGE" with an extra confirm when
+  changed; not offered on m543.
+- **One application covering all six builds** (2026-12-16), replacing the earlier
+  plan of two per-family apps.
+- The owner's custom M600 48 V file (label-edited 46.7) must be accepted as M600
+  48 V input (2026-12-16).
+- Workspace: the private Bafang_M-Series_patcher repo holds all code and docs
+  (2026-12-16). Firmware files and the custom file stay out of it.
+- Nothing flashed to a bike yet.
+- Use only our own reversing and the provided documents (2026-12-15).
+
+## 10. Open questions, known bugs and risks
+
+Bugs found 2026-12-15 (1–7 fixed on 2026-12-16 by the new GUI and engine; kept for the record):
+
+1. `bafanggui.pyw` crashes on Open: `BY_SHA` is never defined, and it reads
+   `m["EXPECTED_SIZE"]` (the engine key is `SIZE`).
+2. The GUI never sets `FAMILY` or passes `--family`; no M600/M500 launchers exist.
+3. Phase advance is not wired: `options()` never emits `--phase-advance-*`, and
+   there is no RISKY confirm.
+4. GUI text is M600 48 V only (stock 40/42/46 V and 44.0 V labels, warning text,
+   Open dialog). The low-voltage defaults 39/41/45 are refused on 43 V and 36 V
+   builds. The current field is not refreshed on Open.
+5. The GUI accepts only the exact SHA; the engine also accepts label-edited
+   copies. One rule should apply to both.
+6. Dead code: the boot3.0 CRC block (`d[4] == 0x40`) can never run, and it
+   writes big-endian at 0x10.
+7. Stale comments in `unlock.c` (thr_cap default 5.0 km/h, "m600patch.py",
+   code length 2..16).
+
+Open questions:
+
+- **36 V voltage records:** `--low-voltage-cut` writes the same values into both
+  records, which removes the stock difference on m636/m536. Keep or preserve the
+  offset?
+- **M500 48 V size:** 75,476 B with the unlock, above any official image. Accept
+  the risk, or find space inside the image?
+- **Bootloader:** old or 2023+ (boot3.0) on the owner's bike? The tool supports
+  only the old format.
+- After switch-on, the toggle's `last` level starts at 0, so the first level
+  frame (level 1) counts as one "up" press. Harmless today; keep it in mind.
+- The engine keeps state in module globals and exits via `sys.exit`; a Model
+  object with exceptions would make the GUI and tests sturdier.
+
+## 11. Roadmap
+
+1. ~~Code, tests and this knowledge base in a GitHub repo~~ (done 2026-12-16:
+   Bafang_M-Series_patcher).
+2. ~~One GUI for all six builds, phase-advance confirm~~ (done 2026-12-16).
+3. ~~Tests on all six builds~~ (done 2026-12-16); CI runs them on every push.
+4. Run `BafangPatcher.exe` on a real Windows PC.
+5. Decide the 36 V record handling, the M500 48 V size issue and the bootloader
+   check (section 10).
+6. On the bike: prove the re-flash path with stock → stock first, then a minimal
+   single-option patch, then the unlock.
+7. Custom firmware goals beyond patching (button-driven limit/throttle control,
+   power profiles): design on top of the hook framework from section 6.
+
+## 12. Sources
+
+Documents provided (in the project repo unless noted):
+
+- Bafang M600 Dealer Manual (MM G521.500) — 500 W rated, 36/43/48 V, 120 Nm.
+- DP C240.CAN display manual (C241 = Bluetooth twin) — levels, key timing, error
+  codes (07 high voltage, 10 motor temp, 22 BMS comms, 30 comms).
+- `BAFANG_Workbook_OEM_2021-2.pdf` — M600 "speed" motor (500 W, 45 km/h); C240
+  supports 0–3 / 0–5 / 0–9 levels.
+- NXP S32K1xx SDK RTM 4.0.2 (S32K142 linker files) and S32K datasheet — memory map.
+- Controller connector sheets — throttle is an analog input on the
+  display/throttle connector.
+- HGN036N08S MOSFET datasheet — 80 V, 60 A package limit, 6 FETs.
+- CAN logs in `CANBUS/CANBUS dumps/` — `0x6300` timing, level codes.
+- 18650 cell datasheets (Samsung 30Q/35E, LG MJ1, Molicel P28A) — 2.5 V/cell
+  discharge cut-off (35E 2.65 V), 4.2 V charge.
+- EN 15194 / Regulation 168/2013 — start-up assistance up to 6 km/h.
+
+Our own material:
+
+- `bafang_m500_m600_context.md` — the handoff brief (source of most of sections
+  1–6).
+- Disassembly listings from `src/disasm.py`, and the export, toolkit and app
+  packages.
+
+Untested third-party data (noted, not used): the repo's `Firmwares/Readme.md`
+"Information after Diffing".
+
+## Changelog
+
+| Date       | Change |
+|------------|--------|
+| 2026-12-16 | One app for all six builds (tabs, per-build stock values, owner preset, RISKY confirm). Engine accepts label-edited copies (owner's custom file). Emulators and tests ported to all six (312 + 291 checks pass). Windows exe built under Wine. Code and docs moved to the Bafang_M-Series_patcher repo. Label, input classes, emulator call sites and struct shifts added to section 2; `--low-voltage-cut` side effects to section 4. |
+| 2026-12-15 | Knowledge base created from the handoff brief, the export, the M600 toolkit and app, and the day's verification runs. m636 addresses corrected to the m600 values. |
+
+Status: the engine, the combined app for all six builds, the mode toggle and the
+tests are done and verified in emulation. Remaining: run the exe on a real Windows
+PC, settle the bootloader, 36 V record and M500 size questions, then the first
+bench flash (stock → stock) — see sections 10 and 11.
