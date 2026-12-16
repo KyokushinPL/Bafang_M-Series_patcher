@@ -371,6 +371,27 @@ def run_variant(key, path):
     gain = d[m["PAS_GAIN"] - B:m["PAS_GAIN"] - B + 5] if ok else b""
     check(t + "-L4", "--pas-level-gain 14..30 stored and never lowers assist (emulated)",
           ok and list(gain) == [14, 18, 22, 26, 30] and up_)
+    # Normal riding runs the PAS curve through the outer function: effort boost, per-level cap,
+    # low-cadence blend. The level max must hold over a torque/cadence sweep.
+    caps = [1433, 2252, 3112, 3604, 4096]
+    top = [max(emu.assist(S, key, m, L, tq, c) for tq in range(760, 4100, 120) for c in (40, 60, 80))
+           for L in range(1, 6)]
+    check(t + "-L5", "stock: final assist never exceeds the level max 35/55/76/88/100 % (sweep)",
+          top == caps, str(top))
+    ok, out, d = build(path, ["--pas-level-max-pct", "35,55,76,88,100"])
+    check(t + "-L6", "--pas-level-max-pct with the stock values leaves the file byte-identical",
+          ok and d == S)
+    pct = [25, 40, 60, 70, 80]
+    ok, out, d = build(path, ["--pas-level-max-pct", ",".join(map(str, pct))])
+    want = [int(p * 4096 / 100) for p in pct]
+    hi = [emu.assist(d, key, m, L, 3000) for L in range(1, 6)] if ok else None
+    full = [emu.pas(d, key, m, L, 4000) for L in range(1, 6)] if ok else None
+    top = [max(emu.assist(d, key, m, L, tq, c) for tq in range(760, 4100, 120) for c in (40, 60, 80))
+           for L in range(1, 6)] if ok else None
+    light = all(emu.assist(d, key, m, L, 1000) == emu.assist(S, key, m, L, 1000) for L in range(1, 6)) if ok else False
+    check(t + "-L7", "--pas-level-max-pct 25,40,60,70,80: cap, high-effort and full-load values all moved, "
+          "light pedalling unchanged (emulated)", hi == want and full == want and top == want and light,
+          "cap %s full %s sweep %s" % (hi, full, top))
     return S
 
 

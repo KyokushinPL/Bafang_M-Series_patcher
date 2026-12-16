@@ -69,6 +69,9 @@ Every row runs for m600, m643, m636, m500, m543 and m536 (ID prefix `M600-`, `M6
 | L1-L2 | Levels | pedal assist and throttle per level unchanged in the combination | emulator |
 | L3 | Levels | `--throttle-level-pct` gives those caps | emulator |
 | L4 | Levels | `--pas-level-gain` stored and never lowers assist | emulator |
+| L5 | Levels | stock final assist (outer function) never exceeds the level max over a torque/cadence sweep | emulator |
+| L6 | Levels | `--pas-level-max-pct` with stock values is byte-identical | bytes |
+| L7 | Levels | `--pas-level-max-pct` moves the cap, the high-effort value and the full-load value; light pedalling unchanged | emulator |
 
 M543 has no charge-derate (restructured) or phase-advance stage, so R2, C3 and B6-B9
 do not run for it, and the engine refuses those options there.

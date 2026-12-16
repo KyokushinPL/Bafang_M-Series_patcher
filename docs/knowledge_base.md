@@ -171,6 +171,8 @@ SOC_CFG        0x16A34     =m600  =m600     0x16CEC   0x16B04   0x16AA8
 SPEED_GETTER   0x995A      =m600  =m600     0x9A5A    0x9A5A    0x995A
 THR_AT (caps)  0xAB0A      =m600  =m600     0xAE72    0xAE2A    0xAB0A
 PAS_CFG        0x1661C     =m600  =m600     0x168D4   0x166EC   0x16690
+PAS_MAX (L1)   0x13DF8     =m600  =m600     0x140B0   0x13FE4   0x13F9C
+PAS_LIMIT      0x144BC     =m600  =m600     0x14774   0x146A8   0x145FC
 HOOK_LEVEL     0x8192      =m600  =m600     0x823C    0x823C    0x8192
 HOOK_THR_ACT   0x14DE0     =m600  =m600     0x15098   0x14FC0   0x14F04
 HOOK_THR_TAPER 0x14E34     =m600  =m600     0x150EC   0x15014   0x14F64
@@ -192,7 +194,10 @@ Derived sites: `CUR_LIMIT = CUR_STRUCT+0x0C`; voltage records at `VOLT_CFG+0x10`
 and `+0x40` (fields 6..9 = rest-cut / rest-back / ride-cut / ride-back counts);
 charge-estimate table at `SOC_CFG+0x28` (breakpoints), `+0x58` (slopes), `+0x84`
 (offsets); PAS gain bytes at `PAS_CFG+0x114`; throttle level caps at
-`THR_AT + 6·i` (i = 0..4).
+`THR_AT + 6·i` (i = 0..4). Outer assist function (`PAS_LIMIT` = L1 high-effort
+`movw r0`): high-effort value at `PAS_LIMIT + 0x36·i` (i = 0..4, L5 is `mov.w r0,#0x1000`),
+cap at `PAS_LIMIT + 6 + 0x36·i` (i = 0..3), L5 cap block (14 bytes, `cmp.w`/`mov.w
+#0x1000`) at `PAS_LIMIT + 0xDE`. [verified 2026-12-16 on all six stock images]
 
 Stock functions the hooks call (decoded from the BL at each hook site, identical
 to the addresses hard-coded in `build.sh`) [verified 2026-12-15]:
@@ -222,6 +227,9 @@ charge derate       0x151F6         0x154AE  none     0x15316
 PAS output          0x13CA2         0x13F5A  0x13E8E  0x13E46
 torque filter       0x13C20         0x13ED8  0x13E0C  0x13DC4
 level band          0x13BE8         0x13EA0  0x13DD4  0x13D8C
+outer assist, from  0x14444         0x146FC  0x14630  0x14584
+  effort update to  0x145DC         0x14894  0x147C8  0x146F6
+effort (RAM)        0x200001C8      =m600    =m600    0x200001C4
 throttle cap        0xAADE          0xAE46   0xADFE   =m600
 ride state          0x94E0          0x95E0   =m500    =m600
 ```
@@ -245,11 +253,30 @@ m536: +0x7C) and the voltage / current objects at +0x20 / +0x24 (others +0x1C /
   wire directly and uses the **same speed taper** as pedal assist. Per-level caps
   are five `movw` immediates near `THR_AT`: stock 40 / 55 / 70 / 85 / 100 % (of
   4096). [reversed; emulator L2]
-- **Pedal assist:** torque-sensor board over CAN (source 1, frame `0x3100`). The
-  PAS curve uses the per-level config at `PAS_CFG`: gain (u8 at +0x114, stock
-  7 / 9 / 11 / 13 / 15), full-load point (u32 at +0xE8), and the output above full
-  load (`PAS_MAX` movw sites, stock 35 / 55 / 76 / 88 / 100 %). Per-level values
-  are ROM constants, not exposed over CAN. [reversed; emulator L1]
+- **Pedal assist:** torque-sensor board over CAN (source 1, frame `0x3100`; torque in
+  mV, 750 at rest, and cadence in rpm per the repo's CAN notes). Two functions, both
+  emulated on all six builds [reversed 2026-12-16; emulator L1, L5-L7]:
+  - *Assist curve* (`PAS output` in section 2): start value below `PAS_CFG+0xE0`
+    (806 mV): 200 / 200 / 200 / 300 / 800 of 4096. Above it, linear:
+    `((gain·[+0x110]·357 >> 12) − 100)·1000 / (E/3.3 − E0/3.3) · (t − E0) · band / div`
+    with gain u8 at +0x114.., E = full-load u32 at +0xE8.. (11878 / 11059 / 10240 /
+    9216 / 8601), div 650 on L1-L2 and 1000 on L3-L5. Note the units mix: t − E0 is in
+    mV but the span divides E0 by 3.3 too. Band (speed multiplier, table at +0x1C
+    thresholds / +0x94 values): ×1.0 to 10 km/h, then 1.2 / 1.3 / 1.4 / 1.5 / 1.6 / 1.7
+    up to 15 / 20 / 25 / 30 / 35 / 60 km/h (speed taken as 0.1 km/h; above 60 the
+    lookup falls off its table and returns a stray value). Above t = E/3.3 the curve
+    switches to the level max (`PAS_MAX` movw r4 sites).
+  - *Outer function* (caller, state machine at +0x6C: 0 idle, 1 start, 2 riding).
+    State 1 (first 300 cycles) uses the curve alone. State 2 updates a smoothed effort
+    number `G += ((t − 901)·cad·88/3195·10/95 − G)·([+0xFC]/10) >> 12` (1/32 per cycle),
+    then per level: if G ≥ 100 / 90 / 80 / 75 / 65, assist ×= G / that; if G ≥ 150,
+    assist = level max; then assist = min(assist, level max); then, if cadence < 71,
+    assist = assist·cad·50 >> 12 + 11·(70 − cad). m536 has no low-cadence blend, uses
+    the raw cadence, and on L5 multiplies by 0.92 after 200 cycles above 3686 mV.
+  - The level max lives in three places per level (curve full-load value, outer
+    high-effort value, outer cap); `--pas-level-max-pct` changes all three. Per-level
+    values are ROM constants, not exposed over CAN. The earlier reading "max applies
+    only past the full-load point" came from emulating the curve alone and was wrong.
 - **Phase advance** (m600 `0x11700`): angle = maxdeg × I / Ifull, no clamp above
   Ifull. maxdeg = two `0xF` immediates (`movs r0,#0xf` and `rsbs.w r0,r0,#0xf`);
   Ifull = a `mov(w) r1` in 0.01 A (stock m600 18.0, m643 20.0, m636 25.0, m500
@@ -446,7 +473,7 @@ Patch options (engine):
 --switch-on-empty V            switch-on 0 % voltage
 --throttle-level-pct P1..P5    throttle cap per level
 --pas-level-gain G1..G5        assist gain per level (1-60)
---pas-level-max-pct M1..M5     assist output above full load per level
+--pas-level-max-pct M1..M5     assist max per level (cap, high-effort and full-load values)
 --phase-advance-deg DEG        RISKY, 0-25 (not m543)
 --phase-advance-amps A         RISKY, 1-60 A (not m543)
 --unlock [--unlock-code ud..] [--throttle-cap-kmh] [--unlock-limit-kmh]
@@ -580,6 +607,7 @@ Untested third-party data (noted, not used): the repo's `Firmwares/Readme.md`
 
 | Date       | Change |
 |------------|--------|
+| 2026-12-16 | Pedal assist re-reversed: the outer function caps every level at its max in normal riding, adds an effort boost and a low-cadence blend; the curve's internal drop on L1-L2 only shows in the 300-cycle start window. `--pas-level-max-pct` now changes all three copies of each level max (it changed only the curve's copy before). New emulator `assist()` / `effort()`, sites `PAS_LIMIT`, tests L5-L7 (321 + 290 checks pass). Assist charts and the parameter doc redrawn with the full chain. |
 | 2026-12-16 | `docs/m600_48v_parameters.md` (plain-number tables of stock values; owner build columns removed at the owner's request). Temperature fade functions decoded and emulated; full charge-derate matrix (temperature bands, 12,000 capacity class split) emulated. |
 | 2026-12-16 | One app for all six builds (tabs, per-build stock values, owner preset, RISKY confirm). Engine accepts label-edited copies (owner's custom file). Emulators and tests ported to all six (312 + 291 checks pass). Windows exe built under Wine. Code and docs moved to the Bafang_M-Series_patcher repo. Label, input classes, emulator call sites and struct shifts added to section 2; `--low-voltage-cut` side effects to section 4. |
 | 2026-12-15 | Knowledge base created from the handoff brief, the export, the M600 toolkit and app, and the day's verification runs. m636 addresses corrected to the m600 values. |

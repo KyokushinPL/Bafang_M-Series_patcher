@@ -14,7 +14,8 @@ Load this file by path (importlib), never by putting its folder on sys.path.
 import struct
 
 from unicorn import Uc, UC_ARCH_ARM, UC_MODE_THUMB, UC_MODE_MCLASS, UC_HOOK_CODE
-from unicorn.arm_const import UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_SP, UC_ARM_REG_LR, UC_ARM_REG_PC
+from unicorn.arm_const import (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R4, UC_ARM_REG_R6, UC_ARM_REG_R7,
+                               UC_ARM_REG_SP, UC_ARM_REG_LR, UC_ARM_REG_PC)
 
 B = 0x4FE0                       # file offset = flash - B
 STOP = 0x3FF00                   # unused flash, used as return address
@@ -22,15 +23,18 @@ K = 9842 / 4096 / 100            # volts per voltage count
 
 _M600 = dict(vcut=0x95EA, vback=0x9632, soc_tab=0x6164, son=0x572E, est=0x6286, est2=0x645E,
              derate=0x151F6, pas=0x13CA2, tq=0x13C20, band=0x13BE8, thrcap=0xAADE, state=0x94E0,
-             can_sub=0x7C, can_vobj=0x1C, can_iobj=0x20, pas_cfg=0x9C)
+             can_sub=0x7C, can_vobj=0x1C, can_iobj=0x20, pas_cfg=0x9C,
+             post=0x14444, post_end=0x145DC, effort=0x200001C8)
 _M500 = dict(_M600, vcut=0x96EA, vback=0x9732, soc_tab=0x6198, son=0x5730, est=0x62BC, est2=0x6496,
              derate=0x154AE, pas=0x13F5A, tq=0x13ED8, band=0x13EA0, thrcap=0xAE46, state=0x95E0,
-             can_sub=0x80, can_vobj=0x20, can_iobj=0x24)
+             can_sub=0x80, can_vobj=0x20, can_iobj=0x24, post=0x146FC, post_end=0x14894)
 SITES = {
     "m600": _M600, "m643": _M600, "m636": _M600,
     "m500": _M500,
-    "m543": dict(_M500, derate=None, pas=0x13E8E, tq=0x13E0C, band=0x13DD4, thrcap=0xADFE),
-    "m536": dict(_M600, derate=0x15316, pas=0x13E46, tq=0x13DC4, band=0x13D8C, pas_cfg=0x98),
+    "m543": dict(_M500, derate=None, pas=0x13E8E, tq=0x13E0C, band=0x13DD4, thrcap=0xADFE,
+                 post=0x14630, post_end=0x147C8),
+    "m536": dict(_M600, derate=0x15316, pas=0x13E46, tq=0x13DC4, band=0x13D8C, pas_cfg=0x98,
+                 post=0x14584, post_end=0x146F6, effort=0x200001C4),
 }
 
 
@@ -168,6 +172,42 @@ def pas(img, key, model, level, torque, boost=4096):
     mu.mem_write(r5 + s["pas_cfg"], struct.pack("<I", model["PAS_CFG"]))
     mu.mem_write(r5, bytes([level]))
     return _call(mu, s["pas"], obj, 0, count=500000)
+
+
+def _post(img, key, level, torque, cadence, pas_out):
+    """Run the outer assist function from its effort update to the end of its per-level
+    limits, with the PAS curve output already stored. The effort smoothing factor is read
+    from a scratch config set to 4096/4096, so the estimate lands on its steady value for
+    this torque and cadence in one pass. M500 36 V reads the cadence from r0 (the getter's
+    return value); the others read the smoothed copy at +0x8C."""
+    s = SITES[key]
+    mu = _uc(img)
+    r4, r6, r7 = 0x20003000, 0x20004000, 0x20005000
+    mu.mem_write(r4, bytes([level]))
+    mu.mem_write(r4 + 0x86, struct.pack("<H", torque))
+    mu.mem_write(r4 + 0x8C, struct.pack("<H", cadence))
+    mu.mem_write(r6 + 8, struct.pack("<i", pas_out))
+    mu.mem_write(r7 + 0xFC, struct.pack("<I", 40960))
+    mu.mem_write(s["effort"], bytes(4))
+    for reg, v in ((UC_ARM_REG_R0, cadence), (UC_ARM_REG_R4, r4), (UC_ARM_REG_R6, r6),
+                   (UC_ARM_REG_R7, r7), (UC_ARM_REG_SP, 0x2000F000)):
+        mu.reg_write(reg, v)
+    mu.emu_start(s["post"] | 1, s["post_end"], count=5000)
+    out = struct.unpack("<i", bytes(mu.mem_read(r6 + 8, 4)))[0]
+    eff = struct.unpack("<i", bytes(mu.mem_read(s["effort"], 4)))[0]
+    return out, eff
+
+
+def assist(img, key, model, level, torque, cadence=80, boost=4096):
+    """Final pedal-assist demand (of 4096) in normal riding at `level`: the PAS curve, then
+    the outer function's effort boost, per-level cap and (not on M500 36 V) the low-cadence
+    blend, with the effort estimate settled for steady pedalling at `cadence`."""
+    return _post(img, key, level, torque, cadence, pas(img, key, model, level, torque, boost))[0]
+
+
+def effort(img, key, torque, cadence):
+    """The outer function's steady effort estimate for `torque` and `cadence`."""
+    return _post(img, key, 1, torque, cadence, 0)[1]
 
 
 def thr(img, key, level):
