@@ -3,7 +3,7 @@
 Last run: Dec 16 2026.
 
 - With the start-window options (Dec 16 2026): `python3 -I tests/run_all.py --fw <Bafang_M500_M600>/Firmwares/Official/Motor`
-  **364 checks, 364 pass**; `xvfb-run -a python3 tests/test_gui.py` (same folder) **306 checks, 306 pass**.
+  **364 checks, 364 pass**; `xvfb-run -a python3 tests/test_gui.py` (same folder) **310 checks, 310 pass**.
   No custom file in these two runs. The counts below are from the earlier runs.
 
 - `python3 -I tests/run_all.py --fw <Bafang_M500_M600>/Firmwares/Official/Motor --custom <owner's custom M600 48 V file>`:
@@ -121,7 +121,7 @@ Each output is compared with the engine run on the same input with options writt
 | sw-prefill, sw-typed, swl-summary | ticking the cap fills in the max row when it still shows the stock 100s, keeps values the rider typed; the summary lists both rows |
 | start-cap, start-len, start-off, start-both | cap, length 1.5 s, length 0 and both together = engine |
 | sw-size-no, sw-size-note, sw-size-yes | M500 43 V unlock + cap (75,032 B) asks the size question; "No" writes nothing; the note names the cap; "Yes" = engine |
-| bad-start-* | length 5.5 s, length 1.25 s, length 0 with the cap, cap 101 %: error box, nothing written |
+| bad-start-* | length 5.5 s, length 1.25 s, length 0 with the cap, cap 101 %, cap `inf` / `1e309`: error box, nothing written |
 | bad-* | throttle cap 9, bad code, non-number amps, amps over the maximum, 10 V cut, unlock + fixed speed, three levels: error box, nothing written |
 | combo | everything the build supports at once = engine |
 | owner | owner preset = engine owner build (sha256 e3484203... on stock 46.7) |

@@ -303,7 +303,8 @@ def test_build(app, key, src, exact):
                          (("bad-start-len", dict(swl=True, swl_v="5.5")),
                           ("bad-start-step", dict(swl=True, swl_v="1.25")),
                           ("bad-start-off-cap", dict(sw=True, swl=True, swl_v="0")),
-                          ("bad-start-cap", dict(sw=True, sw_v="35,55,76,88,101"))) if m["START_CAP"] else ()):
+                          ("bad-start-cap", dict(sw=True, sw_v="35,55,76,88,101")),
+                          ("bad-start-cap-inf", dict(sw=True, sw_v="inf,55,76,88,1e309"))) if m["START_CAP"] else ()):
         big = "unlock" in fields and s["unlock_size"] > bp.LARGEST_OFFICIAL
         data, written, boxes = run_gui(app, fields, [True] if big else [])
         check("%s/%s" % (tag, name), "refused with an error, nothing written",

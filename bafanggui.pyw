@@ -347,8 +347,8 @@ class App(ttk.Frame):
             try:
                 pct = [float(x) for x in opts[opts.index("--start-window-max-pct") + 1].split(",")]
                 cap = pt.start_cap_table(pct) is not None   # 100 % everywhere writes nothing
-            except ValueError:
-                pass                                        # the patcher refuses it anyway
+            except (ValueError, OverflowError):            # not a number, or inf: the patcher refuses it
+                pass
         return pt.output_size(self.key, "--unlock" in opts, cap)
 
     def update_size_note(self):
