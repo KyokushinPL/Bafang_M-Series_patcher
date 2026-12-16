@@ -539,8 +539,9 @@ real Windows PC. [needs bike]
 - Workspace: the private Bafang_M-Series_patcher repo holds all code and docs
   (2026-12-16). Firmware files and the custom file stay out of it.
 - **Owner's bike (confirmed by the owner 2026-12-16):** M500 motor with an M600
-  controller running 46.7. So the M600 builds and the 15873 current scale apply;
-  the M500 gearbox (plastic gear) argues for a modest current (forum study).
+  controller running 46.7. So the M600 builds and the 15873 current scale apply.
+  The M500 gearbox still has its plastic gear (owner, 2026-12-16), so keep the
+  current modest: the owner preset keeps the stock 18 A, which he rides today.
 - Nothing flashed to a bike yet.
 - Use only our own reversing and the provided documents (2026-12-15).
 
