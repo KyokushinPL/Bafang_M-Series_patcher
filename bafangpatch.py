@@ -63,6 +63,35 @@ PAS_EFF_TEMPL = ("40f29950", "40f6cc00", "40f62840", "40f61460", "4ff48050")
 PAS_CAP_TEMPL = PAS_EFF_TEMPL[:4]
 PAS_L5_CAP_ORIG = bytes.fromhex("b068b0f5805f02db4ff48050b060")  # ldr r0,[r6,#8]; cmp.w r0,#0x1000; blt; mov.w r0,#0x1000; str
 PAS_L5_CAP_TAIL = bytes.fromhex("b168814200dbb06000bf")           # ldr r1,[r6,#8]; cmp r1,r0; blt +2; str r0,[r6,#8]; nop
+# Start window: for its first 300 calls (~3 s at 10 ms) after pedalling starts or resumes, the
+# outer assist function (state 1) uses the PAS curve alone and caps it only at 4096, with the
+# same 14 bytes as the L5 cap (PAS_L5_CAP_ORIG) at START_CAP. M500 48 V and 36 V go straight to
+# normal riding and have no start window. --start-window-max-pct replaces those 14 bytes with a
+# call to this routine, appended to the image after a "SWC1" marker, and a per-level table
+# (levels 0-5; level 0 and 6+ keep the stock 4096). Registers as at the site: r4 = assist state
+# (level byte at +0), r6 = output block (curve value at +8).
+# --start-window-s sets the window's length: the call count in the compare at START_WIN (the
+# window's last call already hands over to normal riding, so N calls = N x 10 ms). 0 s changes
+# the idle state's "movs r0,#1" at START_IDLE to "movs r0,#2": pedalling then goes straight to
+# normal riding, byte for byte what the M500 48 V idle code does.
+START_MAGIC = b"SWC1"
+START_CAP_CODE = bytes.fromhex(
+    "2178"          # ldrb   r1, [r4]                 assist level
+    "0529"          # cmp    r1, #5
+    "03d8"          # bhi    full                     level 6+: stock cap
+    "05a2"          # adr    r2, table
+    "32f81110"      # ldrh.w r1, [r2, r1, lsl #1]
+    "01e0"          # b      cap
+    "4ff48051"      # full:  mov.w r1, #0x1000
+    "b068"          # cap:   ldr r0, [r6, #8]
+    "8842"          # cmp    r0, r1
+    "00dd"          # ble    done
+    "b160"          # str    r1, [r6, #8]
+    "7047")         # done:  bx lr                    (table: 6 x u16 follows)
+START_BLOCK_LEN = len(START_MAGIC) + len(START_CAP_CODE) + 12
+START_WIN_ORIG = bytes.fromhex("b0f5967f")        # cmp.w r0, #0x12c: 300 calls = 3.0 s
+START_IDLE_ORIG = bytes.fromhex("012084f86c00")   # movs r0, #1; strb.w r0, [r4, #0x6c]: idle -> window
+START_WIN_STOCK_S, START_WIN_MAX_S = 3.0, 5.0
 # Charge-step row (10 Ah class, 0-9 C): (relative addr, stock bytes, kind). Shifted per build.
 CHG_TEMPL = ((0x15398, "1538", "subs"), (0x1539A, "0a28", "cmp"), (0x1539E, "40f6d730", "movw"),
              (0x153AC, "0b38", "subs"), (0x153AE, "0a28", "cmp"), (0x153B2, "40f2eb50", "movw"),
@@ -175,6 +204,8 @@ def _m(**k):
         k["DERATE_SKIP"] = DERATE_SKIP_TEMPL + s
         k["CHG_STEP_SITES"] = tuple((a + s, bytes.fromhex(h), kind) for a, h, kind in CHG_TEMPL)
     k["VLIM"], k["V_RIDE_STOCK"] = k.pop("VCLASS")
+    for name in ("START_CAP", "START_WIN", "START_IDLE"):
+        k.setdefault(name, None)
     return k
 
 
@@ -195,6 +226,7 @@ MODELS = {
     DERATE_OK=True, DSHIFT=0,
     PA_OK=True, PA_IFULL=(0x11734, bytes.fromhex("4ff4e161")), PA_AMPS=18.0,
     PA_MOVS=0x11754, PA_RSBS=0x1175E,
+    START_CAP=0x143C0, START_WIN=0x143AE, START_IDLE=0x14360,
     UNLOCK_BASE=0x1721C, UNLOCK_BLOB=UNLOCK_BLOB_M600, UNLOCK_SYMS=UNLOCK_SYMS_M600, VARS_RAM=0x20002524),
 
  "m643": _m(NAME="M600 43 V (45.7)", STOCK_FILE="CRX10NC4320i132045.7-28-2230-20200115.bin",
@@ -213,6 +245,7 @@ MODELS = {
     DERATE_OK=True, DSHIFT=0,
     PA_OK=True, PA_IFULL=(0x11734, bytes.fromhex("4ff4fa61")), PA_AMPS=20.0,
     PA_MOVS=0x11754, PA_RSBS=0x1175E,
+    START_CAP=0x143C0, START_WIN=0x143AE, START_IDLE=0x14360,
     UNLOCK_BASE=0x1721C, UNLOCK_BLOB=UNLOCK_BLOB_M600, UNLOCK_SYMS=UNLOCK_SYMS_M600, VARS_RAM=0x20002524),
 
  "m636": _m(NAME="M600 36 V (47.7)", STOCK_FILE="CRX10NC3625i132047.7-28-2230-20201121.bin",
@@ -231,6 +264,7 @@ MODELS = {
     DERATE_OK=True, DSHIFT=0,
     PA_OK=True, PA_IFULL=(0x11734, bytes.fromhex("40f6c411")), PA_AMPS=25.0,
     PA_MOVS=0x11754, PA_RSBS=0x1175E,
+    START_CAP=0x143C0, START_WIN=0x143AE, START_IDLE=0x14360,
     UNLOCK_BASE=0x1721C, UNLOCK_BLOB=UNLOCK_BLOB_M600, UNLOCK_SYMS=UNLOCK_SYMS_M600, VARS_RAM=0x20002524),
 
  "m500": _m(NAME="M500 48 V (15.8)", STOCK_FILE="CRX10NC4813i142015.8-28-2230-20210805.bin",
@@ -249,6 +283,7 @@ MODELS = {
     DERATE_OK=True, DSHIFT=0x2B8,
     PA_OK=True, PA_IFULL=(0x119D8, bytes.fromhex("4ff47a71")), PA_AMPS=10.0,
     PA_MOVS=0x119F8, PA_RSBS=0x11A02,
+    START_NOTE="this build has no start window (normal riding rules from the first moment)",
     UNLOCK_BASE=0x174D4, UNLOCK_BLOB=UNLOCK_BLOB_M500, UNLOCK_SYMS=UNLOCK_SYMS_M500, VARS_RAM=0x20002524),
 
  "m543": _m(NAME="M500 43 V (43.9)", STOCK_FILE="CRX10NC4315i142043.9-20-1652-20220408.bin",
@@ -266,6 +301,7 @@ MODELS = {
     HOOK_THR_TAPER=(0x15014, bytes.fromhex("00f0b4f9")), HOOK_FB=(0x6D08, bytes.fromhex(FB18)),
     DERATE_OK=False, DERATE_NOTE="this build's SOC derate is restructured; not supported yet",
     PA_OK=False, PA_NOTE="this build has no phase-advance stage",
+    START_CAP=0x145AC, START_WIN=0x1459A, START_IDLE=0x1454C,
     UNLOCK_BASE=0x172EC, UNLOCK_BLOB=UNLOCK_BLOB_M500_43, UNLOCK_SYMS=UNLOCK_SYMS_M500_43, VARS_RAM=0x20002524),
 
  "m536": _m(NAME="M500 36 V (17.7)", STOCK_FILE="CRX10NC3617i142017.7-28-2230-20200911.bin",
@@ -284,6 +320,7 @@ MODELS = {
     DERATE_OK=True, DSHIFT=0x120,
     PA_OK=True, PA_IFULL=(0x118D8, bytes.fromhex("40f2a461")), PA_AMPS=17.0,
     PA_MOVS=0x118F8, PA_RSBS=0x11902,
+    START_NOTE="this build has no start window (normal riding rules from the first moment)",
     UNLOCK_BASE=0x17290, UNLOCK_BLOB=UNLOCK_BLOB_M500_36, UNLOCK_SYMS=UNLOCK_SYMS_M500_36, VARS_RAM=0x20002510),
 }
 
@@ -355,9 +392,9 @@ def identify(d):
             else:
                 info["kind"] = "modified"
             return info
-    # 2. already patched: an unlock block appended at a supported build's base
+    # 2. already patched: an unlock or start-window block appended at a supported build's base
     hits = [(key, m) for key, m in cands if len(d) > m["SIZE"]
-            and d[off(m["UNLOCK_BASE"]):off(m["UNLOCK_BASE"]) + 3] == b"ULK"]
+            and d[off(m["UNLOCK_BASE"]):off(m["UNLOCK_BASE"]) + 3] in (b"ULK", START_MAGIC[:3])]
     if hits:
         key, m = next(((k, mm) for k, mm in hits if cur_ok(mm)), hits[0])
         return dict(kind="patched", key=key, name=m["NAME"], labels=read_labels(d, key), note="")
@@ -393,8 +430,25 @@ def stock_values(key):
         derate=m["DERATE_OK"], derate_note=m.get("DERATE_NOTE", ""),
         pa=m["PA_OK"], pa_note=m.get("PA_NOTE", ""), pa_deg=15, pa_amps=m.get("PA_AMPS"),
         charge_steps="30:74,20:37,10:30", thr_levels="40,55,70,85,100", pas_gain="7,9,11,13,15",
-        pas_max="35,55,76,88,100",
+        pas_max="35,55,76,88,100", start_window=m["START_CAP"] is not None,
+        start_cap="100,100,100,100,100", start_s=START_WIN_STOCK_S if m["START_WIN"] else None,
+        start_note=m.get("START_NOTE", ""),
         unlock_size=off(m["UNLOCK_BASE"]) + len(m["UNLOCK_BLOB"]))
+
+
+def start_cap_table(pct):
+    """Start-window cap table for levels 0-5 (of 4096, truncated like the level max), or None
+    when every level is 100 %: that is the stock cap, so nothing is written."""
+    vals = [4096] + [int(p * 4096 / 100) for p in pct]
+    return None if vals == [4096] * 6 else vals
+
+
+def output_size(key, unlock=False, start_cap=False):
+    """Size of the patched file for build `key` (only the appended blocks change it);
+    start_cap: a start-window cap table is written (see start_cap_table)."""
+    m = MODELS[key]
+    n = off(m["UNLOCK_BASE"]) + len(m["UNLOCK_BLOB"]) if unlock else m["SIZE"]
+    return n + (-n % 4) + START_BLOCK_LEN if start_cap else n
 
 
 def select_model(key):
@@ -469,6 +523,23 @@ def thumb_branch(src, dst, link=True):
     j2 = (~((o >> 22) & 1) ^ s) & 1
     return struct.pack("<HH", 0xF000 | (s << 10) | ((o >> 12) & 0x3FF),
                        (0xD000 if link else 0x9000) | (j1 << 13) | (j2 << 11) | ((o >> 1) & 0x7FF))
+
+
+def cmp_r0_imm(n):
+    """cmp.w r0, #n with n as a Thumb-2 modified immediate: 0-255, or an 8-bit value with its
+    top bit set shifted left (every even value up to 510)."""
+    if 0 <= n <= 0xFF:
+        imm12 = n
+    else:
+        for rot in range(8, 32):
+            u = ((n << rot) | (n >> (32 - rot))) & 0xFFFFFFFF
+            if 0x80 <= u <= 0xFF:
+                imm12 = (rot << 7) | (u & 0x7F)
+                break
+        else:
+            raise ValueError("%d is not a Thumb-2 modified immediate" % n)
+    return struct.pack("<HH", 0xF1B0 | ((imm12 >> 11) << 10),
+                       0x0F00 | (((imm12 >> 8) & 7) << 12) | (imm12 & 0xFF))
 
 
 def load_unlock(build_dir):
@@ -573,6 +644,46 @@ def apply_phase_advance(d, a):
               % (amps, PA_AMPS, off(addr)))
 
 
+def apply_start_cap(d, pct):
+    """Cap the start window (the first seconds of pedalling) at a per-level table: append the
+    routine and table after the image (after the unlock block if there is one) and call it
+    from the window's own cap site."""
+    if not START_CAP:
+        sys.exit("--start-window-max-pct: %s" % START_NOTE)
+    o = off(START_CAP)
+    if d[o:o + len(PAS_L5_CAP_ORIG)] != PAS_L5_CAP_ORIG:
+        sys.exit("start-window cap at 0x%X does not match stock bytes; refusing" % START_CAP)
+    vals = start_cap_table(pct)
+    if vals is None:
+        print("start-window cap: 100 % on every level is the stock cap; nothing changed")
+        return
+    d += b"\xff" * (-len(d) % 4)
+    base = FLASH_BASE + len(d)
+    d += START_MAGIC + START_CAP_CODE + struct.pack("<6H", *vals)
+    d[o:o + len(PAS_L5_CAP_ORIG)] = thumb_branch(START_CAP, base + len(START_MAGIC)) + NOP * 5
+    print("start window (first seconds of pedalling) capped per level: %s; %d bytes at flash 0x%X "
+          "(file 0x%X), called from file 0x%X"
+          % (", ".join("L%d %g%%" % (i + 1, p) for i, p in enumerate(pct)), START_BLOCK_LEN, base,
+             off(base), o))
+
+
+def apply_start_window_len(d, secs):
+    """Set how long the start window lasts (0.1 s steps). 0 removes it: the idle state then goes
+    straight to normal riding, with the byte M500 48 V has there."""
+    o, oi = off(START_WIN), off(START_IDLE)
+    if d[o:o + 4] != START_WIN_ORIG or d[oi:oi + len(START_IDLE_ORIG)] != START_IDLE_ORIG:
+        sys.exit("start window at 0x%X / 0x%X does not match stock bytes; refusing" % (START_WIN, START_IDLE))
+    n = round(secs * 10) * 10                              # calls of 10 ms
+    if n == 0:
+        d[oi] = 0x02
+        print("start window: off (0 s); pedalling goes straight to normal riding, as on M500 48 V "
+              "(movs r0,#2 at file 0x%X)" % oi)
+    else:
+        d[o:o + 4] = cmp_r0_imm(n)
+        print("start window: %.1f s (%d calls of 10 ms; stock %.1f s) at file 0x%X"
+              % (n / 100, n, START_WIN_STOCK_S, o))
+
+
 def crc16_xmodem(data):
     """CRC16-XMODEM, as the display image header uses (not used for controller images)."""
     crc = 0
@@ -597,6 +708,12 @@ def main(argv=None):
     ap.add_argument("--throttle-level-pct", metavar="P1,..,P5")
     ap.add_argument("--pas-level-gain", metavar="G1,..,G5")
     ap.add_argument("--pas-level-max-pct", metavar="M1,..,M5")
+    ap.add_argument("--start-window-max-pct", metavar="M1,..,M5",
+                    help="cap the start window (first seconds of pedalling) per level, %% "
+                         "(stock none = 100); M600 and M500 43 V only")
+    ap.add_argument("--start-window-s", type=float, metavar="S",
+                    help="start window length, 0-5 s in 0.1 s steps (stock 3.0; 0 = none, as on "
+                         "M500 48 V); M600 and M500 43 V only")
     ap.add_argument("--phase-advance-deg", type=int, metavar="DEG",
                     help="RISKY: motor phase-advance max angle, 0-25 (0 = off)")
     ap.add_argument("--phase-advance-amps", type=float, metavar="A",
@@ -803,8 +920,28 @@ def main(argv=None):
     if a.phase_advance_deg is not None or a.phase_advance_amps is not None:
         apply_phase_advance(d, a)
 
+    if a.start_window_max_pct:
+        if not START_CAP:
+            sys.exit("--start-window-max-pct: %s" % START_NOTE)
+        sw = level_list(a.start_window_max_pct, "--start-window-max-pct", 0, 100)
+
+    if a.start_window_s is not None:
+        if not START_WIN:
+            sys.exit("--start-window-s: %s" % START_NOTE)
+        t = a.start_window_s
+        if not (0 <= t <= START_WIN_MAX_S and abs(t * 10 - round(t * 10)) < 1e-6):
+            sys.exit("--start-window-s: give 0 to %g s in 0.1 s steps (stock %.1f; 0 = no start window)"
+                     % (START_WIN_MAX_S, START_WIN_STOCK_S))
+        if round(t * 10) == 0 and a.start_window_max_pct:
+            sys.exit("--start-window-s 0 removes the start window, so --start-window-max-pct would do "
+                     "nothing; drop one of them")
+        apply_start_window_len(d, t)
+
     if a.unlock:
         apply_unlock(d, a)
+
+    if a.start_window_max_pct:
+        apply_start_cap(d, sw)
 
     with open(a.out, "wb") as f:
         f.write(d)

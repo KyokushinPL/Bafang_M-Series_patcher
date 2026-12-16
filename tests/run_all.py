@@ -182,7 +182,9 @@ def run_variant(key, path):
            ["--unlock", "--unlock-gap-s", "0.2"], ["--unlock", "--speed-cap-kmh", "30"],
            ["--throttle-level-pct", "40,55,70,85"], ["--throttle-level-pct", "40,55,70,85,101"],
            ["--pas-level-gain", "0,9,11,13,15"], ["--pas-level-gain", "7,9,11,13,61"],
-           ["--pas-level-max-pct", "35,55,76,88"]]
+           ["--pas-level-max-pct", "35,55,76,88"], ["--start-window-max-pct", "35,55,76,88"],
+           ["--start-window-max-pct", "35,55,76,88,101"], ["--start-window-s", "5.1"],
+           ["--start-window-s", "1.25"], ["--start-window-s", "0", "--start-window-max-pct", "35,55,76,88,100"]]
     if m["DERATE_OK"]:
         bad += [["--charge-steps", "10:74,10:37,5:30"], ["--charge-steps", "15:101,10:37,5:30"],
                 ["--charge-steps", "15:74,10:37,5:30", "--battery-derate", "off"]]
@@ -392,6 +394,91 @@ def run_variant(key, path):
     check(t + "-L7", "--pas-level-max-pct 25,40,60,70,80: cap, high-effort and full-load values all moved, "
           "light pedalling unchanged (emulated)", hi == want and full == want and top == want and light,
           "cap %s full %s sweep %s" % (hi, full, top))
+
+    # ---------------- W: start window (cap and length) ----------------
+    # After pedalling starts or resumes, the outer function's state 1 runs for 300 ticks of
+    # 10 ms with the curve alone, capped only at 4096. --start-window-max-pct calls an appended
+    # routine that caps it per level; --start-window-s changes the tick count (0: idle goes
+    # straight to riding, as on M500 48 V). Emulated with the whole outer function.
+    if m["START_CAP"]:
+        sc, sw, si = m["START_CAP"] - B, m["START_WIN"] - B, m["START_IDLE"] - B
+        vals = (-1, 0, 819, 1433, 2000, 3276, 4095, 4096, 4097, 6000)
+
+        def first(img, cap):         # every level's first window tick = min(curve, cap)
+            return all(emu.start_window(img, key, m, L, x, ticks=2)[1] == min(x, cap[L])
+                       for L in range(7) for x in vals)
+
+        def ticks(img):
+            return emu.start_window(img, key, m, 1, 3000)[0]
+
+        def riding(img):
+            return all(emu.assist(img, key, m, L, tq) == emu.assist(S, key, m, L, tq)
+                       for L in range(1, 6) for tq in (1200, 3000))
+        check(t + "-W1", "stock bytes: window cap 0x%X (4096), window compare 0x%X (300 ticks), idle -> window 0x%X"
+              % (m["START_CAP"], m["START_WIN"], m["START_IDLE"]),
+              S[sc:sc + 14] == bp.PAS_L5_CAP_ORIG and S[sw:sw + 4] == bp.START_WIN_ORIG
+              and S[si:si + 6] == bp.START_IDLE_ORIG)
+        check(t + "-W2", "emulator on stock: the window lasts 300 ticks (3.0 s) and caps only at 4096, every level",
+              ticks(S) == 300 and first(S, [4096] * 7))
+        pct = [20, 40, 60, 80, 90]
+        ok, out, d = build(path, ["--start-window-max-pct", ",".join(map(str, pct))])
+        cap = [4096] + [int(p * 4096 / 100) for p in pct] + [4096]
+        end = bp.output_size(key, start_cap=True)
+        dd = diff(S, d) if ok else set()
+        check(t + "-W3", "--start-window-max-pct 20,40,60,80,90 caps each level in the window (level 0 and 6 "
+              "keep 4096), still 300 ticks; only the site and the appended block change (emulated)",
+              ok and first(d, cap) and ticks(d) == 300
+              and len(d) == end and dd <= set(range(sc, sc + 14)) | set(range(len(S), end)),
+              "%s bytes" % (len(d) if d else "-"))
+        check(t + "-W4", "normal riding unchanged by the start-window cap (emulated)", ok and riding(d))
+        p2 = os.path.join(TMP, "%s-sw.bin" % key)
+        with open(p2, "wb") as f:
+            f.write(d)
+        ok2, out2, _ = build(p2, [])
+        check(t + "-W5", "a file carrying the start-window block is refused as already patched",
+              not ok2 and "already patched" in out2)
+        ok, out, d = build(path, ["--unlock", "--start-window-max-pct", "35,55,76,88,100"])
+        cap = [4096, 1433, 2252, 3112, 3604, 4096, 4096]
+        p3 = os.path.join(TMP, "%s-unlock-sw.bin" % key)
+        with open(p3, "wb") as f:
+            f.write(d)
+        r = subprocess.run([sys.executable, "-I", tu, p3], capture_output=True, text=True)
+        mres = re.search(r"(\d+) failure", r.stdout)
+        big = ok and len(d) > bp.LARGEST_OFFICIAL
+        check(t + "-W6", "with --unlock (block after the unlock block, %s B%s): window cap and unlock suite both pass"
+              % (len(d) if d else "-", ", size note printed" if big else ""),
+              ok and first(d, cap) and mres and mres.group(1) == "0" and len(d) == bp.output_size(key, True, True)
+              and (("note:" in out) == big))
+        same = []
+        for opts in (["--start-window-max-pct", "100,100,100,100,100"], ["--start-window-s", "3.0"],
+                     ["--start-window-s", "3", "--start-window-max-pct", "100,100,100,100,100"]):
+            ok, out, d = build(path, opts)
+            same.append(ok and d == S)
+        check(t + "-W7", "stock values (cap 100 on every level, length 3.0 s) leave the file byte-identical",
+              all(same), str(same))
+        res = {}
+        for secs in ("0.1", "1.5", "5"):
+            ok, out, d = build(path, ["--start-window-s", secs])
+            res[secs] = ok and diff(S, d) <= set(range(sw, sw + 4)) and len(d) == len(S) and ticks(d), ok and riding(d)
+        check(t + "-W8", "--start-window-s 0.1 / 1.5 / 5: only the window compare changes; the window lasts "
+              "10 / 150 / 500 ticks, riding unchanged (emulated)",
+              [v[0] for v in res.values()] == [10, 150, 500] and all(v[1] for v in res.values()), str(res))
+        ok, out, d = build(path, ["--start-window-s", "0"])
+        check(t + "-W9", "--start-window-s 0: only the idle byte changes (idle code then as on M500 48 V: "
+              "movs r0,#2), no window ticks, riding unchanged (emulated)",
+              ok and diff(S, d) == {si} and d[si:si + 6] == bytes.fromhex("022084f86c00")
+              and ticks(d) == 0 and riding(d))
+        ok, out, d = build(path, ["--start-window-s", "2", "--start-window-max-pct", ",".join(map(str, pct))])
+        cap = [4096] + [int(p * 4096 / 100) for p in pct] + [4096]
+        check(t + "-W10", "--start-window-s 2 with the cap 20..90: 200 ticks, capped per level (emulated)",
+              ok and ticks(d) == 200 and first(d, cap) and len(d) == bp.output_size(key, start_cap=True))
+    else:
+        ok, out, d = build(path, ["--start-window-max-pct", "35,55,76,88,100"])
+        ok2, out2, _ = build(path, ["--start-window-s", "2"])
+        check(t + "-W1", "no start window on this build: --start-window-max-pct and --start-window-s are "
+              "refused with a note; the emulated outer function goes straight from idle to riding",
+              not ok and "no start window" in out and not ok2 and "no start window" in out2
+              and emu.start_window(S, key, m, 1, 3000)[0] == 0)
     return S
 
 

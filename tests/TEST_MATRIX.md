@@ -2,6 +2,10 @@
 
 Last run: Dec 16 2026.
 
+- With the start-window options (Dec 16 2026): `python3 -I tests/run_all.py --fw <Bafang_M500_M600>/Firmwares/Official/Motor`
+  **364 checks, 364 pass**; `xvfb-run -a python3 tests/test_gui.py` (same folder) **306 checks, 306 pass**.
+  No custom file in these two runs. The counts below are from the earlier runs.
+
 - `python3 -I tests/run_all.py --fw <Bafang_M500_M600>/Firmwares/Official/Motor --custom <owner's custom M600 48 V file>`:
   **312 checks, 312 pass**. Without `--custom` and with only the six fetched images: 303 checks.
 - `xvfb-run -a python3 tests/test_gui.py` (same inputs): **291 checks, 291 pass** (Linux, Python 3.12, Tk 8.6).
@@ -72,6 +76,16 @@ Every row runs for m600, m643, m636, m500, m543 and m536 (ID prefix `M600-`, `M6
 | L5 | Levels | stock final assist (outer function) never exceeds the level max over a torque/cadence sweep | emulator |
 | L6 | Levels | `--pas-level-max-pct` with stock values is byte-identical | bytes |
 | L7 | Levels | `--pas-level-max-pct` moves the cap, the high-effort value and the full-load value; light pedalling unchanged | emulator |
+| W1 | Start window | stock bytes at the window cap block, the window compare (300 calls) and the idle → window site; on m500/m536 both options are refused and the emulated outer function goes straight from idle to riding | bytes, emulator |
+| W2 | Start window | stock: the window lasts 300 ticks and caps only at 4096, every level | emulator |
+| W3 | Start window | `--start-window-max-pct 20,40,60,80,90` caps each level (levels 0 and 6 keep 4096), still 300 ticks; only the site and the appended block change; size = `output_size` | emulator, bytes |
+| W4 | Start window | riding unchanged by the cap | emulator |
+| W5 | Start window | a file carrying the `SWC1` block is refused as already patched | engine |
+| W6 | Start window | with `--unlock`: cap and unlock suite both pass; size and size note | emulator, unlock suite |
+| W7 | Start window | stock values (100 % on every level, 3.0 s, both) are byte-identical | bytes |
+| W8 | Start window | `--start-window-s 0.1 / 1.5 / 5`: only the compare changes; 10 / 150 / 500 ticks; riding unchanged | emulator, bytes |
+| W9 | Start window | `--start-window-s 0`: only the idle byte changes (the M500 48 V byte), no window, riding unchanged | emulator, bytes |
+| W10 | Start window | length 2 s with the cap 20..90: 200 ticks, capped per level | emulator |
 
 M543 has no charge-derate (restructured) or phase-advance stage, so R2, C3 and B6-B9
 do not run for it, and the engine refuses those options there.
@@ -103,6 +117,11 @@ Each output is compared with the engine run on the same input with options writt
 | unlock-*, low-voltage, switch-on, current, speed-cap, thr-levels, pas-gain, pas-max, derate-* | each option alone = the engine with the same option |
 | *-size, *-sizebox, size-no, size-note | unlock size as predicted; the size confirmation appears only on M500 48 V, and "No" writes nothing |
 | pa-no, pa-deg, pa-amps | phase advance asks "RISKY CHANGE"; "No" writes nothing; "Yes" = engine (degrees, and amps) |
+| sw-ui, sw-stock | start-window rows enabled only where the build has a window (else disabled with a note); both off, showing the stock values (cap 100 each, length 3.0 s; 0.0 where there is none) in the fields and labels |
+| sw-prefill, sw-typed, swl-summary | ticking the cap fills in the max row when it still shows the stock 100s, keeps values the rider typed; the summary lists both rows |
+| start-cap, start-len, start-off, start-both | cap, length 1.5 s, length 0 and both together = engine |
+| sw-size-no, sw-size-note, sw-size-yes | M500 43 V unlock + cap (75,032 B) asks the size question; "No" writes nothing; the note names the cap; "Yes" = engine |
+| bad-start-* | length 5.5 s, length 1.25 s, length 0 with the cap, cap 101 %: error box, nothing written |
 | bad-* | throttle cap 9, bad code, non-number amps, amps over the maximum, 10 V cut, unlock + fixed speed, three levels: error box, nothing written |
 | combo | everything the build supports at once = engine |
 | owner | owner preset = engine owner build (sha256 e3484203... on stock 46.7) |

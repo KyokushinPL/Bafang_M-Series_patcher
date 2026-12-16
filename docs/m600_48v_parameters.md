@@ -12,6 +12,7 @@ emulator (Dec 2026).
 | Speed limit | set by the display / service tool |
 | Assist levels | 0 to 5 (level 1 at switch-on) |
 | Pedal-assist max per level | 35 / 55 / 76 / 88 / 100 % |
+| Start window (after you start or resume pedalling) | 3.0 s, no level cap (curve alone) |
 | Low-voltage cut, riding | 40.0 V |
 | Low-voltage cut, at rest | 42.0 V |
 | Power back on above | 46.0 V |
@@ -69,6 +70,12 @@ at 80 rpm, level 1 gives 34–41 % at 2400 mV and 42–51 % at 2800 mV, level 2 
 59–71 % (5–15 km/h), against their 35 / 55 % max **[emulated]**. A lowered max doesn't
 change this, because below the full-load point the window doesn't read it. Below about
 2000 mV the window gives less than normal riding.
+
+The patcher can change this window, off by default: a start-window cap per level
+(stock 100 % on every level, i.e. no cap; ticking it in the app fills in the level max,
+so the max holds from the first second) and the window length (stock 3.0 s; 0–5 s in
+0.1 s steps, 0 = straight to normal riding as on M500 48 V). Neither changes normal
+riding **[emulated]**.
 
 Where the units come from: the torque signal in mV and the cadence in rpm are as the
 CAN notes in the reference repo describe the torque-sensor frame `0x01F83100`; every
