@@ -32,6 +32,8 @@ Last updated: 2026-12-16. Home: `docs/knowledge_base.md` in the private
 - **12. Sources** — documents provided and our own reversing material.
 - **`docs/m600_48v_parameters.md`** — plain-number tables of the stock M600 48 V
   parameters (template for the other five builds, once the owner is happy with it).
+- **`docs/third_party_tool_study.md`** — what an other 3rd party custom tool offers
+  us (third-party, unverified, with our own checks).
 - **`docs/endless_sphere_study.md`** — study of the Endless Sphere M500/M600 forum
   topic: what matches us, what doesn't, action items A1–A8 (untested user reports).
 - **Changelog.**
@@ -282,8 +284,10 @@ m536: +0x7C) and the voltage / current objects at +0x20 / +0x24 (others +0x1C /
     the raw cadence, and on L5 multiplies by 0.92 after 200 cycles above 3686 mV.
   - The level max lives in three places per level (curve full-load value, outer
     high-effort value, outer cap); `--pas-level-max-pct` changes all three. Per-level
-    values are ROM constants, not exposed over CAN. The earlier reading "max applies
-    only past the full-load point" came from emulating the curve alone and was wrong.
+    values are ROM constants, not exposed over CAN (no `0x6011`/`0x6012` parameter
+    block handler on any of the six [verified 2026-12-16]; see section 5). The
+    earlier reading "max applies only past the full-load point" came from emulating
+    the curve alone and was wrong.
 - **Phase advance** (m600 `0x11700`): angle = maxdeg × I / Ifull, no clamp above
   Ifull. maxdeg = two `0xF` immediates (`movs r0,#0xf` and `rsbs.w r0,r0,#0xf`);
   Ifull = a `mov(w) r1` in 0.01 A (stock m600 18.0, m643 20.0, m636 25.0, m500
@@ -356,12 +360,17 @@ m536: +0x7C) and the voltage / current objects at +0x20 / +0x24 (others +0x1C /
   m600/m643/m636/m500/m536 at shifts {0, 0, 0, +0x2B8, +0x120}; **restructured on
   m543 (0x153D6), not patched.** [reversed; emulator B6–B8 on M600]
   Full M600 48 V matrix [emulated 2026-12-16]: temperature bands < 0 °C, 0–9 °C,
-  ≥ 10 °C; capacity classes split at a reported capacity of 12,000 (battery CAN
-  units). Small class (and every no-data battery): < 0 °C 30/37/54 % up to
+  ≥ 10 °C; **three** capacity classes by the capacity the battery reports in
+  `0x3400` bytes 0–1 (class fn m600 `0x968A`): 6,000–9,999 → class 8,
+  ≥ 12,000 → class 12, anything else (incl. 0 = no data) → class 10.
+  Class 10 (every no-data battery): < 0 °C 30/37/54 % up to
   10/20/40 % charge; 0–9 °C 30/37/74 % up to 10/20/30 %; ≥ 10 °C 40/60 % up to
-  10/15 %. Large class: < 0 °C 37/74 % up to 10/30 %; 0–9 °C 37/74 % up to
-  10/20 %; ≥ 10 °C 50/78 % up to 5/10 %. `--charge-steps` changes only the small
-  class 0–9 °C row; `warm` makes a no-data battery use the ≥ 10 °C row.
+  10/15 %. Class 12: < 0 °C 37/74 % up to 10/30 %; 0–9 °C 37/74 % up to
+  10/20 %; ≥ 10 °C 50/78 % up to 5/10 %. Class 8 (harsher): < 0 °C 20/30/54 % up
+  to 10/20/50 %; 0–9 °C 20/30/37/75 % up to 5/10/20/40 %; ≥ 10 °C 30/60 % up to
+  10/20 % (same on m600/m643/m636/m500/m536; m543 not emulated) [verified
+  2026-12-16; class 8 was missed before]. `--charge-steps` changes only the class 10
+  0–9 °C row; `warm` makes a no-data battery use the ≥ 10 °C row.
 - **Charge estimate without battery data** (0x6286): voltage → % via 0x6164 and
   the `SOC_CFG` table. No sag compensation. It rises toward the reading when the
   reading is well above it and ticks down slowly otherwise. [emulator B9 on M600]
@@ -387,6 +396,30 @@ m536: +0x7C) and the voltage / current objects at +0x20 / +0x24 (others +0x1C /
 | `0x6300` | display → controller, ~every 100 ms | Assist level: byte 0 bits 0–3 = level count (3/5/9), byte 1 = level code. `05 0B …` = 5-level display at level 1 |
 | `0x3100` | torque-sensor board → controller | Pedal torque/cadence for assist (source 1) |
 
+**CAN protocol** (29-bit ID = `source<<24 | target<<19 | op<<16 | code<<8 | sub`;
+devices 1 torque sensor, 2 controller, 3 display, 4 battery, 5 BESST, 0x1F broadcast;
+ops 0 write, 1 read, 2 ack, 3 error ack, 4/5/6 long start/middle/end). The
+controller's own decode matches this layout. [verified 2026-12-16, disassembly]
+
+- From BESST (source 5) the controller answers only `0x6000`–`0x6004` (HW, SW,
+  model, SN, customer no.), `0x0000`, `0x62xx` (position-sensor calibration flag;
+  any sub on the M600 builds and m536, only `0x6200` on m500/m543), `0x3203`,
+  `0x32FE` (undocumented: two bytes kept in params `0x49`/`0x4A`), `0x2000` and
+  `0x80xx`. Handler m600 `0x8B38`, m500 `0x8BFC`. **There is no handler for the
+  `0x6011`–`0x6018` parameter blocks**, so tools that edit them (BESST "configurable
+  firmware" pages, other 3rd party custom tools) change nothing on these builds. [verified
+  2026-12-16, all six]
+- `0x3203` write (m600 `0x8904`): u16 speed in 0.01 km/h with no upper clamp
+  (0 → 25.00 km/h), wheel code (high 12 bits inches, low nibble tenths; 0 or `FF FF`
+  → 28.0"), circumference mm (0 → 2232). Stored as params `0x1C` (speed, 0.1 km/h),
+  `0x1D`, `0x1E`, so it survives a power cycle; acked with op 2. [reversed]
+- `0x2000` (update announce) calls an empty function in the application on all six.
+  [verified 2026-12-16, disassembly] So only the bootloader can take an update,
+  presumably at power-up. [hypothesis, needs bike; open question in section 10]
+- Battery `0x3400` (source 4): bytes 0–1 capacity (→ charge-derate class, section 4),
+  2–3 remaining, byte 4 charge % (used if ≤ 100). [reversed]
+- Third-party notes on these frames: `docs/third_party_tool_study.md`.
+
 Level codes as the display sends them (display tables at `0x08019ACC/AD0/AD6`;
 the unlock blob uses the same tables) [verified, toolkit S8]:
 
@@ -406,6 +439,9 @@ Display firmware **DPC241CI10202.3** (92,864 B):
 - Keys are GPIO (PB10/PA10/PA9…). Scanner at `0x08005BC6`; event bits at RAM
   `0x20000034`; dispatch table of {mask, handler} at RAM `0x20000038`.
 - Level index at `0x2000126C+0x8F`. The `0x6300` frame is built at `0x08007B7A`.
+- The display also reads the battery's own `0x3400`/`0x3401` frames (CAN dispatch at
+  `0x08006EA8`: codes 0x31, 0x32, 0x34, 0x35, 0x60, 0x63, 0x64, 0x99, 0xAA).
+  [reversed 2026-12-16]
 - The display only shows the controller's speed limit (`0xFFFF` renders as "no
   limit"); it never writes it. So level-sequence detection lives in the
   controller alone and the display stays stock.
@@ -614,6 +650,17 @@ Open questions:
   Owner decided 2026-12-16 to leave boost as stock (section 9).
 - After switch-on, the toggle's `last` level starts at 0, so the first level
   frame (level 1) counts as one "up" press. Harmless today; keep it in mind.
+- `0x32FE` from BESST stores two bytes (params `0x49`/`0x4A`); purpose unknown.
+- Does the bootloader listen for `0x2000` at every power-up (the recovery path for a
+  bad application)? The application ignores it. [needs bike]
+- A CAN battery reporting 6,000–9,999 capacity gets the harsher class-8 derate,
+  which `--charge-steps` does not change. Does the owner's battery send CAN data?
+  Owner (2026-12-16): doesn't know; the display shows the battery level. That doesn't
+  settle it, because the display shows a charge % either way (from the battery's
+  `0x3400` data, or the controller's voltage estimate). Clues: a % that drops under
+  load and climbs back after a stop is the voltage estimate (no data); a BESST or
+  other 3rd party custom tool battery page with values, or `04F834xx` frames in a CAN log, means a
+  CAN battery.
 - The engine keeps state in module globals and exits via `sys.exit`; a Model
   object with exceptions would make the GUI and tests sturdier.
 
@@ -657,7 +704,10 @@ Our own material:
   packages.
 
 Untested third-party data (noted, not used): the repo's `Firmwares/Readme.md`
-"Information after Diffing"; the Endless Sphere
+"Information after Diffing"; the repo's `BESST Parameter 6011-6012-6017-6018.md`
+(parameter blocks our builds don't handle);
+an other 3rd party custom tool (BESST USB and CAN protocol code; study in
+`docs/third_party_tool_study.md`); the Endless Sphere
 "Bafang M500/M600 thread", all 1,912 posts (study in `docs/endless_sphere_study.md`).
 
 ## Changelog
@@ -666,6 +716,7 @@ Untested third-party data (noted, not used): the repo's `Firmwares/Readme.md`
 |------------|--------|
 | 2026-12-16 | Forum study checks A5/A8 (section 3, 4, 10). No second speed cap in the ride chain on any build (the limit getter has one caller). Boost (display long press) gives full demand above 25 km/h with no taper, bypassing the locked mode; owner decided to leave it as stock. Speed-sensor watchdog (error 21) decoded and emulated on all six: trips after ~1.5–14 s without wheel pulses, then stops assist; until then speed reads 0. PAS band above 60 km/h returns a stray multiplier, still capped at the level max. |
 | 2026-12-16 | Endless Sphere "Bafang M500/M600 thread" studied (all 1,912 posts, `docs/endless_sphere_study.md`): forum reports match our start surge, charge derate, 43/48 V currents and cut-offs, 59 V trip, PT1000 sensor and no-checksum image; eight reversing action items (A1–A8) and owner questions recorded. Owner confirmed his bike: M500 motor, M600 controller, 46.7; and that BESST accepted his relabelled file, which runs on the bike now; so the bike has the old (boot 89) bootloader (sections 1, 9, 10). Own check: none of the 46.2 parameter-block (`0x6011`/`0x6012`) byte runs occurs in any of the 35 controller images in the reference repo. No engine change. |
+| 2026-12-16 | Other 3rd party custom tool studied (`docs/third_party_tool_study.md`). Own checks: CAN ID layout and the BESST services the controller answers (section 5); no `0x6011`–`0x6018` handler on any build; `0x3203` stores the limit (params `0x1C`–`0x1E`); the application ignores `0x2000`. Correction: the charge derate has a third capacity class (6,000–9,999, harsher), emulated on five builds (section 4, parameter doc). |
 | 2026-12-16 | Two-mode spec re-verified on all six: start-up data-init emulated (unlock flag cleared = locked at power-on), speed-limit getter has one caller (the speed taper) on every build, unlock suite 0 failures. Start-level rule added to section 6 and the `unlock.c` header (blobs rebuild byte-identical). |
 | 2026-12-16 | Pedal assist re-reversed: the outer function caps every level at its max in normal riding, adds an effort boost and a low-cadence blend; the curve's internal drop on L1-L2 only shows in the 300-cycle start window. `--pas-level-max-pct` now changes all three copies of each level max (it changed only the curve's copy before). New emulator `assist()` / `effort()`, sites `PAS_LIMIT`, tests L5-L7 (321 + 290 checks pass). Assist charts and the parameter doc redrawn with the full chain. |
 | 2026-12-16 | `docs/m600_48v_parameters.md` (plain-number tables of stock values; owner build columns removed at the owner's request). Temperature fade functions decoded and emulated; full charge-derate matrix (temperature bands, 12,000 capacity class split) emulated. |
