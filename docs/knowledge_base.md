@@ -388,7 +388,10 @@ a higher owner-set safety limit, with the throttle kept compliant while locked.
   (default 99.0 km/h; a cap so an off-ground wheel can't spin up without bound).
 - **Toggle:** enter a code of level presses (u = one up, d = one down; default
   `uuuudddduuuudddd`), each within the gap (default 3 s = 30 frames). A pause,
-  walk mode or a two-level jump starts over. The same code toggles back;
+  walk mode or a two-level jump starts over. Start from a level that leaves
+  room for the code (default code on a 0-5 display: level 0 or 1; a press at
+  the top or bottom level changes nothing and breaks the code; the app shows
+  the start levels). The same code toggles back;
   power-off always locks. Only the last N presses are compared, so extra presses
   before the code don't matter.
 - **Blob:** ~480 bytes, appended after the image at `UNLOCK_BASE`, built from
@@ -607,6 +610,7 @@ Untested third-party data (noted, not used): the repo's `Firmwares/Readme.md`
 
 | Date       | Change |
 |------------|--------|
+| 2026-12-16 | Two-mode spec re-verified on all six: start-up data-init emulated (unlock flag cleared = locked at power-on), speed-limit getter has one caller (the speed taper) on every build, unlock suite 0 failures. Start-level rule added to section 6 and the `unlock.c` header (blobs rebuild byte-identical). |
 | 2026-12-16 | Pedal assist re-reversed: the outer function caps every level at its max in normal riding, adds an effort boost and a low-cadence blend; the curve's internal drop on L1-L2 only shows in the 300-cycle start window. `--pas-level-max-pct` now changes all three copies of each level max (it changed only the curve's copy before). New emulator `assist()` / `effort()`, sites `PAS_LIMIT`, tests L5-L7 (321 + 290 checks pass). Assist charts and the parameter doc redrawn with the full chain. |
 | 2026-12-16 | `docs/m600_48v_parameters.md` (plain-number tables of stock values; owner build columns removed at the owner's request). Temperature fade functions decoded and emulated; full charge-derate matrix (temperature bands, 12,000 capacity class split) emulated. |
 | 2026-12-16 | One app for all six builds (tabs, per-build stock values, owner preset, RISKY confirm). Engine accepts label-edited copies (owner's custom file). Emulators and tests ported to all six (312 + 291 checks pass). Windows exe built under Wine. Code and docs moved to the Bafang_M-Series_patcher repo. Label, input classes, emulator call sites and struct shifts added to section 2; `--low-voltage-cut` side effects to section 4. |
