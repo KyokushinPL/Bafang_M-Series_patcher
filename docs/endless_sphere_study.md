@@ -3,7 +3,7 @@
 Study of the whole forum topic
 [Bafang M500/M600 thread](https://endless-sphere.com/sphere/threads/bafang-m500-m600-thread.100777/)
 (77 pages, 1,912 posts, 2019-06-12 to 2026-10-18), read on 2026-12-16 and compared
-with `docs/knowledge_base.md` (KB) and the other 3rd party custom tool study (PR #1).
+with `docs/knowledge_base.md` (KB) and the other 3rd party custom tool study (PR #3).
 
 **Everything below from the forum is an untested user report.** It is noted, never
 relied on. Nothing here changes the engine, and nothing was flashed. Items marked
@@ -26,7 +26,7 @@ images; everything else is a forum claim. A link like [#994] opens that post
 - **Our 46.7 can't be tuned over CAN**: BESST Pro and the `0x6011`/`0x6012` parameter
   blocks only work on the new-bootloader **46.2** (boot 93) M600 controllers
   ([#1666], [#1714], [#1757]). Our builds have no handler for those blocks
-  [checked in PR #1]. Patching the image stays the only way, which is what this
+  [checked in PR #3]. Patching the image stays the only way, which is what this
   project does.
 - **Torque sensor data** ([#1280], [#1307]): reading ≈ 52.2 per kg on the pedal +
   ~738 at rest, linear, saturating near 40 kg. If the units match our firmware's mV,
@@ -71,8 +71,8 @@ images; everything else is a forum claim. A link like [#994] opens that post
 | Image integrity | No validation, signing or encryption ([#628], [#720]) | No checksum [reversed] |
 | Bootloader | Only on the MCU, not in any file; firmware can't be read back ([#457], [#709], [#1755]) | Not in the file |
 | File family byte | M500 0x88, M600 0x89 or 0x93, M510 0x90/91/71/72, M560 0x73/74 ([#1748]) | 0x89 M600, 0x88 M500; 0x93 = boot3.0 |
-| Speed limit | Lives in the controller, set by `0x3203`, persists ([#219], [#1411], [#1785]) | `0x3203` stored to params 0x1C–0x1E [checked in PR #1] |
-| `0x3203` layout | u16 speed 0.01 km/h, wheel code (inch<<4 \| tenths), circumference mm ([#424], [#574], [#743]) | Same [checked in PR #1] |
+| Speed limit | Lives in the controller, set by `0x3203`, persists ([#219], [#1411], [#1785]) | `0x3203` stored to params 0x1C–0x1E [checked in PR #3] |
+| `0x3203` layout | u16 speed 0.01 km/h, wheel code (inch<<4 \| tenths), circumference mm ([#424], [#574], [#743]) | Same [checked in PR #3] |
 | BESST cap | 60 km/h max on a full account ([#326]) | Band table ends at 60 km/h |
 | Stock currents | 43 V build 20 A vs 48 V 18 A ([#401]); M500 48 V sees 10 A on a 10 A file ([#1299]) | m643 20 A, m600 18 A |
 | M600 vs M500 board | M600: two parallel shunts, 2+2 FETs per phase, extra caps; M500: one shunt, 1+1 ([#375], [#701], [#1160]) | Scale 15873 vs 7936 |
@@ -85,8 +85,8 @@ images; everything else is a forum claim. A link like [#994] opens that post
 | Motor temperature | Stator 100 °C routine, 140 °C once, "where is the protection?" ([#1444]); M600 motor sensor is a 1 kΩ PTC ([#1867]) | Motor PT1000; fade from 130 °C, 0 % from 165 °C |
 | Torque frame | `0x01F83100`: bytes 0–1 torque, byte 2 cadence, every 10 ms; 750 at rest ([#881], [#1252], [#1270]) | `0x3100`, torque mV, 750 at rest |
 | Throttle | Analog hall throttle on the throttle cable, not CAN ([#1039], [#1700]); throttle overrides PAS ([#112]) | Throttle ride mode reads the wire |
-| CAN ID layout | `0x02F8xxxx` controller broadcast, `0x0510xxxx` tool → controller, `0x0310xxxx` display → controller | source<<24 \| target<<19 \| op<<16 \| code [checked in PR #1] |
-| Per-level values | Not reachable by BESST / CAN on 46.7 ([#357], [#1453], [#1502]) | ROM constants; no 0x6011 handler [checked in PR #1] |
+| CAN ID layout | `0x02F8xxxx` controller broadcast, `0x0510xxxx` tool → controller, `0x0310xxxx` display → controller | source<<24 \| target<<19 \| op<<16 \| code [checked in PR #3] |
+| Per-level values | Not reachable by BESST / CAN on 46.7 ([#357], [#1453], [#1502]) | ROM constants; no 0x6011 handler [checked in PR #3] |
 
 ## Does not match, or open
 
@@ -98,7 +98,7 @@ images; everything else is a forum claim. A link like [#994] opens that post
 | Full power only to ~32 km/h after raising the limit to 60 by CAN ([#1407], motor not named) | KB band table keeps rising to 60 km/h; no 32 km/h cut found. M510 FC2.0 has a separate 32 km/h throttle limit ([#1912]); BOOST ceilings of ~32 km/h exist ([#795]–[#802]). Open (action A5). |
 | Torque zero is re-taken at every power-on ([#975], [#1184]) vs "always 750 at rest, factory calibrated" ([#1353]) | KB uses fixed constants (750 mV rest, 806 mV start threshold). Open (action A4). |
 | BESST once reported "checksum error, file may be corrupted" but loaded the file ([#1186]) | No checksum in the image; probably a host-side file check. Note only. |
-| CAN speed write reverted after a power cycle on one M500 ([#547]) | PR #1 found the write stored to params. Maybe that unit refused it (old firmware or account); note only. |
+| CAN speed write reverted after a power cycle on one M500 ([#547]) | PR #3 found the write stored to params. Maybe that unit refused it (old firmware or account); note only. |
 
 ## New for us (not in the KB)
 
@@ -151,14 +151,14 @@ images; everything else is a forum claim. A link like [#994] opens that post
 | `0x03106300` | display → controller | Level frame; byte 2 = light flag (rear-hub dump, [#1284]) |
 | `0x0511601x` / `0x022D…` | tool → controller | Read parameter blocks 6011/6012/6017/6018; reply frames `0x022D0000`–`0x022E0007` ([#1669]). From a display the prefix is `031` instead of `051` ([#1816]). |
 | `0x05106011` … `0x05160006` | tool → controller | Multi-frame block write, each frame acked by `0x022A6011` ([#1669]) |
-| `0x05106101`, `0x05116201` | tool → controller | Torque-sensor and position-sensor calibration; no reply ([#1853], [#1857]). PR #1: our builds answer `0x62xx`, no `0x61xx` handler. |
+| `0x05106101`, `0x05116201` | tool → controller | Torque-sensor and position-sensor calibration; no reply ([#1853], [#1857]). PR #3: our builds answer `0x62xx`, no `0x61xx` handler. |
 | `0x041A6402`–`09` | battery broadcast | Cell voltages ([#1813]) |
 
 ### Parameter blocks 6011 / 6012 (46.2 only)
 
 CiDi's full byte map read from a boot-93 46.2 M600 48 V ([#1669]); BESST source code
 by bikelpl ([#1372], [#1373], [#1379]). On 46.2 only the level fields are accepted
-([#1689]). **Not usable on our builds** (no handler [checked in PR #1]); listed
+([#1689]). **Not usable on our builds** (no handler [checked in PR #3]); listed
 because the field names may name our ROM constants.
 
 - **6011:** nominal 48 V; max current 18 A; over-voltage 59 V; under-voltage fields
@@ -219,7 +219,7 @@ None of these needs the bike. Results go into the KB.
 - **A1 — CAN telemetry builders.** Find the code that builds `0x3200` and `0x3201`
   and confirm the fields in the table above (battery %, the per-level value in bytes
   6–7, speed/current/voltage scales, temperature + 40).
-- **A2 — Calibration path.** PR #1 found a `0x62xx` handler. Trace what it stores
+- **A2 — Calibration path.** PR #3 found a `0x62xx` handler. Trace what it stores
   (angle offset? direction?) and whether a reflash keeps it (forum: calibration can
   reverse the motor and lives in flash). Note whether a `0x61xx` torque calibration
   exists anywhere.
@@ -276,7 +276,7 @@ None of these needs the bike. Results go into the KB.
 - Open firmware for the newer GD32F303 Bafang controllers (other 3rd party custom
   tool); not for our NXP boards ([#1881]). Its author notes that those images carry a
   32-byte version header before the code ([#1865]), which mirrors our 0x4FE0 header.
-- CAN message lists in two other 3rd party custom tools ([#1859]; PR #1).
+- CAN message lists in two other 3rd party custom tools ([#1859]; PR #3).
 - Telegram development group `t.me/bafang_m500_m600_development` ([#1068]).
 
 [#51]: https://endless-sphere.com/sphere/threads/bafang-m500-m600-thread.100777/post-1501064
