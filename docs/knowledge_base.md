@@ -105,12 +105,17 @@ python3 -I bafangpatch.py STOCK_46.7.bin OUT-UNTESTED.bin --unlock \
 - **Integrity:** the controller image carries **no checksum**, the firmware never
   checks itself, and the over-CAN update sends none. A patched image therefore
   flashes without a checksum fix-up. The bootloader is not in the dump, so a
-  post-upload check can't be fully ruled out. [reversed]
+  post-upload check can't be fully ruled out. [reversed] Owner report
+  (2026-12-16): his bike runs his label-edited 46.7 file, so the bootloader accepts
+  an image whose label bytes differ from stock. A code patch is still untested on
+  the bike.
 - **Bootloader generations:** the six supported images are the old format. The
   repo also holds a 2023+ M600 image ("new bootloader") whose header is
   `93 69 82 00 40 …` (boot3.0, 74,010 B); the M510 boot3.0 images keep a CRC-16 in
-  the header. The tool does not support boot3.0. **Check which bootloader the bike
-  has before any flash.** [needs bike]
+  the header. The tool does not support boot3.0. **Owner's bike: old format**
+  (owner report 2026-12-16: the file running on it starts `89 45 82`; forum users
+  report that boot-93 controllers refuse old-format files). Check again before
+  flashing any other bike.
 - **Free space:** the image has no internal gap of 0xFF/0x00 large enough for the
   unlock blob (checked on M500 15.8), so the blob is appended after the image.
   [verified 2026-12-15]
@@ -530,6 +535,7 @@ real Windows PC. [needs bike]
   48 V input (2026-12-16).
 - The owner relabelled that file only as a test, and BESST accepted it (owner,
   2026-12-16): BESST does not refuse a file whose label bytes differ from stock.
+  That relabelled file is what runs on the bike now.
 - Workspace: the private Bafang_M-Series_patcher repo holds all code and docs
   (2026-12-16). Firmware files and the custom file stay out of it.
 - **Owner's bike (confirmed by the owner 2026-12-16):** M500 motor with an M600
@@ -564,10 +570,8 @@ Open questions:
   offset?
 - **M500 48 V size:** 75,476 B with the unlock, above any official image. Accept
   the risk, or find space inside the image?
-- **Bootloader:** old or 2023+ (boot3.0) on the owner's bike? The tool supports
-  only the old format.
-- **Owner's bootloader:** the controller runs 46.x code, which implies the old
-  (boot 89) bootloader; the first byte of the file BESST shows settles it.
+- ~~**Bootloader:** old or 2023+ (boot3.0) on the owner's bike?~~ Answered
+  2026-12-16: old format (section 1).
 - After switch-on, the toggle's `last` level starts at 0, so the first level
   frame (level 1) counts as one "up" press. Harmless today; keep it in mind.
 - The engine keeps state in module globals and exits via `sys.exit`; a Model
@@ -580,8 +584,8 @@ Open questions:
 2. ~~One GUI for all six builds, phase-advance confirm~~ (done 2026-12-16).
 3. ~~Tests on all six builds~~ (done 2026-12-16); CI runs them on every push.
 4. Run `BafangPatcher.exe` on a real Windows PC.
-5. Decide the 36 V record handling, the M500 48 V size issue and the bootloader
-   check (section 10).
+5. Decide the 36 V record handling and the M500 48 V size issue (section 10). The
+   bootloader check is done: old format on the owner's bike (2026-12-16).
 6. On the bike: prove the re-flash path with stock → stock first, then a minimal
    single-option patch, then the unlock.
 7. Custom firmware goals beyond patching (button-driven limit/throttle control,
@@ -620,7 +624,7 @@ Untested third-party data (noted, not used): the repo's `Firmwares/Readme.md`
 
 | Date       | Change |
 |------------|--------|
-| 2026-12-16 | Endless Sphere "Bafang M500/M600 thread" studied (all 1,912 posts, `docs/endless_sphere_study.md`): forum reports match our start surge, charge derate, 43/48 V currents and cut-offs, 59 V trip, PT1000 sensor and no-checksum image; eight reversing action items (A1–A8) and owner questions recorded. Owner confirmed his bike: M500 motor, M600 controller, 46.7; and that BESST accepted his relabelled file (section 9). Own check: none of the 46.2 parameter-block (`0x6011`/`0x6012`) byte runs occurs in any of the 35 controller images in the reference repo. No engine change. |
+| 2026-12-16 | Endless Sphere "Bafang M500/M600 thread" studied (all 1,912 posts, `docs/endless_sphere_study.md`): forum reports match our start surge, charge derate, 43/48 V currents and cut-offs, 59 V trip, PT1000 sensor and no-checksum image; eight reversing action items (A1–A8) and owner questions recorded. Owner confirmed his bike: M500 motor, M600 controller, 46.7; and that BESST accepted his relabelled file, which runs on the bike now; so the bike has the old (boot 89) bootloader (sections 1, 9, 10). Own check: none of the 46.2 parameter-block (`0x6011`/`0x6012`) byte runs occurs in any of the 35 controller images in the reference repo. No engine change. |
 | 2026-12-16 | Two-mode spec re-verified on all six: start-up data-init emulated (unlock flag cleared = locked at power-on), speed-limit getter has one caller (the speed taper) on every build, unlock suite 0 failures. Start-level rule added to section 6 and the `unlock.c` header (blobs rebuild byte-identical). |
 | 2026-12-16 | Pedal assist re-reversed: the outer function caps every level at its max in normal riding, adds an effort boost and a low-cadence blend; the curve's internal drop on L1-L2 only shows in the 300-cycle start window. `--pas-level-max-pct` now changes all three copies of each level max (it changed only the curve's copy before). New emulator `assist()` / `effort()`, sites `PAS_LIMIT`, tests L5-L7 (321 + 290 checks pass). Assist charts and the parameter doc redrawn with the full chain. |
 | 2026-12-16 | `docs/m600_48v_parameters.md` (plain-number tables of stock values; owner build columns removed at the owner's request). Temperature fade functions decoded and emulated; full charge-derate matrix (temperature bands, 12,000 capacity class split) emulated. |

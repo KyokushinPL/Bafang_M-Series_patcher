@@ -57,9 +57,11 @@ images; everything else is a forum claim. A link like [#994] opens that post
    So BESST does not refuse a file whose label bytes differ from stock, which fits
    "no checksum" ([#628], [#720]) and the serial check reported in [#291], [#563]
    not covering the label.
-3. Your controller came with 46.x code, so it should be a **boot 89** board (the
-   only kind our tool supports). The KB still lists the bootloader as "needs bike";
-   the first byte of the file BESST shows for your controller settles it (0x89).
+3. ~~Which bootloader does your controller have?~~ **Answered 2026-12-16:** the
+   relabelled 46.7 file runs on your bike now, and it starts `89 45 82`, so the
+   controller takes old-format (boot 89) files, the only kind our tool supports.
+   It is also the first real proof that the controller boots an image whose bytes
+   differ from stock (label only; a code patch is still untested on the bike).
 
 ## Matches with our knowledge base
 
