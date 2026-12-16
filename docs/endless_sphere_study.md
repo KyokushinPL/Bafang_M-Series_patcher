@@ -46,10 +46,11 @@ images; everything else is a forum claim. A link like [#994] opens that post
 
 ## Questions for the owner
 
-1. Is the bike we patch for still the M500 motor with the M600 controller from your
-   2022 posts? If yes, our M600 builds and the 15873 current scale apply, but the
-   current limit should stay modest for the M500 plastic gear (you used 15 A
-   firmware first, then 46.7, which peaked at about 17 A and rarely 20 A, [#1189]).
+1. ~~Is the bike still the M500 motor with the M600 controller?~~ **Answered
+   2026-12-16: yes, M500 motor on an M600 controller running 46.7.** So our M600
+   builds and the 15873 current scale apply, but the current limit should stay
+   modest for the M500 plastic gear (you used 15 A firmware first, then 46.7, which
+   peaked at about 17 A and rarely 20 A, [#1189]).
 2. Your custom file carries the label `CRX10NC4810i142015.5` (an M500 48 V 10 A
    identity, [#767], [#768], [#1484]) on 46.7 M600 code. Was it relabelled so BESST
    accepts it for the M500 motor's serial ([#291], [#563])? That tells us whether a

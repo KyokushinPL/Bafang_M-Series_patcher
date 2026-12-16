@@ -530,6 +530,9 @@ real Windows PC. [needs bike]
   48 V input (2026-12-16).
 - Workspace: the private Bafang_M-Series_patcher repo holds all code and docs
   (2026-12-16). Firmware files and the custom file stay out of it.
+- **Owner's bike (confirmed by the owner 2026-12-16):** M500 motor with an M600
+  controller running 46.7. So the M600 builds and the 15873 current scale apply;
+  the M500 gearbox (plastic gear) argues for a modest current (forum study).
 - Nothing flashed to a bike yet.
 - Use only our own reversing and the provided documents (2026-12-15).
 
@@ -561,10 +564,8 @@ Open questions:
   the risk, or find space inside the image?
 - **Bootloader:** old or 2023+ (boot3.0) on the owner's bike? The tool supports
   only the old format.
-- **Owner's bike hardware:** the owner's 2022 forum posts describe an M600
-  controller in an M500 motor, running 46.7 (forum study). If still true, the M600
-  builds and the 15873 current scale apply, the 46.x code implies the old (boot 89)
-  bootloader, and the M500 plastic gear argues for a modest current. Confirm.
+- **Owner's bootloader:** the controller runs 46.x code, which implies the old
+  (boot 89) bootloader; the first byte of the file BESST shows settles it.
 - After switch-on, the toggle's `last` level starts at 0, so the first level
   frame (level 1) counts as one "up" press. Harmless today; keep it in mind.
 - The engine keeps state in module globals and exits via `sys.exit`; a Model
@@ -617,7 +618,7 @@ Untested third-party data (noted, not used): the repo's `Firmwares/Readme.md`
 
 | Date       | Change |
 |------------|--------|
-| 2026-12-16 | Endless Sphere "Bafang M500/M600 thread" studied (all 1,912 posts, `docs/endless_sphere_study.md`): forum reports match our start surge, charge derate, 43/48 V currents and cut-offs, 59 V trip, PT1000 sensor and no-checksum image; eight reversing action items (A1–A8) and owner questions recorded (section 10). Own check: none of the 46.2 parameter-block (`0x6011`/`0x6012`) byte runs occurs in any of the 35 controller images in the reference repo. No engine change. |
+| 2026-12-16 | Endless Sphere "Bafang M500/M600 thread" studied (all 1,912 posts, `docs/endless_sphere_study.md`): forum reports match our start surge, charge derate, 43/48 V currents and cut-offs, 59 V trip, PT1000 sensor and no-checksum image; eight reversing action items (A1–A8) and owner questions recorded. Owner confirmed his bike: M500 motor, M600 controller, 46.7 (section 9). Own check: none of the 46.2 parameter-block (`0x6011`/`0x6012`) byte runs occurs in any of the 35 controller images in the reference repo. No engine change. |
 | 2026-12-16 | Two-mode spec re-verified on all six: start-up data-init emulated (unlock flag cleared = locked at power-on), speed-limit getter has one caller (the speed taper) on every build, unlock suite 0 failures. Start-level rule added to section 6 and the `unlock.c` header (blobs rebuild byte-identical). |
 | 2026-12-16 | Pedal assist re-reversed: the outer function caps every level at its max in normal riding, adds an effort boost and a low-cadence blend; the curve's internal drop on L1-L2 only shows in the 300-cycle start window. `--pas-level-max-pct` now changes all three copies of each level max (it changed only the curve's copy before). New emulator `assist()` / `effort()`, sites `PAS_LIMIT`, tests L5-L7 (321 + 290 checks pass). Assist charts and the parameter doc redrawn with the full chain. |
 | 2026-12-16 | `docs/m600_48v_parameters.md` (plain-number tables of stock values; owner build columns removed at the owner's request). Temperature fade functions decoded and emulated; full charge-derate matrix (temperature bands, 12,000 capacity class split) emulated. |
