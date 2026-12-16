@@ -167,6 +167,13 @@ Current-sense scale: the stored limit word at `CUR_STRUCT + 0x0C` is in counts;
 amps = counts × scale / 409600 with scale **15873** on M600 (two shunts) and
 **7936** on M500 (one shunt). Stock counts: m600 464, m643 516, m636 658,
 m500 670, m543 774, m536 954.
+At run time the current object (init m600 `0x9708`, update `0x9848`; +0x100 on
+m500/m543) adds the word at `CUR_STRUCT + 0x34` (25 on M600, 51 on M500, both
+≈ 1.0 A) to the stored limit in normal riding and scales the sum by a factor that
+starts at 4096: stock m600 464 counts (18.0 A) → active word 489 (≈ 19.0 A); a
+patched 15 A (387) → 412. Same in stock, so the tool's amps are the stored value,
+not the final word. Whether the measured current carries the same offset is not
+known. [emulated 2026-12-16 on all six; purpose = hypothesis]
 
 Per-variant key addresses (flash; subtract 0x4FE0 for file offset). The stock
 bytes at every patch site were confirmed on all six by applying each option.
@@ -275,15 +282,36 @@ m536: +0x7C) and the voltage / current objects at +0x20 / +0x24 (others +0x1C /
     up to 15 / 20 / 25 / 30 / 35 / 60 km/h (speed taken as 0.1 km/h; above 60 the
     lookup falls off its table and returns a stray value). Above t = E/3.3 the curve
     switches to the level max (`PAS_MAX` movw r4 sites).
-  - *Outer function* (caller, state machine at +0x6C: 0 idle, 1 start, 2 riding).
-    State 1 (first 300 cycles) uses the curve alone. State 2 updates a smoothed effort
+  - *Outer function* (caller, state machine at +0x6C: 0 idle, 1 start, 2 riding;
+    called every 10 ms by the status task). **Start window:** on m600/m643/m636 and
+    m543, each time pedalling starts or resumes (also after coasting), state 1 runs
+    for 300 calls (≈ 3 s) and uses the curve alone, capped only at 4096: no effort
+    boost, no low-cadence blend and **no level max** (none of the three copies; the
+    curve's own full-load copy limits only part of the range). m500 and m536 go from
+    idle straight to state 2 (no start window). State 2 updates a smoothed effort
     number `G += ((t − 901)·cad·88/3195·10/95 − G)·([+0xFC]/10) >> 12` (1/32 per cycle),
     then per level: if G ≥ 100 / 90 / 80 / 75 / 65, assist ×= G / that; if G ≥ 150,
     assist = level max; then assist = min(assist, level max); then, if cadence < 71,
     assist = assist·cad·50 >> 12 + 11·(70 − cad). m536 has no low-cadence blend, uses
-    the raw cadence, and on L5 multiplies by 0.92 after 200 cycles above 3686 mV.
+    the raw cadence, and multiplies the curve by 0.92 (`movw #0xEB8`, m536 `0x14534`)
+    on every level before the per-level step; only L5 with torque ≥ 3686 mV keeps
+    ×1.0 for the first 200 calls (≈ 2 s) after pedalling starts. So m536 gives 92 %
+    of the M600 value below the level max; the max itself is unchanged. Its throttle
+    caps are ×0.92 too (ride function, after the cap lookup). [emulated 2026-12-16;
+    the earlier "on L5 ×0.92 after 200 cycles" reading was backwards. The repo
+    emulator's m536 `assist()` starts after this stage, so it shows m536 at ×1.0.]
+  - Start window measured (m600 and m543 alike, 80 rpm, start-window peak vs riding,
+    % of full demand) [emulated 2026-12-16]. Stock: L1 at 2,400 / 2,800 mV gives
+    34–41 / 42–51 % (5–15 km/h) vs 35 % riding; L2 48–57 / 59–71 % vs 55 %; L3–L5
+    never above their max. With `--pas-level-max-pct 20,40,60,80,90`: L1 25–30 % from
+    2,000 mV up to 42–51 % at 2,800 mV (max 20 %); L2 up to 59–71 % (max 40 %); L3
+    62 % at 15 km/h (max 60 %); L4/L5 hold. Below ~1,600–2,000 mV the start window
+    gives less than riding. A lower `--pas-level-gain` softens it (L1/L2 gain 3/5
+    instead of stock 7/9: peaks 23 / 41 % at 5 km/h, 28 / 49 % at 15 km/h).
   - The level max lives in three places per level (curve full-load value, outer
-    high-effort value, outer cap); `--pas-level-max-pct` changes all three. Per-level
+    high-effort value, outer cap); `--pas-level-max-pct` changes all three, which
+    holds the max in riding (state 2) on all six, but not in the start window above
+    (M600 builds and m543). Per-level
     values are ROM constants, not exposed over CAN (no `0x6011`/`0x6012` parameter
     block handler on any of the six [verified 2026-12-16]; see section 5). The
     earlier reading "max applies only past the full-load point" came from emulating
@@ -359,23 +387,31 @@ m536: +0x7C) and the voltage / current objects at +0x20 / +0x24 (others +0x1C /
   Class-10 (0–9 °C) row at m600 `0x15398..0x153CA`. Same layout on
   m600/m643/m636/m500/m536 at shifts {0, 0, 0, +0x2B8, +0x120}; **restructured on
   m543 (0x153D6), not patched.** [reversed; emulator B6–B8 on M600]
-  Full M600 48 V matrix [emulated 2026-12-16]: temperature bands < 0 °C, 0–9 °C,
-  ≥ 10 °C; **three** capacity classes by the capacity the battery reports in
-  `0x3400` bytes 0–1 (class fn m600 `0x968A`): 6,000–9,999 → class 8,
-  ≥ 12,000 → class 12, anything else (incl. 0 = no data) → class 10.
-  Class 10 (every no-data battery): < 0 °C 30/37/54 % up to
-  10/20/40 % charge; 0–9 °C 30/37/74 % up to 10/20/30 %; ≥ 10 °C 40/60 % up to
-  10/15 %. Class 12: < 0 °C 37/74 % up to 10/30 %; 0–9 °C 37/74 % up to
-  10/20 %; ≥ 10 °C 50/78 % up to 5/10 %. Class 8 (harsher): < 0 °C 20/30/54 % up
-  to 10/20/50 %; 0–9 °C 20/30/37/75 % up to 5/10/20/40 %; ≥ 10 °C 30/60 % up to
-  10/20 % (same on m600/m643/m636/m500/m536; m543 not emulated) [verified
-  2026-12-16; class 8 was missed before]. `--charge-steps` changes only the class 10
-  0–9 °C row; `warm` makes a no-data battery use the ≥ 10 °C row.
+  Full M600 48 V matrix [emulated 2026-12-16]: **four** temperature bands
+  (below −10 °C, −10 to −1 °C, 0–9 °C, ≥ 10 °C); **three** capacity classes by the
+  capacity the battery reports in `0x3400` bytes 0–1 (class fn m600 `0x968A`):
+  6,000–9,999 → class 8, ≥ 12,000 → class 12, anything else (incl. 0 = no data) →
+  class 10. Below −10 °C (every class): 20/30/50/83 % up to 10/20/50/100 % charge,
+  so never full power even when full (only a battery that reports its temperature
+  can get there; no data reads 0 °C). Class 10 (every no-data battery): −10 to −1 °C
+  30/37/54 % up to 10/20/40 % charge; 0–9 °C 30/37/74 % up to 10/20/30 %;
+  ≥ 10 °C 40/60 % up to 10/15 %. Class 12: −10 to −1 °C 37/74 % up to 10/30 %;
+  0–9 °C 37/74 % up to 10/20 %; ≥ 10 °C 50/78 % up to 5/10 %. Class 8 (harsher):
+  −10 to −1 °C 20/30/54 % up to 10/20/50 %; 0–9 °C 20/30/37/75 % up to
+  5/10/20/40 %; ≥ 10 °C 30/60 % up to 10/20 % (same on m600/m643/m636/m500/m536;
+  m543 not emulated) [verified 2026-12-16; class 8 and the below −10 °C band were
+  missed before]. `--charge-steps` changes only the class 10 0–9 °C row; `warm`
+  uses the ≥ 10 °C row at every temperature, for every class (all four bands);
+  `off` leaves only the 0 % cut.
 - **Charge estimate without battery data** (0x6286): voltage → % via 0x6164 and
   the `SOC_CFG` table. No sag compensation. It rises toward the reading when the
   reading is well above it and ticks down slowly otherwise. [emulator B9 on M600]
 - **Switch-on empty check** (0x572E, imm at the SON site): at switch-on, charge
-  is forced to 0 (no assist) if the pack is below the stored threshold.
+  is forced to 0 (no assist) if the pack is below the stored threshold. A value
+  below the charge estimate's 0 % point (the riding cut) changes nothing, because
+  the estimate reads 0 % there anyway: m600 `--switch-on-empty 38` alone still
+  reads 0 % below 40.2 V; with `--low-voltage-cut 36,36,37` added, assist starts
+  from 37.9 V (m536: 29 V needs a lower cut too). [emulated 2026-12-16]
 - **Temperature derates** (ride obj 0x20001F00): controller NTC and motor PT1000;
   fade functions at 0x15696 (controller) and 0x15716 (motor), a compare chain on
   the sensor reading (getter 0x9F3C, field +0x12) with `movw` multipliers of 4096.
@@ -584,6 +620,13 @@ Run on 2026-12-15 against the stock images from the repo:
 | `BafangPatcher.exe` under Wine opens the custom file | M600 48 V | identified correctly (2026-12-16) |
 | GitHub Actions: engine + GUI on Ubuntu, GUI on windows-latest, exe build | all 6 | 303/303, 246/246, 246/246, exe built (2026-12-16) |
 | Unlock blobs rebuilt after the comment fixes in `unlock.c` | 4 targets | byte-identical (2026-12-16) |
+| Independent re-verification: own disassembly of every patch site and call chain; own harness running the images' code (ride chain + throttle/boost/speed limit + 0x6300 handler + 0x3203 broadcast + unlock 4,284 checks; outer assist 5,516; charge derate 398; voltage/switch-on 306; current 48; phase advance 26; byte audit of every changed instruction; start-up zero-init) | all 6 | all pass except the start-window gap (section 3) and the switch-on caveat (section 4) (2026-12-16) |
+
+Ticking an option and leaving its stock value can still change a byte by one count:
+throttle 55 % / 85 % write `0x8CD` / `0xD9A` (stock `0x8CC` / `0xD99`, 1/4096) and
+100 % a `movw` instead of the stock `mov.w` (same value); m500 13.0 A → 671 counts
+(stock 670), m536 18.5 A → 955 (stock 954), 0.02 A. Harmless; unticked options never
+change a byte.
 
 Not covered by any test: the bootloader (never dumped), real loop timing, real
 voltage sag, ride feel, throttle between 4 and 6 km/h on the road, the exe on a
@@ -661,6 +704,17 @@ Open questions:
   load and climbs back after a stop is the voltage estimate (no data); a BESST or
   other 3rd party custom tool battery page with values, or `04F834xx` frames in a CAN log, means a
   CAN battery.
+- **Start window ignores the level max** (found 2026-12-16): on m600/m643/m636 and
+  m543 the first ~3 s after pedalling starts or resumes use the curve alone, so hard
+  pushing (≥ ~2,000 mV) goes past a lowered `--pas-level-max-pct` (L1 up to ~50 %,
+  L2 up to ~70 %); stock does the same past its own max (section 3). Asked the owner
+  whether the tool should cap the start window too (2026-12-16).
+- **m536 current naming:** it stores 954 counts = 18.5 A at the M500 scale, but its
+  file name says 17 A; the other five names match their stored current. Either the
+  name is off or m536 has another current scale (7,300 would give 17.0 A; then amps
+  for m536 read ~8 % high). [needs bike or hardware]
+- The current limit word carries a fixed ~1 A on top of the stored limit (section 2).
+  Does the measured current carry the same offset? [needs bike]
 - The engine keeps state in module globals and exits via `sys.exit`; a Model
   object with exceptions would make the GUI and tests sturdier.
 
@@ -714,6 +768,7 @@ an other 3rd party custom tool (BESST USB and CAN protocol code; study in
 
 | Date       | Change |
 |------------|--------|
+| 2026-12-16 | Independent re-verification of every patch on all six (own disassembly and a separate emulation harness, 10,000+ checks; section 8): every option writes what it claims at the right place. Found: the ~3 s start window (state 1) on M600 builds and m543 ignores the level max, and m500/m536 have no start window (section 3); m536 multiplies assist below the max and the throttle caps by 0.92 on every level (the old "L5 only" reading was backwards; the repo emulator's m536 `assist()` skips that stage); a fourth charge-derate band below −10 °C (83 % max even when full); the controller adds ~1 A to the stored current limit (stock too); a switch-on value below the riding cut does nothing on its own; ticking an option at its stock value can change a byte by one count. Open questions added (section 10). Parameter doc: start window ≈ 3 s and its effect, below −10 °C table, derate chart relabelled. `docs/third_party_tool_study.md`: the bootloader-only `0x2000` reading tagged as a hypothesis. No engine change. |
 | 2026-12-16 | Forum study checks A5/A8 (section 3, 4, 10). No second speed cap in the ride chain on any build (the limit getter has one caller). Boost (display long press) gives full demand above 25 km/h with no taper, bypassing the locked mode; owner decided to leave it as stock. Speed-sensor watchdog (error 21) decoded and emulated on all six: trips after ~1.5–14 s without wheel pulses, then stops assist; until then speed reads 0. PAS band above 60 km/h returns a stray multiplier, still capped at the level max. |
 | 2026-12-16 | Endless Sphere "Bafang M500/M600 thread" studied (all 1,912 posts, `docs/endless_sphere_study.md`): forum reports match our start surge, charge derate, 43/48 V currents and cut-offs, 59 V trip, PT1000 sensor and no-checksum image; eight reversing action items (A1–A8) and owner questions recorded. Owner confirmed his bike: M500 motor, M600 controller, 46.7; and that BESST accepted his relabelled file, which runs on the bike now; so the bike has the old (boot 89) bootloader (sections 1, 9, 10). Own check: none of the 46.2 parameter-block (`0x6011`/`0x6012`) byte runs occurs in any of the 35 controller images in the reference repo. No engine change. |
 | 2026-12-16 | Other 3rd party custom tool studied (`docs/third_party_tool_study.md`). Own checks: CAN ID layout and the BESST services the controller answers (section 5); no `0x6011`–`0x6018` handler on any build; `0x3203` stores the limit (params `0x1C`–`0x1E`); the application ignores `0x2000`. Correction: the charge derate has a third capacity class (6,000–9,999, harsher), emulated on five builds (section 4, parameter doc). |

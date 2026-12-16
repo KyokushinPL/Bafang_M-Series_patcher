@@ -58,12 +58,17 @@ Every control cycle in normal riding, in this order **[emulated]**:
    (in units of 4096). At 60 rpm that is 73 % of the value plus 2.7 points; as cadence
    drops towards 0 it tends to 19 %.
 
-Only in a short start window, the first 300 control cycles after you start pedalling,
-the firmware uses step 1 alone. In that window the curve has one more switch: at its
-full-load point (3599 / 3351 / 3103 / 2792 / 2606 mV, the stored 11878 / 11059 / 10240 /
-9216 / 8601 divided by 3.3) it jumps to the level's max, which on levels 1 and 2 is
-lower than the curve just before it. The cap hides this in normal riding. The cycle
-time, and so the window's length in seconds, is not pinned yet.
+Only in a short start window, the first 300 control cycles (about 3 s: one cycle every
+10 ms, assuming the usual 8 MHz crystal) after you start or resume pedalling, the
+firmware uses step 1 alone: no effort boost, no cap at the level's max and no
+low-cadence blend. In that window the curve has one more switch: at its full-load point
+(3599 / 3351 / 3103 / 2792 / 2606 mV, the stored 11878 / 11059 / 10240 / 9216 / 8601
+divided by 3.3) it jumps to the level's max, which on levels 1 and 2 is lower than the
+curve just before it. So a hard push in the window goes past the max on levels 1 and 2:
+at 80 rpm, level 1 gives 34–41 % at 2400 mV and 42–51 % at 2800 mV, level 2 48–57 % and
+59–71 % (5–15 km/h), against their 35 / 55 % max **[emulated]**. A lowered max doesn't
+change this, because below the full-load point the window doesn't read it. Below about
+2000 mV the window gives less than normal riding.
 
 Where the units come from: the torque signal in mV and the cadence in rpm are as the
 CAN notes in the reference repo describe the torque-sensor frame `0x01F83100`; every
@@ -151,9 +156,20 @@ treated as 0 °C and as the standard class, so it uses the **0–9 °C** column 
 the first table. The class comes from the capacity the battery reports over CAN
 (frame `0x3400`, bytes 0–1).
 
+Below −10 °C every class gets the same, harsher caps; only a battery that reports its
+temperature can get there:
+
+| Charge | Below −10 °C |
+|---|---|
+| 0 % | 0 % |
+| 1–10 % | 20 % |
+| 11–20 % | 30 % |
+| 21–50 % | 50 % |
+| 51 % and up | 83 % |
+
 Standard class (reported capacity under 6,000 or 10,000–11,999; also every battery that sends no data):
 
-| Charge | Below 0 °C | 0–9 °C | 10 °C and warmer |
+| Charge | −10 to −1 °C | 0–9 °C | 10 °C and warmer |
 |---|---|---|---|
 | 0 % | 0 % | 0 % | 0 % |
 | 1–10 % | 30 % | 30 % | 40 % |
@@ -167,7 +183,7 @@ Standard class (reported capacity under 6,000 or 10,000–11,999; also every bat
 
 Large-capacity class (reported capacity 12,000 or more):
 
-| Charge | Below 0 °C | 0–9 °C | 10 °C and warmer |
+| Charge | −10 to −1 °C | 0–9 °C | 10 °C and warmer |
 |---|---|---|---|
 | 0 % | 0 % | 0 % | 0 % |
 | 1–5 % | 37 % | 37 % | 50 % |
@@ -178,7 +194,7 @@ Large-capacity class (reported capacity 12,000 or more):
 
 Small-capacity class (reported capacity 6,000–9,999), harsher than the standard class:
 
-| Charge | Below 0 °C | 0–9 °C | 10 °C and warmer |
+| Charge | −10 to −1 °C | 0–9 °C | 10 °C and warmer |
 |---|---|---|---|
 | 0 % | 0 % | 0 % | 0 % |
 | 1–5 % | 20 % | 20 % | 30 % |
