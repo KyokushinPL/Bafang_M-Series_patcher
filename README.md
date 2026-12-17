@@ -84,13 +84,21 @@ file onto the exe.
      and 22 characters; the model is 14 on M500 48/43 V), so a field takes up to that
      many plain ASCII characters and shorter text is padded with spaces. Nothing else
      in the firmware uses these texts.
+   - Each field takes only what fits it: digits, with one decimal comma or dot where
+     the value takes decimals (lists such as `40,55,70,85,100` use the dot, because the
+     comma separates the levels), + and - in the unlock code, plain ASCII in the label
+     texts. A key that would go past the field's maximum, its decimals or a text's
+     length does nothing. A ticked value below its minimum, or one that breaks a rule
+     between fields (such as the at-rest cut below the riding cut), turns red.
    - **All stock** clears everything.
    - **My M600 48 V build** (M600 48 V files only) loads the owner's build: unlock,
      charge steps 15:74,10:37,5:30, low-voltage cut 39/41/45 V, switch-on 43 V.
 3. **Generate...** asks where to save, then writes the file. Phase advance asks for an
    extra confirmation; so does the unlock on M500 48 V (the file grows past the
-   largest official image). Any value out of range shows an error and nothing is
-   written. The log shows the engine's output and the equivalent command line.
+   largest official image). Before anything else, Generate checks every ticked value
+   against the engine's own limits: if any is refused, it lists them all, opens the tab
+   of the first one and writes nothing. The engine checks everything again. The log
+   shows the engine's output and the equivalent command line.
 
 The exe is not signed, so SmartScreen may say "Windows protected your PC": click
 "More info", then "Run anyway".
