@@ -4,7 +4,8 @@ Open a firmware (the file picks the build), pick options, press Generate. The
 window calls the same bafangpatch.main() as the command line, so every check and
 refusal is the same. Accepted inputs: the six official stock files and copies of
 them whose identification label was edited (such as the owner's custom M600 48 V
-file). Nothing here has been tested on a bike.
+file). Nothing here has been tested on a bike. pixeltheme.py dresses the window in its
+pixel look (or the classic one, by its switch); the window works the same in both.
 """
 import collections
 import contextlib
@@ -18,6 +19,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 import bafangpatch as pt
+import pixeltheme
 
 APP_TITLE = "Bafang M500 / M600 firmware patcher"
 RED, GREEN, GREY, AMBER = "#b00020", "#1b7a1b", "#555", "#b06000"
@@ -914,10 +916,10 @@ def main():
             pass
     root = tk.Tk()
     root.title(APP_TITLE)
-    app = App(root)
+    win = pixeltheme.start(root, sys.modules[__name__])     # the saved look; its button switches
     root.minsize(860, 560)
     if len(sys.argv) > 1 and os.path.isfile(sys.argv[1]):   # file dropped on the .exe
-        app.load(sys.argv[1])
+        win.app.load(sys.argv[1])
     root.mainloop()
 
 
