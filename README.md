@@ -1,7 +1,8 @@
 # Bafang M-Series patcher (M500 / M600)
 
-**You are using it at your own risk
-**
+**You are using it at your own risk**
+**Wrong settings may damage your engine. Use in accordance with your local law**
+
 One application that patches the controller firmware of all six supported Bafang
 M500 and M600 builds. Open a firmware file, pick options, press Generate. The
 window and the command line run the same engine, so every check and refusal is the
