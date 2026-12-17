@@ -177,6 +177,8 @@ def cases(key):
         ("switch-on-comma", dict(son=True, son_v=str(son).replace(".", ",")), ["--switch-on-empty", str(son)]),
         ("unlock-comma", dict(unlock=True, thr_cap="2,5", ulim="45,5", gap="1,5"),
          ["--unlock", "--throttle-cap-kmh", "2.5", "--unlock-limit-kmh", "45.5", "--unlock-gap-s", "1.5"]),
+        ("unlock-padded", dict(unlock=True, thr_cap="04.0", ulim="0300"),
+         ["--unlock", "--throttle-cap-kmh", "4.0", "--unlock-limit-kmh", "300"]),
     ]
     if m["START_CAP"]:
         c += [("start-cap", dict(sw=True, sw_v="20, 40, 60, 80, 90"), ["--start-window-max-pct", "20,40,60,80,90"]),
@@ -314,6 +316,15 @@ def test_build(app, key, src, exact):
           and (not steps or ty("t1", "100") == "10") and ty("gain_v", "8,61") == "8,6"
           and ty("thr_lvl_v", "40,55,70,85,100,5") == "40,55,70,85,100",
           "%s | %s" % (ty("amps_v", "%d1" % cm), ty("thr_lvl_v", "40,55,70,85,100,5")))
+    ec = app.entries["thr_cap"]
+    app.v["thr_cap"].set("4.0")
+    ec.selection_range(0, "end")
+    pasted = app._over_selection("thr_cap", "04.0")
+    ec.selection_clear()
+    check(tag + "/type-padded", "a padding zero is fine (04.0, 0300, 05,5); more zeros are not",
+          ty("thr_cap", "04.0") == "04.0" and ty("spd_v", "0300") == "0300" and ty("amps_v", "05,5") == "05,5"
+          and ty("thr_cap", "004") == "00" and ty("pmax_v", "035,0100") == "035,0100" and pasted is None,
+          "%s %s %s" % (ty("thr_cap", "04.0"), ty("spd_v", "0300"), pasted))
     check(tag + "/type-code", "the code takes only + and - (and a minus sign), at most 16 presses",
           ty("code", "++a-uU-d+") == "++--+" and ty("code", "+" * 17) == "+" * 16 and ty("code", "+\u2212-") == "+\u2212-")
     check(tag + "/type-label", "a label text stops at %d characters and takes plain ASCII only" % n_md,

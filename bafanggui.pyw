@@ -115,7 +115,8 @@ def _may_type_num(t, rule, seps):
     if p is None:
         return False
     whole, sep, frac = p
-    if (sep and rule.dec == 0) or len(frac) > rule.dec or len(whole) > len("%d" % rule.hi):
+    width = len("%d" % rule.hi)          # whole digits of the maximum; one padding zero more (04.0, 0300)
+    if (sep and rule.dec == 0) or len(frac) > rule.dec or len(whole.lstrip("0")) > width or len(whole) > width + 1:
         return False
     return not (whole or frac) or float(whole + "." + (frac or "0")) <= rule.hi
 
