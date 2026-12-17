@@ -5,7 +5,7 @@ the M500/M600 controller firmware, the patch tool and its tests, the owner's
 decisions, and what is still open, so any session can pick up the work from here.
 Update it whenever a finding is made, a test is run or a decision is taken.
 
-Last updated: 2026-12-16. Home: `docs/knowledge_base.md` in the private
+Last updated: 2026-12-17. Home: `docs/knowledge_base.md` in the private
 [Bafang_M-Series_patcher](https://github.com/KyokushinPL/Bafang_M-Series_patcher) repo
 (copy in the project files).
 
@@ -36,6 +36,9 @@ Last updated: 2026-12-16. Home: `docs/knowledge_base.md` in the private
   us (third-party, unverified, with our own checks).
 - **`docs/endless_sphere_study.md`** — study of the Endless Sphere M500/M600 forum
   topic: what matches us, what doesn't, action items A1–A8 (untested user reports).
+- **`docs/new_bootloader_and_m510_study.md`** — can the new-bootloader (boot3.0) M600
+  and the M510 images change assist over CAN (`0x6011`/`0x6012`), which M510 versions
+  people use, and their odd features.
 - **Changelog.**
 
 Status tags used below: **[verified]** = checked by an emulator run or a byte
@@ -117,7 +120,12 @@ python3 -I bafangpatch.py STOCK_46.7.bin OUT-UNTESTED.bin --unlock \
   the header. The tool does not support boot3.0. **Owner's bike: old format**
   (owner report 2026-12-16: the file running on it starts `89 45 82`; forum users
   report that boot-93 controllers refuse old-format files). Check again before
-  flashing any other bike.
+  flashing any other bike. The header's first bytes alone don't tell the format:
+  M510 Rev_E boot3.0 images also start `89 45 82`; byte 4 = `0x40` plus a matching
+  CRC16-XMODEM over `file[0x20:]` (big-endian at `0x10`) marks boot3.0 (all eight repo
+  boot3.0 images match). The application never reads its header and has no CRC
+  routine. M510 FC2.x images (`71 42 82`) are for an STM32-style chip, not the
+  S32K142. [verified 2026-12-17; details in `docs/new_bootloader_and_m510_study.md`]
 - **Free space:** the image has no internal gap of 0xFF/0x00 large enough for the
   unlock blob (checked on M500 15.8), so the blob is appended after the image.
   [verified 2026-12-15]
@@ -513,6 +521,13 @@ controller's own decode matches this layout. [verified 2026-12-16, disassembly]
   `0x6011`–`0x6018` parameter blocks**, so tools that edit them (BESST "configurable
   firmware" pages, other 3rd party custom tools) change nothing on these builds. [verified
   2026-12-16, all six]
+- **Other builds (2026-12-17):** the repo's boot-93 M600 46.2.yy answers the same
+  services (update announce moved to `0x4000`, still empty) and has no
+  `0x6011`/`0x6012` either. The M510 images (FC1.0) and one forum build, "M600 46.2
+  BESST Pro" (M510-based code), do handle them, but a write only changes per-level
+  assist max %, per-level speed %, start pulses and an acceleration step; on most of
+  them a speed % below 100 switches that level off (integer bug). [emulated on M510;
+  `docs/new_bootloader_and_m510_study.md`]
 - **Label replies** (`0x6000` hardware version, `0x6001` software version, `0x6002`
   model): a long transfer whose steps come from a step table (0x1C-byte records,
   three handler pointers, type, state id, group, step and the step function; m600
@@ -899,12 +914,16 @@ Untested third-party data (noted, not used): the repo's `Firmwares/Readme.md`
 (parameter blocks our builds don't handle);
 an other 3rd party custom tool (BESST USB and CAN protocol code; study in
 `docs/third_party_tool_study.md`); the Endless Sphere
-"Bafang M500/M600 thread", all 1,912 posts (study in `docs/endless_sphere_study.md`).
+"Bafang M500/M600 thread", all 1,912 posts (study in `docs/endless_sphere_study.md`);
+the emtbforums topics "Bafang M510 Firmware thread", "Bafang m510" and "Bafang
+M500/M600 Tuning & The BESST Tool", and forum firmware files checked in the browser
+by byte signatures only, not kept (study in `docs/new_bootloader_and_m510_study.md`).
 
 ## Changelog
 
 | Date       | Change |
 |------------|--------|
+| 2026-12-17 | New-bootloader M600 and M510 study (owner request, `docs/new_bootloader_and_m510_study.md`; sections 1, 5, 12). Repo boot-93 M600 46.2.yy: same CAN services as 46.7, no `0x6011`/`0x6012`, same ROM level max and throttle caps, so only the speed limit changes over CAN. Forum boot-93 46.3/46.4/45.4: none either; forum "46.2 BESST Pro": has them, built on M510 03.2 code. All seven repo M510 images (and four forum boot-91 builds) take `0x6011`/`0x6012` writes from BESST and a second device (9), emulated: per-level assist max % (on 9-level builds only below the ROM level max; not in the start window), per-level speed % (integer bug: below 100 % gives limit 0 and switches the level off, fixed in M510 03.6/19.4), start pulses, acceleration 1–8; nothing else, no checksum or range check; byte positions differ per build. M510 `0x4000` from BESST resets the controller. Forum: M510 FC1.0 boot 89/90/91 files don't cross-flash, FC2.x is another chip. Patcher unaffected (refuses all boot3.0 images). No engine change. |
 | 2026-12-17 | Per-level settings as five fields (owner request): the throttle cap, assist gain, assist max and start-window cap rows now have one field per level under an L1–L5 header, each showing its stock value and checked against its own limits (decimal comma or dot allowed per level). The old single comma list refused a space after a comma, so it looked like it took one value. The summary names empty fields (an empty field has no text to turn red). Ticking the start-window cap copies the max row level by level; a preset sets its values before its ticks, so ticking the cap copies the preset's max row (found by the PR review bot). The Tab key follows the screen order. App 932/932 (1058 with the owner's file); engine unchanged (427/427). No options: still byte-identical. |
 | 2026-12-17 | App input checks (owner request): a typing filter on every field (digits; one decimal comma or dot where decimals apply, dots in the level lists; + and − in the code; plain ASCII up to the fixed length in label texts; no key past a field's maximum or decimals; deleting always works), red marks on ticked values the engine would refuse, and a check before Generate that lists every refused value, opens the first one's tab and writes nothing. Rules between fields checked too (unlock speed above the locked speed, at-rest cut ≥ riding cut, back on ≥ rest + 1 V, falling charge points, length 0 with the cap, unlock with a fixed speed). Limits in `field_rules()` mirror the engine; new GUI checks prove both ends of every field against the engine on all six. Captions show each range; phase advance on one line. App 816/816 (937 with the owner's file). Engine unchanged (427/427). No options: still byte-identical. |
 | 2026-12-17 | Label text options (owner request, off by default): `--label-sw`, `--label-hw`, `--label-model` write the software version, hardware version and model BESST shows. Found: these three label fields are the only text in the images and only the BESST replies read them; each reply sends a fixed length (`movs r0,#N` at the new `MODELS` site `LABEL_SEND`, 20 / 18 / 22, model 14 on m500/m543) and copies `strlen − 16` bytes in its end frame, so a new text takes up to N plain ASCII characters, padded with spaces (sections 2, 5). New emulator `label_reply()`, tests T1–T8. Unlock code shown as + and − in the app (the engine takes u/d or +/−; U5). App: Labels tab. Engine 418/418 (427 with the owner's file), app 436/436 (515 with it). No options: still byte-identical. |
