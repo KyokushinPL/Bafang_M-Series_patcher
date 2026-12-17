@@ -516,6 +516,149 @@ def widgets():
     radio(True, True).save("radio_on_disabled")
 
 
+# ---------- the app's icon: the eMTB in front of the sunset ----------
+def badge(n, gold):
+    """Square icon background, n art pixels: dark rounded frame (and a gold line inside it on
+    the large icon), dithered sunset sky with the sun, ground at the bottom. Returns the art
+    and the ground row the tyres stand on."""
+    a = Art(n, n)
+    ground = n - max(3, n // 8)
+    sky = [SKY[1], SKY[3], SKY[4], SKY[5], SKY[6], SKY[7], SKY[8]]
+    band = max(1, (ground - 1) // (len(sky) - 1))
+    for i in range(len(sky) - 1):
+        if n > 16:
+            dither(a, 1 + i * band, ground if i == len(sky) - 2 else 1 + (i + 1) * band, sky[i], sky[i + 1])
+    if n <= 16:                             # too small for a dither: three plain bands
+        for y in range(1, ground):
+            a.rect(0, y, n - 1, y, SKY[2] if y < n // 3 else SKY[4] if y < 2 * n // 3 else SKY[6])
+    sr = max(2, n // 6)
+    sx, sy = n // 2, ground - sr - max(1, n // 10)
+    if n > 16:                              # at 16 pixels the sun would only blur the bike
+        a.disc(sx, sy, sr + 1, P["sun2"])
+        a.disc(sx, sy, sr, P["sun"])
+    if n >= 32:
+        for k, y in enumerate(range(sy + 2, sy + sr + 2, 3)):
+            for x in range(sx - sr - 1, sx + sr + 2):
+                if a.get(x, y)[:3] in (rgba(P["sun"])[:3], rgba(P["sun2"])[:3]):
+                    a.put(x, y, P["sun_gap"])
+        rnd = random.Random(5)
+        for _ in range(n // 4):
+            a.put(rnd.randrange(2, n - 2), rnd.randrange(2, n // 3), P["star"] if rnd.random() < 0.5 else P["star2"])
+    for y in range(ground, n):
+        for x in range(n):
+            a.put(x, y, ground_px(x, y) if n >= 32 else P["ground"])
+    a.rect(0, ground - 1, n - 1, ground - 1, P["tuft2"])
+    r = max(1, n // 12)                     # rounded corners
+    for y in range(n):
+        for x in range(n):
+            dx = max(r - x, x - (n - 1 - r), 0)
+            dy = max(r - y, y - (n - 1 - r), 0)
+            if dx * dx + dy * dy > r * r:
+                a.put(x, y, CLEAR)
+            elif x in (0, n - 1) or y in (0, n - 1) or dx * dx + dy * dy > (r - 1) * (r - 1) and (dx or dy):
+                a.put(x, y, OUTLINE)
+            elif gold and (x in (1, n - 2) or y in (1, n - 2) or dx * dx + dy * dy > (r - 2) * (r - 2) and (dx or dy)):
+                a.put(x, y, GOLD)
+    return a, ground
+
+
+def mini_bike(a, n, ground):
+    """The same eMTB drawn small for the 16, 24 and 32 pixel icons: outlined teal frame, the
+    battery in the down tube, the motor at the bottom bracket, fork, saddle, bar, display."""
+    O, FR, FR_HI, TYRE, RIM = "#0b0a14", "#2bd6c6", "#9af8ee", "#2c2a36", "#b8c2d6"
+    k = n / 32
+    q = lambda v: round(v * k)
+    wr = 4 if n < 32 else 5                 # wheel radius
+    ry = ground - wr - 1                    # axles; the tyres stand on the ground row
+    span = q(17)                            # wheelbase
+    rx = (n - span) // 2
+    fx = rx + span
+    bb = (rx + q(7), ry + (n > 16))         # bottom bracket
+    seat = (rx + q(4), ry - q(9))
+    head = (fx - q(3), ry - q(10))
+    big = n >= 24
+    for cx in (rx, fx):                     # wheels
+        a.ring(cx, ry, wr - 1, wr, O)
+        if big:
+            a.ring(cx, ry, wr - 2, wr - 1, TYRE)
+            a.ring(cx, ry, wr - 3, wr - 2, RIM)
+        else:
+            a.ring(cx, ry, wr - 2, wr - 1, RIM)
+        a.put(cx, ry, O)
+    tubes = [((rx, ry), bb, FR, 1), ((rx, ry), seat, FR, 1), (bb, seat, FR, 1), (seat, head, FR, 1),
+             (head, bb, FR, 2 if big else 1)]
+    fork = (head, (fx, ry), "#d8dce6", 1)
+    for (x0, y0), (x1, y1), c, w in tubes + [fork]:        # dark outline first, colour on top
+        a.line(x0, y0, x1, y1, O, w + (2 if big else 0))
+    for (x0, y0), (x1, y1), c, w in tubes + [fork]:
+        a.line(x0, y0, x1, y1, c, w)
+    if big:
+        a.line(seat[0] + 1, seat[1] - 1, head[0] - 1, head[1] - 1, FR_HI)
+        mx, my = (head[0] + bb[0]) // 2, (head[1] + bb[1]) // 2
+        a.line(head[0] - 1, head[1] + 2, bb[0] + 2, bb[1] - 2, "#2c2c3a")   # battery
+        a.put(mx, my, "#6dff8a")
+    m = 2 if big else 1                     # motor
+    a.rect(bb[0] - m, bb[1] - m, bb[0] + m, bb[1] + m, O)
+    a.rect(bb[0] - m + 1, bb[1] - m + 1, bb[0] + m - 1 + (not big), bb[1] + m - 1 + (not big), "#61617a")
+    if big:
+        a.put(bb[0], bb[1] + m, "#ffb347")
+    sx, sy = seat                           # post and saddle
+    a.line(sx, sy, sx - 1, sy - q(3), O)
+    a.rect(sx - q(3), sy - q(3) - 1, sx + 1, sy - q(3) - 1 + big, O)
+    hx, hy = head                           # stem, bar and display
+    a.line(hx, hy, hx + 1, hy - q(3), O)
+    a.rect(hx - 1, hy - q(3) - 1, hx + 2, hy - q(3) - 1 + big, O)
+    if big:
+        a.put(hx + 2, hy - q(3), "#5ee7ff")
+
+
+def tiny_bike(a):
+    """The eMTB at 16 pixels, placed pixel by pixel (the badge's tyres stand on row 13)."""
+    O, FR, RIM, SIL, MOT = "#0b0a14", "#2bd6c6", "#b8c2d6", "#d8dce6", "#61617a"
+    for cx in (4, 11):                      # wheels: dark tyre, light rim, hub
+        a.ring(cx, 10, 2, 3, O)
+        a.ring(cx, 10, 1, 2, RIM)
+        a.put(cx, 10, O)
+    for x in range(5, 12):                  # top tube
+        a.put(x, 5, FR)
+    for x, y in ((6, 6), (6, 7), (7, 8), (10, 6), (9, 7), (8, 8), (5, 10), (5, 9)):
+        a.put(x, y, FR)                     # seat tube, down tube, stays
+    for y in range(6, 10):                  # fork
+        a.put(11, y, SIL)
+    a.rect(6, 9, 8, 10, MOT)                # motor
+    a.put(7, 11, "#ffb347")
+    a.rect(3, 3, 5, 3, O)                   # saddle and post
+    a.put(5, 4, O)
+    a.rect(11, 3, 13, 3, O)                 # bar, stem and display
+    a.put(11, 4, O)
+    a.put(13, 2, "#5ee7ff")
+
+
+def icon():
+    """icon.ico (16-256 pixels, for the exe) and icon_N.png (for the window): the large ones
+    show the header's eMTB in front of the sunset, the small ones a simplified one."""
+    bike_im = Image.open(os.path.join(HERE, "bike.png"))
+    a, ground = badge(85, gold=True)
+    a.im.alpha_composite(bike_im, ((85 - bike_im.width) // 2, ground - bike_im.height + 1))
+    big = Image.new("RGBA", (256, 256), CLEAR)
+    big.paste(a.im.resize((255, 255), Image.NEAREST), (0, 0))
+    images = {256: big}
+    for n in (128, 64, 48):
+        images[n] = big.resize((n, n), Image.LANCZOS)
+    for n in (32, 24, 16):
+        a, ground = badge(n, gold=False)
+        if n == 16:
+            tiny_bike(a)
+        else:
+            mini_bike(a, n, ground)
+        images[n] = a.im
+    for n in (16, 32, 48, 256):
+        images[n].save(os.path.join(HERE, "icon_%d.png" % n))
+    order = sorted(images, reverse=True)
+    images[256].save(os.path.join(HERE, "icon.ico"), sizes=[(n, n) for n in order],
+                     append_images=[images[n] for n in order[1:]])
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--title-font", required=True, help="PressStart2P-Regular.ttf")
@@ -525,6 +668,7 @@ def main():
     title(a.title_font)
     bikes()
     widgets()
+    icon()
 
 
 if __name__ == "__main__":

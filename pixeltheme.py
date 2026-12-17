@@ -56,7 +56,16 @@ SPRITES = ("panel", "tab", "tab_selected", "caution", "field", "field_focus", "f
            "scene_sky", "ground", "title", "title_small", "bike",
            "speaker", "speaker_muted", "minus", "plus", "volume1", "volume2", "volume3", "volume4", "volume5")
 SETTINGS = dict(look="pixel", volume=2, muted=False)    # what look.json holds, and the defaults
-VOLUMES = (0.06, 0.125, 0.25, 0.5, 1.0)                  # wave-out volume of music levels 1-5, 6 dB apart
+VOLUMES = (0.06, 0.125, 0.25, 0.5, 1.0)                  # music levels 1-5: sample scale, 6 dB apart
+# Framed sprites (ttk 9-slice image elements) and their border in art pixels. ttk fills a
+# frame's middle and edges by drawing the sprite's middle again and again: with a 2-4 pixel
+# middle a page-sized panel took thousands of draws per redraw, which made the window very
+# slow to open and redraw on Windows. Their middles are repeated to MIDDLE art pixels at load
+# (the same pattern, so the frames look the same) and ttk draws them in a few large pieces.
+FRAMED = dict(panel=4, tab=4, tab_selected=4, field=2, field_focus=2, field_disabled=2,
+              **{b + st: 4 for b in ("button", "accent") for st in ("", "_active", "_pressed", "_disabled")})
+MIDDLE = 64
+ICON_SIZES = (16, 32, 48, 256)          # pixel/icon_N.png, the window's icon (the exe has pixel/icon.ico)
 
 
 def config_path():
@@ -181,9 +190,21 @@ def load_fonts(root):
             "Jersey 10": "Jersey 10" if "Jersey 10" in have else plain}
 
 
+def set_icon(root):
+    """Give the window and its taskbar button the app's icon (the eMTB in front of the
+    sunset), in both looks. Returns the pictures (keep them), or [] if they can't be loaded."""
+    try:
+        pics = [tk.PhotoImage(master=root, file=os.path.join(ART, "icon_%d.png" % n)) for n in ICON_SIZES]
+        root.iconphoto(True, *pics)
+    except (tk.TclError, OSError):
+        return []
+    return pics
+
+
 def start(root, gui, config=None, music=None):
     """Build the window in the saved look and return its Window (the App is Window.app)."""
     win = Window(root, gui, config, music)
+    win.icon = set_icon(root)
     win.build(win.settings["look"])
     return win
 
@@ -218,12 +239,18 @@ class Window:
             self._wear_pixel()
         else:
             self._wear_classic()
+        # Until the scene is drawn once it is a 1x1 placeholder, and ttk would tile that over the
+        # whole window, a draw per pixel (seconds on Windows). So the first pixel window stays
+        # hidden until the scene is drawn at its size.
+        hidden = look == "pixel" and self.art["pics"]["scene"].width() < 2
+        if hidden:
+            self.root.withdraw()
         self.app = self.gui.App(self.root)
         if look == "pixel":
             self._dress(self.app)
             self._hud(self.app)
-            if not self.settings["muted"]:
-                self.music.play(self.settings["volume"])
+            if not self.settings["muted"]:     # once the window is up: a level's sound takes a moment to make
+                self.root.after_idle(self._start_music)
         else:
             self.music.stop()
         self.app.look_btn = ttk.Button(self.app.stock_btn.master, command=self.switch,
@@ -236,6 +263,10 @@ class Window:
         self.root.geometry("")       # fit the window to the new look
         if look == "pixel":
             self.fit()
+        if hidden:
+            self.root.update_idletasks()
+            self.paint((self.app.winfo_reqwidth(), self.app.winfo_reqheight()))
+            self.root.deiconify()
         return self.app
 
     def fit(self, screen_h=None):
@@ -273,6 +304,10 @@ class Window:
         save_settings(self.config, self.settings)
 
     # ---------- music ----------
+    def _start_music(self):
+        if self.look == "pixel" and not self.settings["muted"]:
+            self.music.play(self.settings["volume"])
+
     def toggle_mute(self):
         self.settings["muted"] = not self.settings["muted"]
         if self.settings["muted"]:
@@ -368,15 +403,18 @@ class Window:
             dpi = self.root.winfo_fpixels("1i")
             s = max(1.0, round(dpi / 96.0 * 4) / 4)  # screen scale in quarter steps (1.5 at 150 %)
             z = max(2, int(2 * s + 0.25))            # art pixel size: 2 at 100-125 %, 3 at 150 %, 4 at 200 %
-            pics = {}
+            pics, sizes = {}, {}
             for name in SPRITES:
                 raw = tk.PhotoImage(master=self.root, file=os.path.join(ART, name + ".png"))
+                if name in FRAMED:
+                    sizes[name] = (raw.width() * z, raw.height() * z)     # what the element asks for
+                    raw = self._widen(raw, FRAMED[name])
                 pics[name] = raw.zoom(z)
             raw = tk.PhotoImage(master=self.root, file=os.path.join(ART, "bike_mark.png"))
             pics["bike_mark"] = raw.zoom(2 * z)       # the background bike is twice as coarse
             pics["scene"] = tk.PhotoImage(master=self.root, width=1, height=1)
             fam = load_fonts(self.root)
-            self.art = dict(z=z, s=s, pics=pics,      # named fonts, so the compact size can change them
+            self.art = dict(z=z, s=s, pics=pics, sizes=sizes,   # named fonts, so the compact size can change them
                             body=tkfont.Font(self.root, name="PixelBody", family=fam["VT323"], size=-round(18 * s)),
                             big=tkfont.Font(self.root, name="PixelBig", family=fam["Jersey 10"], size=-round(20 * s)))
             self._make_theme()
@@ -384,6 +422,26 @@ class Window:
             self.art, self.error = False, str(e)
             return False
         return True
+
+    def _widen(self, raw, b):
+        """A framed sprite with its middle (inside border b) repeated to about MIDDLE pixels
+        each way: corners kept, edges and middle tiled from the sprite's own, so ttk's tiling
+        of the result draws exactly what it drew from the small sprite."""
+        w, h = raw.width(), raw.height()
+        mw, mh = w - 2 * b, h - 2 * b
+        W, H = 2 * b + -(-MIDDLE // mw) * mw, 2 * b + -(-MIDDLE // mh) * mh     # whole repeats
+        out = tk.PhotoImage(master=self.root, width=W, height=H)
+        copy = lambda frm, to: self.root.tk.call(out, "copy", raw, "-from", *frm, "-to", *to)
+        copy((0, 0, b, b), (0, 0))                                   # corners
+        copy((w - b, 0, w, b), (W - b, 0))
+        copy((0, h - b, b, h), (0, H - b))
+        copy((w - b, h - b, w, h), (W - b, H - b))
+        copy((b, 0, w - b, b), (b, 0, W - b, b))                     # edges, tiled
+        copy((b, h - b, w - b, h), (b, H - b, W - b, H))
+        copy((0, b, b, h - b), (0, b, b, H - b))
+        copy((w - b, b, w, h - b), (W - b, b, W, H - b))
+        copy((b, b, w - b, h - b), (b, b, W - b, H - b))             # middle, tiled
+        return out
 
     def _make_theme(self):
         a, st = self.art, self.style
@@ -394,6 +452,8 @@ class Window:
         st.theme_use("pixel")       # configure, map, layout and element_create work on the theme in use
 
         def element(name, base, states=(), border=0, **kw):
+            if base in a["sizes"]:      # a widened framed sprite asks for its original size
+                kw["width"], kw["height"] = a["sizes"][base]
             st.element_create(name, "image", pic[base], *[(spec, pic[p]) for spec, p in states],
                               border=border * z, **kw)
 
@@ -513,15 +573,16 @@ class Window:
             self.root.after_cancel(self._paint_job)
         self._paint_job = self.root.after(15, self.paint)
 
-    def paint(self):
-        """Draw the scene at the window's size: ground, the sky strip on top (its left part;
-        repeated past its width), the title at the left, the eMTB standing on the first panel
-        at the right. The slim header shows the strip's lowest rows and the one-line title."""
+    def paint(self, size=None):
+        """Draw the scene at the window's size (or `size`, before it is shown): ground, the sky
+        strip on top (its left part; repeated past its width), the title at the left, the eMTB
+        standing on the first panel at the right. The slim header shows the strip's lowest
+        rows and the one-line title."""
         self._paint_job = None
         a = self.app
         if self.look != "pixel" or a is None or not a.winfo_exists():
             return
-        w, h = a.winfo_width(), a.winfo_height()
+        w, h = size or (a.winfo_width(), a.winfo_height())
         if (w, h) == self._painted or w < 2 or h < 2:
             return
         z, pic = self.art["z"], self.art["pics"]
