@@ -1,7 +1,8 @@
 # Bafang M-Series patcher (M500 / M600)
 
 **You are using it at your own risk**
-**Wrong settings may damage your engine. Use in accordance with your local law**
+**Wrong settings may damage your engine. In worst case you may even brick the controller, and have a bike crash in consequence of your own wrong settings.**
+**Use in accordance with your local law**
 
 One application that patches the controller firmware of all six supported Bafang
 M500 and M600 builds. Open a firmware file, pick options, press Generate. The
@@ -9,7 +10,6 @@ window and the command line run the same engine, so every check and refusal is t
 same in both.
 
 > **Not all there has been tested. Modified firmware is succesfuly flashing, lock works, throttle adjustment works, test the rest.
-> unmodified stock file and a working way to re-flash it before you flash anything.
 
 ## What's here
 
