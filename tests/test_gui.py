@@ -177,6 +177,8 @@ def cases(key):
         ("switch-on-comma", dict(son=True, son_v=str(son).replace(".", ",")), ["--switch-on-empty", str(son)]),
         ("unlock-comma", dict(unlock=True, thr_cap="2,5", ulim="45,5", gap="1,5"),
          ["--unlock", "--throttle-cap-kmh", "2.5", "--unlock-limit-kmh", "45.5", "--unlock-gap-s", "1.5"]),
+        ("pas-max-level-comma", dict(pmax=True, pmax_v1="40,5", pmax_v2="60", pmax_v3="80", pmax_v4="90", pmax_v5="100"),
+         ["--pas-level-max-pct", "40.5,60,80,90,100"]),
         ("unlock-padded", dict(unlock=True, thr_cap="04.0", ulim="0300"),
          ["--unlock", "--throttle-cap-kmh", "4.0", "--unlock-limit-kmh", "300"]),
     ]
@@ -234,33 +236,65 @@ def test_build(app, key, src, exact):
           pa_state == ({"normal"} if m["PA_OK"] else {"disabled"}), str(pa_state))
     if not m["DERATE_OK"]:
         check(tag + "/derate-note", "derate note shown", "Not available" in app.derate_note.cget("text"))
-    sw_state = {str(w.cget("state")) for w in (app.row_lbl["sw"], app.row_entry["sw"],
-                                                app.row_lbl["swl"], app.row_entry["swl"])}
+    sw_state = {str(w.cget("state")) for w in [app.row_lbl["sw"], app.row_lbl["swl"], app.row_entry["swl"]]
+                + app.level_entries["sw"]}
     check(tag + "/sw-ui", "start-window cap and length %s" % ("enabled" if m["START_CAP"] else "disabled, with a note"),
           sw_state == ({"normal"} if m["START_CAP"] else {"disabled"})
           and ("not available" in app.sw_hint.cget("text")) == (m["START_CAP"] is None), str(sw_state))
     want_s = "%.1f" % (s["start_s"] or 0)
     check(tag + "/sw-stock", "start-window rows off, showing stock values (cap 100 each, length %s s)" % want_s,
           not app.v["sw"].get() and not app.v["swl"].get()
-          and app.v["sw_v"].get() == "100,100,100,100,100" and app.v["swl_v"].get() == want_s
+          and app.level_text("sw_v") == "100,100,100,100,100" and app.v["swl_v"].get() == want_s
           and "stock 100,100,100,100,100" in app.row_lbl["sw"].cget("text")
           and ("stock %s" % want_s) in app.row_lbl["swl"].cget("text"),
-          "%s | %s" % (app.v["sw_v"].get(), app.v["swl_v"].get()))
+          "%s | %s" % (app.level_text("sw_v"), app.v["swl_v"].get()))
     if m["START_CAP"]:
-        app.v["pmax_v"].set("25,45,65,85,95")
+        app.apply_fields(dict(pmax_v="25,45,65,85,95"))
         app.v["sw"].set(True)
-        check(tag + "/sw-prefill", "ticking the start-window cap copies the max row; summary lists it",
-              app.v["sw_v"].get() == "25,45,65,85,95" and "start-window cap" in app.summary_lbl.cget("text"))
+        check(tag + "/sw-prefill", "ticking the start-window cap copies the max row level by level; summary lists it",
+              app.level_text("sw_v") == "25,45,65,85,95" and "start-window cap" in app.summary_lbl.cget("text"))
         app.set_stock()
-        app.v["sw_v"].set("10,20,30,40,50")
+        app.apply_fields(dict(sw_v="10,20,30,40,50"))
         app.v["sw"].set(True)
         check(tag + "/sw-typed", "ticking keeps start-window values the rider typed",
-              app.v["sw_v"].get() == "10,20,30,40,50")
+              app.level_text("sw_v") == "10,20,30,40,50")
+        # a preset that ticks the cap along with a new max row: the cap copies the new row, whatever
+        # order the preset lists them in (alone, or over the stock fields as Generate tests do)
+        got = []
+        for preset in (dict(pmax=True, pmax_v="30,50,70,85,95", sw=True),
+                       dict(gui.stock_fields(key), pmax=True, pmax_v="30,50,70,85,95", sw=True),
+                       dict(sw=True, pmax=True, **dict(zip(gui.levels("pmax_v"), "30 50 70 85 95".split())))):
+            app.set_stock()
+            app.apply_fields(preset)
+            o = app.options()
+            got.append(o[o.index("--start-window-max-pct") + 1] if "--start-window-max-pct" in o else None)
+        check(tag + "/sw-preset", "a preset with a new max row and the cap ticked: the cap copies the new row",
+              got == ["30,50,70,85,95"] * 3, str(got))
         app.set_stock()
         app.v["swl"].set(True)
         check(tag + "/swl-summary", "summary lists the start-window length",
               "start-window length" in app.summary_lbl.cget("text"))
         app.set_stock()
+
+    # per-level rows: five fields each (L1-L5), showing the stock value of each level
+    stock_rows = dict(thr_lvl=s["thr_levels"], gain=s["pas_gain"], pmax=s["pas_max"], sw=s["start_cap"])
+    shown = {flag: [e.get() for e in app.level_entries[flag]] for flag in stock_rows}
+    check(tag + "/levels-ui", "throttle cap, gain, assist max and start-window cap rows have one field per level, "
+          "each showing that level's stock value, under an L1-L5 header",
+          all(shown[flag] == stock.split(",") for flag, stock in stock_rows.items())
+          and all(len(app.level_entries[flag]) == 5 for flag in stock_rows)
+          and all(("stock " + stock) in app.row_lbl[flag].cget("text") for flag, stock in stock_rows.items()),
+          str(shown))
+    # Tab walks the tab's children in stacking (creation) order: it must follow the rows on screen
+    tab = app.entries["amps_v"].master
+    names = {str(w): k for k, w in list(app.row_lbl.items()) + list(app.entries.items()) if w.master is tab}
+    order = [names[str(w)] for w in tab.winfo_children() if str(w) in names]
+    want = ["amps", "amps_v", "spd", "spd_v"]
+    for flag, base, _, _ in gui.LEVEL_ROWS:
+        want += [flag] + gui.levels(base)
+    want += ["swl", "swl_v"]
+    check(tag + "/tab-order", "Tab key goes through the power tab in screen order (level fields L1-L5 row by row, "
+          "start-window length after the start-window cap)", order == want, " ".join(order))
 
     # label rows: off, showing the opened file's texts; captions name the build's stock texts
     file_lab = bp.read_labels(orig, key)
@@ -301,21 +335,21 @@ def test_build(app, key, src, exact):
     steps = m["DERATE_OK"]                                   # the charge-step entries are off without it
     check(tag + "/type-letters", "number fields refuse letters, minus signs and spaces",
           ty("amps_v", "1x7") == "17" and ty("spd_v", "-25") == "25" and ty("spd_v", "2 5") == "25"
-          and ty("thr_lvl_v", "40 ,55") == "40,55" and (not steps or ty("t1", "2a5") == "25"))
+          and ty("thr_lvl_v1", "4 0x") == "40" and (not steps or ty("t1", "2a5") == "25"))
     check(tag + "/type-decimal", "one decimal comma or dot where decimals apply; no more decimals than the field takes",
           ty("amps_v", "17,5") == "17,5" and ty("amps_v", "17.5") == "17.5" and ty("amps_v", "17,.5") == "17,5"
           and ty("amps_v", "12.345") == "12.34" and ty("spd_v", "25.55") == "25.5" and ty("lv_r", "30,123") == "30,12",
           "%s | %s" % (ty("amps_v", "17,.5"), ty("amps_v", "12.345")))
-    check(tag + "/type-whole", "whole-number fields refuse a separator; lists take the dot (the comma separates levels)",
-          (not steps or (ty("t1", "1.5") == "15" and ty("t2", "1,5") == "15")) and ty("gain_v", "8,9.") == "8,9"
-          and (not m["PA_OK"] or ty("pa_deg", "1,5") == "15")
-          and ty("thr_lvl_v", "40,5") == "40,5" and ty("pmax_v", "35.5,55") == "35.5,55" and ty("pmax_v", "35.55") == "35.5")
+    check(tag + "/type-whole", "whole-number fields refuse a separator; level fields take a decimal comma or dot",
+          (not steps or (ty("t1", "1.5") == "15" and ty("t2", "1,5") == "15")) and ty("gain_v1", "8.") == "8"
+          and ty("gain_v2", "9,") == "9" and (not m["PA_OK"] or ty("pa_deg", "1,5") == "15")
+          and ty("thr_lvl_v1", "40,5") == "40,5" and ty("pmax_v3", "35.5") == "35.5" and ty("pmax_v1", "35.55") == "35.5")
     check(tag + "/type-max", "nothing above the maximum can be typed (%g A here)" % cm,
           ty("amps_v", "%d1" % cm) == "%d" % cm and ty("amps_v", "%d.5" % cm) == "%d." % cm
           and ty("spd_v", "3001") == "300" and ty("thr_cap", "4.5") == "4." and ty("gap", "25.6") == "25."
-          and (not steps or ty("t1", "100") == "10") and ty("gain_v", "8,61") == "8,6"
-          and ty("thr_lvl_v", "40,55,70,85,100,5") == "40,55,70,85,100",
-          "%s | %s" % (ty("amps_v", "%d1" % cm), ty("thr_lvl_v", "40,55,70,85,100,5")))
+          and (not steps or ty("t1", "100") == "10") and ty("gain_v1", "61") == "6"
+          and ty("thr_lvl_v5", "1005") == "100" and (m["START_CAP"] is None or ty("sw_v2", "100.5") == "100."),
+          "%s | %s" % (ty("amps_v", "%d1" % cm), ty("thr_lvl_v5", "1005")))
     ec = app.entries["thr_cap"]
     app.v["thr_cap"].set("4.0")
     ec.selection_range(0, "end")
@@ -323,7 +357,8 @@ def test_build(app, key, src, exact):
     ec.selection_clear()
     check(tag + "/type-padded", "a padding zero is fine (04.0, 0300, 05,5); more zeros are not",
           ty("thr_cap", "04.0") == "04.0" and ty("spd_v", "0300") == "0300" and ty("amps_v", "05,5") == "05,5"
-          and ty("thr_cap", "004") == "00" and ty("pmax_v", "035,0100") == "035,0100" and pasted is None,
+          and ty("thr_cap", "004") == "00" and ty("pmax_v1", "035") == "035" and ty("pmax_v5", "0100") == "0100"
+          and pasted is None,
           "%s %s %s" % (ty("thr_cap", "04.0"), ty("spd_v", "0300"), pasted))
     check(tag + "/type-code", "the code takes only + and - (and a minus sign), at most 16 presses",
           ty("code", "++a-uU-d+") == "++--+" and ty("code", "+" * 17) == "+" * 16 and ty("code", "+\u2212-") == "+\u2212-")
@@ -358,6 +393,12 @@ def test_build(app, key, src, exact):
     fixed = str(e.cget("style")) != "Bad.TEntry" and "in red" not in app.summary_lbl.cget("text")
     check(tag + "/mark", "a used current below 5 A turns red and the summary asks to fix it; unused or fixed it doesn't",
           unused and marked and fixed, "%s %s %s" % (unused, marked, fixed))
+    app.set_stock()
+    app.v["pmax"].set(True)
+    app.v["pmax_v4"].set("")
+    check(tag + "/mark-empty", "an empty level field the option uses is marked, and the summary names empty fields",
+          str(app.entries["pmax_v4"].cget("style")) == "Bad.TEntry" and "empty fields" in app.summary_lbl.cget("text"),
+          app.summary_lbl.cget("text"))
     app.set_stock()
     app.v["lv"].set(True)
     app.v["lv_s"].set("%.1f" % (float(f["lv_r"]) - 0.5))
@@ -424,7 +465,7 @@ def test_build(app, key, src, exact):
             check("%s/%s-sizebox" % (tag, name), "size confirm %s" % ("asked" if big else "not asked"),
                   bool(asked) == big)
     if m["START_CAP"] and bp.output_size(key, True, True) > bp.LARGEST_OFFICIAL:
-        both = dict(unlock=True, sw=True, sw_v=f["pmax_v"])     # the cap at the max row's values
+        both = dict(unlock=True, sw=True, sw_v=s["pas_max"])    # the cap at the max row's values
         data, written, boxes = run_gui(app, both, [False])
         check(tag + "/sw-size-no", "unlock + start-window cap is %d B (over %d): 'No' writes nothing"
               % (bp.output_size(key, True, True), bp.LARGEST_OFFICIAL),
@@ -433,7 +474,7 @@ def test_build(app, key, src, exact):
               "start-window cap" in app.size_lbl.cget("text"))
         data, _, boxes = run_gui(app, both, [True])
         check(tag + "/sw-size-yes", "'Yes' writes the same as the CLI (cap = the max row)",
-              data is not None and data == cli(src, ["--unlock", "--start-window-max-pct", f["pmax_v"]]))
+              data is not None and data == cli(src, ["--unlock", "--start-window-max-pct", s["pas_max"]]))
     if s["unlock_size"] > bp.LARGEST_OFFICIAL:
         data, written, boxes = run_gui(app, dict(unlock=True), [False])
         check(tag + "/size-no", "size confirm 'No' writes nothing", data is None and written is None)
@@ -530,16 +571,20 @@ def test_limits(app, key, src):
                lv_r=(dict(lv=True, lv_s="%g" % sh, lv_b="%g" % bh), "both"),
                lv_s=(dict(lv=True, lv_r="%g" % rl, lv_b="%g" % bh), "both"),
                lv_b=(dict(lv=True, lv_r="%g" % rl, lv_s="%g" % rl), "both"), son_v=(dict(son=True), "both"),
-               amps_v=(dict(amps=True), "both"), spd_v=(dict(spd=True), "both"),
-               thr_lvl_v=(dict(thr_lvl=True), "both"), gain_v=(dict(gain=True), "both"),
-               pmax_v=(dict(pmax=True), "both"))
+               amps_v=(dict(amps=True), "both"), spd_v=(dict(spd=True), "both"))
+    for flag, base, _, _ in gui.LEVEL_ROWS:
+        if flag != "sw" or m["START_CAP"] is not None:
+            opts = {flag: True}
+            if flag == "sw":    # other levels below 100: with all at 100, ticking copies the max row
+                opts.update((k, "50") for k in gui.levels(base))
+            ctx.update((k, (opts, "both")) for k in gui.levels(base))
     for flag, val, _ in gui.LABEL_ROWS:
         ctx[val] = (dict(((flag, True),)), "both")
     if m["DERATE_OK"]:     # a charge point's other end depends on its neighbours
         ctx.update(t1=(dict(derate="steps", t2="20", t3="10"), "hi"), t3=(dict(derate="steps", t1="30", t2="20"), "lo"),
                    p1=(dict(derate="steps"), "both"), p2=(dict(derate="steps"), "both"), p3=(dict(derate="steps"), "both"))
     if m["START_CAP"] is not None:
-        ctx.update(sw_v=(dict(sw=True), "both"), swl_v=(dict(swl=True), "both"))
+        ctx.update(swl_v=(dict(swl=True), "both"))
     if m["PA_OK"]:
         ctx.update(pa_deg=(dict(pa=True), "both"), pa_amps=(dict(pa=True), "both"))
 
@@ -566,10 +611,6 @@ def test_limits(app, key, src):
                 good.append(hi)
                 bad.append(over)
             top = hi if ends != "lo" else None
-            if r.kind == "list":
-                good = [",".join([v] * 5) for v in good]
-                bad = [",".join([v] + [hi] * 4) for v in bad]
-                top, over = ",".join([hi] * 5), ",".join([over] + [hi] * 4)
         res_good = {v: verdicts(fld, v) for v in good}
         res_bad = {v: verdicts(fld, v) for v in bad}
         app.set_stock()
