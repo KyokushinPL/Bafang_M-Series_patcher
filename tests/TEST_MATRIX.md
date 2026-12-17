@@ -1,6 +1,10 @@
 # Bafang M-Series patcher: test matrix
 
-Last run: Dec 16 2026.
+Last run: Dec 17 2026.
+
+- With the app input checks (Dec 17 2026): `python3 -I tests/run_all.py --fw <Bafang_M500_M600>/Firmwares/Official/Motor --custom <owner's file>`
+  **427 checks, 427 pass** (418 without `--custom`); `xvfb-run -a python3 tests/test_gui.py` (same inputs)
+  **909 checks, 909 pass** (792 without `--custom`).
 
 - With the start-window options (Dec 16 2026): `python3 -I tests/run_all.py --fw <Bafang_M500_M600>/Firmwares/Official/Motor`
   **364 checks, 364 pass**; `xvfb-run -a python3 tests/test_gui.py` (same folder) **310 checks, 310 pass**.
@@ -137,7 +141,13 @@ Each output is compared with the engine run on the same input with options writt
 | start-cap, start-len, start-off, start-both | cap, length 1.5 s, length 0 and both together = engine |
 | sw-size-no, sw-size-note, sw-size-yes | M500 43 V unlock + cap (75,032 B) asks the size question; "No" writes nothing; the note names the cap; "Yes" = engine |
 | bad-start-* | length 5.5 s, length 1.25 s, length 0 with the cap, cap 101 %, cap `inf` / `1e309`: error box, nothing written |
-| bad-* | throttle cap 9, bad code, a two-press code, non-number amps, amps over the maximum, 10 V cut, unlock + fixed speed, three levels, label text too long / blank / not ASCII: error box, nothing written |
+| bad-* | throttle cap 9, bad code, a two-press code, non-number amps, amps over the maximum, amps below 5 / with 3 decimals / with two separators, gain 0 or 7.5, switch-on over the maximum, gap 0.4, unlock speed below the locked speed, equal or decimal charge points, phase advance 26 deg or 0.5 A, 10 V cut, unlock + fixed speed, three levels, label text too long / blank / not ASCII: error box, nothing written |
+| type-letters, type-decimal, type-whole, type-max | keys typed one by one into the real entries: letters, minus signs and spaces refused; one decimal comma or dot, no more decimals than the field takes; whole-number fields refuse a separator, level lists take the dot; nothing above the maximum, no sixth level |
+| type-code, type-label, type-over-selection, type-delete | the code takes + and - (and a Unicode minus), 16 presses at most; a label text stops at its length and takes plain ASCII; a refused key or paste over selected text keeps the text; deleting always works, even in a field that is still too long |
+| mark, mark-pair | a ticked value the engine would refuse turns red and the summary says so; unticked or fixed it doesn't; the at-rest cut below the riding cut marks the at-rest field |
+| precheck, precheck-* | Generate lists every refused value, opens the first one's tab, writes nothing and doesn't run the engine; rules between fields: unlock speed above the locked speed, at rest at least the riding cut, back on at least rest + 1 V, length 0 with the cap, falling charge points |
+| *-comma | a decimal comma (current, speed, low-voltage cut, switch-on, unlock values, start-window length, charge-step power, phase-advance current) = the engine with a dot |
+| limit-* | every field on every build: its lowest and highest value pass the app and the engine, one step past either end is refused by both; the top can be typed into the field, one step more can't |
 | combo | everything the build supports at once = engine |
 | owner | owner preset = engine owner build (sha256 e3484203... on stock 46.7) |
 | cust/owner-label, cust/owner-keeps | owner build of the custom file differs from stock's only in the label, and keeps the custom label |
