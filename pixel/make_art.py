@@ -431,7 +431,7 @@ def radio(on, disabled=False):
 
 
 def caution():
-    """Warning sign for the untested-file notice."""
+    """Warning sign for the banner's backup notice."""
     a = Art(11, 10)
     for y in range(10):
         half = y // 2 + (1 if y >= 1 else 0)

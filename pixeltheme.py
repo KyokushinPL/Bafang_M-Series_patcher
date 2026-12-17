@@ -536,7 +536,7 @@ class Window:
         """Put the App's own rows on the scene as panels (only layout and colours change)."""
         z, pic, big, body = self.art["z"], self.art["pics"], "PixelBig", "PixelBody"
         top, buttons = a.path_lbl.master, a.stock_btn.master
-        warn = a.grid_slaves(row=0)[0]          # the untested-file warning
+        warn = a.grid_slaves(row=0)[0]          # the banner (backup notice)
         a.configure(style="Scene.TFrame", padding=(6 * z, 0, 6 * z, 6 * z))
         for w in top.grid_slaves():             # the warning moves into the file panel
             w.grid_configure(row=int(w.grid_info()["row"]) + 1)
