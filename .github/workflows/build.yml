@@ -16,7 +16,7 @@ jobs:
       - name: Install PyInstaller
         run: pip install pyinstaller
       - name: Build BafangPatcher.exe
-        run: pyinstaller --noconfirm --onefile --windowed --name BafangPatcher bafanggui.pyw
+        run: pyinstaller --noconfirm --onefile --windowed --name BafangPatcher --add-data "pixel;pixel" bafanggui.pyw
       - uses: actions/upload-artifact@v4
         with:
           name: BafangPatcher-win64
