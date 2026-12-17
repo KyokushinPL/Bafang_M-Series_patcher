@@ -5,7 +5,9 @@ window calls the same bafangpatch.main() as the command line, so every check and
 refusal is the same. Accepted inputs: the six official stock files and copies of
 them whose identification label was edited (such as the owner's custom M600 48 V
 file). Export settings saves the options to a settings file (JSON); Import settings
-loads one back. Nothing here has been tested on a bike.
+loads one back. What has been tried on a bike is listed in the README.
+pixeltheme.py dresses the window in its pixel look (or the classic one, by its switch);
+the window works the same in both.
 """
 import collections
 import contextlib
@@ -22,6 +24,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 import bafangpatch as pt
+import pixeltheme
 
 APP_TITLE = "Bafang M500 / M600 firmware patcher"
 RED, GREEN, GREY, AMBER = "#b00020", "#1b7a1b", "#555", "#b06000"
@@ -379,8 +382,7 @@ class App(ttk.Frame):
         self._inputs = []
         self.entries = {}                # field -> its entry
         warn = ("Accepts the six official M500/M600 controller images (M600 48/43/36 V, M500 48/43/36 V) "
-                "and copies of them with an edited identification label. Not tested on a bike yet: keep "
-                "the stock file and a way to re-flash it ready.")
+                "and copies of them with an edited identification label. Keep the stock file for backup.")
         ttk.Label(self, text=warn, foreground=RED, wraplength=820).grid(
             row=0, column=0, columnspan=2, sticky="w", pady=(0, 8))
 
@@ -590,8 +592,8 @@ class App(ttk.Frame):
                 "--label-model": ("model text", 3)}
     LABEL_NOTE = ("The firmware always sends each text at its stock length, so a field takes up to that many "
                   "plain ASCII characters and shorter text is padded with spaces. Off keeps the opened file's "
-                  "text. The serial number and customer number are not in the firmware file. Untested: BESST "
-                  "may look at the hardware version and model when it offers updates.")
+                  "text. The serial number and customer number are not in the firmware file. BESST may look "
+                  "at the hardware version and model when it offers updates.")
 
     PA_RISK = ("Risky: too much advance makes the motor hotter and weaker past its best point, can push "
                "voltage up at high revs, and can run rough. Leave off unless you know you need it.")
@@ -824,7 +826,7 @@ class App(ttk.Frame):
             size = self.out_size()
             if size > pt.LARGEST_OFFICIAL:
                 text = ("With the unlock%s this file is %d bytes, %d more than the largest official image "
-                        "(%d). Whether the bootloader accepts it is untested."
+                        "(%d); the bootloader might refuse a file this big."
                         % (" and the start-window cap" if size != pt.stock_values(self.key)["unlock_size"] else "",
                            size, size - pt.LARGEST_OFFICIAL, pt.LARGEST_OFFICIAL))
         self.size_lbl.configure(text=text)
@@ -1086,8 +1088,8 @@ class App(ttk.Frame):
         size = self.out_size(opts)
         if size > pt.LARGEST_OFFICIAL:
             if not messagebox.askyesno(
-                    APP_TITLE, "With these options the file is %d bytes, %d more than the largest official image. "
-                    "Whether the bootloader accepts it is untested.\n\nWrite it anyway?"
+                    APP_TITLE, "With these options the file is %d bytes, %d more than the largest official image; "
+                    "the bootloader might refuse a file this big.\n\nWrite it anyway?"
                     % (size, size - pt.LARGEST_OFFICIAL), icon="warning", default="no"):
                 return False
         return True
@@ -1107,7 +1109,7 @@ class App(ttk.Frame):
             stem = os.path.splitext(os.path.basename(self.inp))[0]
             out = filedialog.asksaveasfilename(
                 title="Save patched firmware as", defaultextension=".bin",
-                initialdir=os.path.dirname(self.inp), initialfile=stem + "-patched-UNTESTED.bin",
+                initialdir=os.path.dirname(self.inp), initialfile=stem + "-patched.bin",
                 filetypes=(("Firmware", "*.bin"),))
             if not out:
                 return False
@@ -1142,8 +1144,8 @@ class App(ttk.Frame):
         self.write("Written: %s (%d bytes, sha256 %s...)" % (out, len(data), hashlib.sha256(data).hexdigest()[:16]),
                    "ok")
         note = [l[6:] for l in text.splitlines() if l.startswith("note: ")]
-        messagebox.showinfo(APP_TITLE, "Patched firmware written:\n%s\n\n%sNot tested on a bike yet."
-                            % (out, (note[0] + ".\n\n") if note else ""))
+        messagebox.showinfo(APP_TITLE, "Patched firmware written:\n%s%s"
+                            % (out, ("\n\n" + note[0] + ".") if note else ""))
         return True
 
 
@@ -1156,10 +1158,10 @@ def main():
             pass
     root = tk.Tk()
     root.title(APP_TITLE)
-    app = App(root)
+    win = pixeltheme.start(root, sys.modules[__name__])     # the saved look; its button switches
     root.minsize(860, 560)
     if len(sys.argv) > 1 and os.path.isfile(sys.argv[1]):   # file dropped on the .exe
-        app.load(sys.argv[1])
+        win.app.load(sys.argv[1])
     root.mainloop()
 
 
