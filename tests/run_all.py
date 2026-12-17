@@ -108,6 +108,28 @@ def find_stock(fw_dir):
     return stock, other
 
 
+def label_loads(img, m):
+    """Addresses inside the label that the code loads with a pc-relative ldr. Every halfword is
+    tried as an ldr (16-bit ldr rT,[pc,#i] or 32-bit ldr.w rT,[pc,#+/-i]), so no load is missed;
+    words that only look like label pointers (code bytes) are not loaded and drop out."""
+    lo, hi = m["LABEL"], m["LABEL"] + bp.LABEL_LEN
+    pool = {o + B: struct.unpack_from("<I", img, o)[0] for o in range(0, len(img) - 3, 4)}
+    pool = {a: v for a, v in pool.items() if lo <= v < hi}
+    refs = set()
+    for o in range(0, len(img) - 3, 2):
+        h, a = struct.unpack_from("<H", img, o)[0], o + B
+        if h & 0xF800 == 0x4800:
+            t = ((a + 4) & ~3) + (h & 0xFF) * 4
+        elif h in (0xF8DF, 0xF85F):
+            i = struct.unpack_from("<H", img, o + 2)[0] & 0xFFF
+            t = ((a + 4) & ~3) + (i if h == 0xF8DF else -i)
+        else:
+            continue
+        if t in pool:
+            refs.add(pool[t])
+    return refs
+
+
 # per-class test values: (low-voltage cut riding,rest,back-on), switch-on volts
 CLASS = {48: ((39.0, 41.0, 45.0), 43.0), 43: ((35.0, 37.0, 42.0), 40.0), 36: ((29.0, 31.0, 35.0), 33.0)}
 
@@ -177,7 +199,8 @@ def run_variant(key, path):
            ["--current-amps", "4.9"], ["--current-amps", str(m["CUR_MAX"] + 0.5)],
            ["--speed-cap-kmh", "0"], ["--speed-cap-kmh", "301"],
            ["--unlock", "--unlock-code", "ud"], ["--unlock", "--unlock-code", "uuuuuu"],
-           ["--unlock", "--unlock-code", "uxud"], ["--unlock", "--throttle-cap-kmh", "4.1"],
+           ["--unlock", "--unlock-code", "uxud"], ["--unlock", "--unlock-code", "+x-+"],
+           ["--unlock", "--unlock-code", "+-"], ["--unlock", "--throttle-cap-kmh", "4.1"],
            ["--unlock", "--throttle-cap-kmh", "6"], ["--unlock", "--unlock-limit-kmh", "3"],
            ["--unlock", "--unlock-gap-s", "0.2"], ["--unlock", "--speed-cap-kmh", "30"],
            ["--throttle-level-pct", "40,55,70,85"], ["--throttle-level-pct", "40,55,70,85,101"],
@@ -185,6 +208,8 @@ def run_variant(key, path):
            ["--pas-level-max-pct", "35,55,76,88"], ["--start-window-max-pct", "35,55,76,88"],
            ["--start-window-max-pct", "35,55,76,88,101"], ["--start-window-s", "5.1"],
            ["--start-window-s", "1.25"], ["--start-window-s", "0", "--start-window-max-pct", "35,55,76,88,100"]]
+    for (opt, _, _), (_, n) in zip(bp.LABEL_TEXTS, m["LABEL_SEND"]):
+        bad += [[opt, "X" * (n + 1)], [opt, ""], [opt, "   "], [opt, "CR X10N \u00e9"]]
     if m["DERATE_OK"]:
         bad += [["--charge-steps", "10:74,10:37,5:30"], ["--charge-steps", "15:101,10:37,5:30"],
                 ["--charge-steps", "15:74,10:37,5:30", "--battery-derate", "off"]]
@@ -301,6 +326,14 @@ def run_variant(key, path):
         mres = re.search(r"(\d+) failure", r.stdout)
         check(t + "-U2", "unlock suite with code %s, cap 2.5 km/h, limit 45 km/h" % code,
               ok and mres and mres.group(1) == "0")
+    same = []
+    for pm, ud in (("+++---", "uuuddd"), ("---+++", "ddduuu"), ("+-+-+-", "ududud"),
+                   ("++++----++++----", None)):
+        ok1, _, a1 = build(path, ["--unlock", "--unlock-code=" + pm])
+        ok2, _, a2 = build(path, ["--unlock"] + (["--unlock-code", ud] if ud else []))
+        same.append(ok1 and ok2 and a1 == a2)
+    check(t + "-U5", "codes written with + and - build the same files as u and d (+++---, ---+++, +-+-+-, "
+          "and the default ++++----++++----)", all(same), str(same))
     cfg = combo[m["UNLOCK_BASE"] - B:m["UNLOCK_BASE"] - B + 12]
     cap, clen, gap, ulim, bits = struct.unpack_from("<HBBHH", cfg, 4)
     check(t + "-U3", "config block: ULK3, throttle 4.0 km/h, 16 presses, 3.0 s, 99.0 km/h, code 0xF0F0",
@@ -479,6 +512,64 @@ def run_variant(key, path):
               "refused with a note; the emulated outer function goes straight from idle to riding",
               not ok and "no start window" in out and not ok2 and "no start window" in out2
               and emu.start_window(S, key, m, 1, 3000)[0] == 0)
+
+    # ---------------- T: label texts (BESST replies, emulated) ----------------
+    lo = m["LABEL"] - B
+    sends = m["LABEL_SEND"]
+    stock_txt = [S[lo + 64 * i:lo + 64 * (i + 1)] for i in range(3)]
+    check(t + "-T1", "stock label = %s; each text fills its reply length %s exactly (movs r0,#N at %s), "
+          "the rest of each 64-byte field is zero"
+          % (" | ".join(m["LABEL_STOCK"]), "/".join(str(n) for _, n in sends),
+             "/".join("0x%X" % a for a, _ in sends)),
+          all(stock_txt[i] == m["LABEL_STOCK"][i].encode().ljust(64, b"\0") and len(m["LABEL_STOCK"][i]) == n
+              and S[a - B:a - B + 2] == bytes([n, 0x20]) for i, (a, n) in enumerate(sends)))
+    want = {m["LABEL"] + 64 * i + j for i in range(3) for j in (0, 8)}
+    got = label_loads(S, m)
+    check(t + "-T2", "only the BESST replies read the label: the code loads just +0 and +8 of each text",
+          got == want, " ".join("+0x%X" % (a - m["LABEL"]) for a in sorted(got)))
+    subs = (0x6001, 0x6000, 0x6002)
+    rep_s = [emu.label_reply(S, key, i) for i in range(3)]
+    check(t + "-T3", "emulated replies on stock: 0x6001 / 0x6000 / 0x6002 send the three texts at their fixed length",
+          all(r == (n, m["LABEL_STOCK"][i].encode(), subs[i]) for i, (r, (_, n)) in enumerate(zip(rep_s, sends))),
+          str([(hex(r[2]), r[0], len(r[1])) for r in rep_s]))
+    opts = sum(([o, txt] for (o, _, _), txt in zip(bp.LABEL_TEXTS, m["LABEL_STOCK"])), [])
+    ok, out, d = build(path, opts)
+    check(t + "-T4", "the stock texts written back leave the file byte-identical", ok and d == S)
+    new = ["Z" * n for _, n in sends]
+    new[0] = ("CRX10NC4810i142015.5" + "Z" * 20)[:sends[0][1]]
+    ok, out, d = build(path, sum(([o, txt] for (o, _, _), txt in zip(bp.LABEL_TEXTS, new)), []))
+    txt_bytes = set().union(*(set(range(lo + 64 * i, lo + 64 * i + n)) for i, (_, n) in enumerate(sends)))
+    rep_n = [emu.label_reply(d, key, i) for i in range(3)] if ok else []
+    check(t + "-T5", "full-length new texts: only the text bytes change, the replies send them (emulated), "
+          "and the output opens as a label-edited copy",
+          ok and diff(S, d) <= txt_bytes and bp.identify(d)["kind"] == "label"
+          and rep_n == [(n, new[i].encode(), subs[i]) for i, (_, n) in enumerate(sends)])
+    short = ["X1", "CR X10N", "A"]
+    ok, out, d = build(path, sum(([o, txt] for (o, _, _), txt in zip(bp.LABEL_TEXTS, short)), []))
+    rep_p = [emu.label_reply(d, key, i) for i in range(3)] if ok else []
+    check(t + "-T6", "short texts are padded with spaces to the fixed length; the replies send text + spaces "
+          "with the same total (emulated); the output lists the new label",
+          ok and rep_p == [(n, short[i].ljust(n).encode(), subs[i]) for i, (_, n) in enumerate(sends)]
+          and bp.read_labels(d, key) == [x.ljust(n) for x, (_, n) in zip(short, sends)]
+          and all(d[lo + 64 * i + n:lo + 64 * (i + 1)] == bytes(64 - n) for i, (_, n) in enumerate(sends)))
+    ok, out, d = build(path, ["--label-hw", "CR X10N"])
+    ok2, out2, d2 = build(path, ["--label-model=-Q"])
+    check(t + "-T7", "one text alone changes only its field; a text starting with - works as --label-model=-Q",
+          ok and diff(S, d) <= set(range(lo + 64, lo + 64 + sends[1][1]))
+          and ok2 and diff(S, d2) <= set(range(lo + 128, lo + 128 + sends[2][1]))
+          and d2[lo + 128:lo + 130] == b"-Q")
+
+    def broken(txt):                  # hardware version written straight in, zero-padded
+        b = bytearray(S)
+        b[lo + 64:lo + 128] = txt.ljust(64, b"\0")
+        try:
+            r = emu.label_reply(b, key, 1)
+            return r[0] != len(r[1])
+        except Exception:             # the reply ran off (memcpy with a negative length)
+            return True
+    check(t + "-T8", "why texts keep the reply length: a 7-character text crashes the emulated reply and "
+          "a 21-character one announces 18 but sends 21",
+          broken(b"CR X10N") and broken(b"CR X10N.500.FC 3.2 AB"))
     return S
 
 
@@ -520,6 +611,14 @@ def run_custom(path, stock):
                                capture_output=True, text=True)
             mres = re.search(r"(\d+) failure", r.stdout)
             check("CUST-4", "unlock emulator suite on the patched custom file", mres and mres.group(1) == "0")
+    opts = sum(([o, txt] for (o, _, _), txt in zip(bp.LABEL_TEXTS, m["LABEL_STOCK"])), [])
+    ok, out, d = build(path, opts)
+    lens = [len(x) for x in info["labels"]]
+    same_len = lens == [n for _, n in m["LABEL_SEND"]]
+    check("CUST-5", "writing the stock texts into the custom file gives %s"
+          % ("back the official stock file" if same_len else "the stock label (custom texts had other lengths)"),
+          ok and (d == S if same_len else bp.read_labels(d, key) == list(m["LABEL_STOCK"])),
+          "custom text lengths %s" % lens)
 
 
 def main():

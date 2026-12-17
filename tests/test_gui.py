@@ -141,6 +141,14 @@ def cases(key):
         ("unlock-custom", dict(unlock=True, code="ududud", thr_cap="2.5", ulim="45", gap="2.0", fb=False),
          ["--unlock", "--unlock-code", "ududud", "--throttle-cap-kmh", "2.5", "--unlock-limit-kmh", "45",
           "--unlock-gap-s", "2.0", "--no-unlock-display"]),
+        ("unlock-plusminus", dict(unlock=True, code="-+-+-+"), ["--unlock", "--unlock-code", "dududu"]),
+        ("unlock-mixed", dict(unlock=True, code=" ++U-d\u2212 "), ["--unlock", "--unlock-code", "uuuddd"]),
+        ("label-sw", dict(lab_sw=True, lab_sw_v="CRX10NC4810i142015.5"), ["--label-sw", "CRX10NC4810i142015.5"]),
+        ("label-hw-short", dict(lab_hw=True, lab_hw_v="CR X10N"), ["--label-hw", "CR X10N"]),
+        ("label-model-dash", dict(lab_md=True, lab_md_v="-Q"), ["--label-model=-Q"]),
+        ("label-trailing", dict(lab_sw=True, lab_sw_v=s["labels"][0] + "   "), ["--label-sw", s["labels"][0]]),
+        ("label-all-stock", dict(lab_sw=True, lab_hw=True, lab_md=True),
+         ["--label-sw", s["labels"][0], "--label-hw", s["labels"][1], "--label-model", s["labels"][2]]),
         ("low-voltage", dict(lv=True, lv_r=str(ride), lv_s=str(rest), lv_b=str(back)),
          ["--low-voltage-cut", "%s,%s,%s" % (ride, rest, back)]),
         ("switch-on", dict(son=True, son_v=str(son)), ["--switch-on-empty", str(son)]),
@@ -230,6 +238,39 @@ def test_build(app, key, src, exact):
               "start-window length" in app.summary_lbl.cget("text"))
         app.set_stock()
 
+    # label rows: off, showing the opened file's texts; captions name the build's stock texts
+    file_lab = bp.read_labels(orig, key)
+    check(tag + "/label-ui", "label rows off, showing this file's texts, captions with the stock texts, "
+          "counts of %s" % "/".join(map(str, s["label_max"])),
+          not any(app.v[f].get() for f, _, _ in gui.LABEL_ROWS)
+          and [app.v[v].get() for _, v, _ in gui.LABEL_ROWS] == file_lab
+          and all(("stock %s" % t) in app.row_lbl[f].cget("text") for (f, _, _), t in zip(gui.LABEL_ROWS, s["labels"]))
+          and all(app.lab_hint[f].cget("text") == "%d of %d" % (len(t), n) if len(t) == n
+                  else app.lab_hint[f].cget("text").startswith("%d of %d (+" % (len(t), n))
+                  for (f, _, _), n, t in zip(gui.LABEL_ROWS, s["label_max"], file_lab)),
+          " | ".join(app.lab_hint[f].cget("text") for f, _, _ in gui.LABEL_ROWS))
+    app.v["lab_md"].set(True)
+    app.v["lab_md_v"].set("X" * (s["label_max"][2] + 1))
+    hint = app.lab_hint["lab_md"]
+    check(tag + "/label-hint", "a too long model text turns its hint red; the summary and the Labels tab show it",
+          "at most %d" % s["label_max"][2] in hint.cget("text") and str(hint.cget("foreground")) == gui.RED
+          and "model text" in app.summary_lbl.cget("text") and app.nb.tab(3, "text").endswith("*"),
+          hint.cget("text"))
+    app.v["lab_md_v"].set("CR X10N")
+    check(tag + "/label-pad", "a short text says how many spaces pad it",
+          hint.cget("text") == "7 of %d (+%d spaces)" % (s["label_max"][2], s["label_max"][2] - 7),
+          hint.cget("text"))
+    app.set_stock()
+    check(tag + "/label-reset", "All stock unticks the rows and puts back this file's texts",
+          not app.v["lab_md"].get() and app.v["lab_md_v"].get() == file_lab[2])
+    check(tag + "/code-default", "unlock code shown as ++++----++++---- with a 16-press hint",
+          app.v["code"].get() == "++++----++++----" and app.code_hint.cget("text").startswith("16 presses"),
+          app.code_hint.cget("text"))
+    app.v["code"].set("+x-")
+    check(tag + "/code-bad-hint", "a code with another letter says to use only + and -",
+          app.code_hint.cget("text") == "Use only + and -")
+    app.set_stock()
+
     # summary line and tab markers follow the fields
     check(tag + "/summary-none", "summary says no changes after Open",
           app.summary_lbl.cget("text").startswith("No changes") and "*" not in app.nb.tab(0, "text"))
@@ -242,7 +283,7 @@ def test_build(app, key, src, exact):
     app.set_stock()
     check(tag + "/summary-reset", "All stock clears the summary and markers",
           app.summary_lbl.cget("text").startswith("No changes")
-          and not any(app.nb.tab(i, "text").endswith("*") for i in range(3)))
+          and not any(app.nb.tab(i, "text").endswith("*") for i in range(4)))
 
     # stock fields: output identical to the input
     data, _, boxes = run_gui(app, {})
@@ -299,7 +340,11 @@ def test_build(app, key, src, exact):
                          ("bad-amps-high", dict(amps=True, amps_v=str(s["current_max"] + 10))),
                          ("bad-lv", dict(lv=True, lv_r="10", lv_s="11", lv_b="12")),
                          ("bad-unlock-speed", dict(unlock=True, spd=True, spd_v="32")),
-                         ("bad-levels", dict(thr_lvl=True, thr_lvl_v="40,55,70"))) + (
+                         ("bad-levels", dict(thr_lvl=True, thr_lvl_v="40,55,70")),
+                         ("bad-code-pm", dict(unlock=True, code="+-")),
+                         ("bad-label-long", dict(lab_sw=True, lab_sw_v="X" * (s["label_max"][0] + 1))),
+                         ("bad-label-blank", dict(lab_hw=True, lab_hw_v="   ")),
+                         ("bad-label-ascii", dict(lab_md=True, lab_md_v="CR X10N \u00e9"))) + (
                          (("bad-start-len", dict(swl=True, swl_v="5.5")),
                           ("bad-start-step", dict(swl=True, swl_v="1.25")),
                           ("bad-start-off-cap", dict(sw=True, swl=True, swl_v="0")),

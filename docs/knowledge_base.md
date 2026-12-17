@@ -141,10 +141,27 @@ images in the repo. [verified 2026-12-15]
 | m543 | M500 43 V (43.9) | CRX10NC4315i142043.9-20-1652-20220408.bin   | 74,506   | 88 45 82 00 | 15.0 A        | 2f43cef6        |
 | m536 | M500 36 V (17.7) | CRX10NC3617i142017.7-28-2230-20200911.bin   | 74,414   | 88 45 82 00 | 18.5 A        | 125441fb        |
 
-**Identification label:** three zero-padded 64-byte ASCII strings (software id,
-hardware id, hardware id + rating; 0xC0 bytes) at `LABEL`: m600/m643/m636
-`0x16D40`, m500 `0x16FF8`, m543 `0x16E10`, m536 `0x16DB4`. No code reads it for
-control; patches never change it. [reversed; verified 2026-12-16]
+**Identification label:** three zero-padded 64-byte ASCII strings (0xC0 bytes) at
+`LABEL`: m600/m643/m636 `0x16D40`, m500 `0x16FF8`, m543 `0x16E10`, m536 `0x16DB4`.
+Field 1 is the software version, field 2 the hardware version, field 3 the model
+(BESST reads them as `0x6001`, `0x6000`, `0x6002`). They are the only text in the
+images, and only the BESST replies read them: the code loads just +0 and +8 of each
+field (section 5). Patches leave them alone; the `--label-*` options change them.
+[reversed; verified 2026-12-17, T1-T3]
+
+| Build | Software version (`0x6001`) | Hardware version (`0x6000`) | Model (`0x6002`) |
+|---|---|---|---|
+| m600 | `CRX10NC4818i132046.7` (20) | `CR X10N.500.FC 3.2` (18) | `CR X10N.500.FC 3.2 A18` (22) |
+| m643 | `CRX10NC4320i132045.7` (20) | as m600 | as m600 |
+| m636 | `CRX10NC3625i132047.7` (20) | as m600 | as m600 |
+| m500 | `CRX10NC4813i142015.8` (20) | `CR X10N.250.FC 4.2` (18) | `CR X10N.250.FC` (14) |
+| m543 | `CRX10NC4315i142043.9` (20) | `CR X10N.250.FC 4.2` (18) | `CR X10N.250.FC` (14) |
+| m536 | `CRX10NC3617i142017.7` (20) | `CR X10N.250.FC 4.2` (18) | `CR X10N.250.FC 4.2 A30` (22) |
+
+The number in brackets is the text's length, which is also the fixed length its
+reply always sends (`LABEL_SEND`, section 5). The software version names the
+voltage and a current (`4818` = 48 V, 18 A); changing the text changes nothing but
+what BESST shows (the current stays the stored limit). [verified 2026-12-17]
 
 **Input classes** (`bafangpatch.identify`): `stock` (exact SHA-256); `custom` (a
 known label-edited file, listed in `KNOWN_INPUTS`); `label` (SHA-256 of the image
@@ -200,6 +217,8 @@ SON imm site   0x574C      =m600  =m600     0x5750    0x5750    0x574C
 PA_IFULL       0x11734     =m600  =m600     0x119D8   none      0x118D8
 PA_MOVS/RSBS   0x11754/5E  =m600  =m600     0x119F8/A02 none    0x118F8/902
 UNLOCK_BASE    0x1721C     =m600  =m600     0x174D4   0x172EC   0x17290
+LABEL_SEND     0x760A/0x7792/0x790C (20/18/22) on m600/m643/m636/m536;
+               0x767E/0x7814/0x7992 (20/18/14) on m500/m543
 VARS (RAM)     0x20002524  =m600  =m600     0x20002524 0x20002524 0x20002510
 ```
 
@@ -259,7 +278,17 @@ outer assist, from  0x14444         0x146FC  0x14630  0x14584
 effort (RAM)        0x200001C8      =m600    =m600    0x200001C4
 throttle cap        0xAADE          0xAE46   0xADFE   =m600
 ride state          0x94E0          0x95E0   =m500    =m600
+label reply, SW     0x75F8 (4 steps) 0x766A  =m500    =m600
+label reply, HW     0x7780          0x7800   =m500    =m600
+label reply, model  0x78FA          0x797E   =m500    =m600
+frame start/mid/end 0x6056/60A0/6100 0x608A/60D4/6134 =m500 =m600
 ```
+
+`label_reply()` calls the four step functions of one reply in order (each step's
+address is in the step table, section 5), with the frame builders, the CAN send
+(m600 `0x5E64`, m500 `0x5E9A`), the check (`0x7530` / `0x75A0`) and the bookkeeping
+calls stubbed; memcpy and strlen run from the image. It returns the announced total,
+the bytes handed to the frames and the sub id. [2026-12-17, T3]
 
 `start_window()` runs the whole outer function (m600 `0x1430E`–`0x14600`, m500
 `0x145C6`–`0x148B8`, m543 `0x144FA`–`0x147EC`, m536 `0x144A0`–`0x1471A`) once per
@@ -484,6 +513,22 @@ controller's own decode matches this layout. [verified 2026-12-16, disassembly]
   `0x6011`–`0x6018` parameter blocks**, so tools that edit them (BESST "configurable
   firmware" pages, other 3rd party custom tools) change nothing on these builds. [verified
   2026-12-16, all six]
+- **Label replies** (`0x6000` hardware version, `0x6001` software version, `0x6002`
+  model): a long transfer whose steps come from a step table (0x1C-byte records,
+  three handler pointers, type, state id, group, step and the step function; m600
+  `0x15FCC`, m500 `0x16284`). The start frame announces a fixed total set by
+  `movs r0,#N` at `LABEL_SEND` (20 / 18 / 22, or 20 / 18 / 14 on m500/m543). Then
+  8 bytes from +0, 8 bytes from +8 and an end frame with `strlen(text) − 16` bytes
+  from +16; m500/m543 send their 14-character model as 8 bytes, then a fixed 6. So
+  a text must keep length N: under 16 characters the copy length goes negative (the
+  emulated reply crashes), and longer text announces N but sends more than an 8-byte
+  frame holds. `--label-sw` / `--label-hw` / `--label-model` therefore take up to N
+  plain ASCII characters and pad shorter text with spaces; the emulated replies then
+  send the new text with the same total. [verified 2026-12-17, disassembly and
+  `label_reply()` on all six, T1-T8]
+- `0x6003` (serial number, 40 bytes) and `0x6004` (customer number, 24 bytes) are
+  written by BESST into the controller's RAM and parameters, not into the firmware
+  image, so the tool can't set them. [reversed]
 - `0x3203` write (m600 `0x8904`): u16 speed in 0.01 km/h with no upper clamp
   (0 → 25.00 km/h), wheel code (high 12 bits inches, low nibble tenths; 0 or `FF FF`
   → 28.0"), circumference mm (0 → 2232). Stored as params `0x1C` (speed, 0.1 km/h),
@@ -538,8 +583,10 @@ a higher owner-set safety limit, with the throttle kept compliant while locked.
   (EN 15194 start-up assistance).
 - **Unlocked:** pedal assist and throttle run to the owner-set safety limit
   (default 99.0 km/h; a cap so an off-ground wheel can't spin up without bound).
-- **Toggle:** enter a code of level presses (u = one up, d = one down; default
-  `uuuudddduuuudddd`), each within the gap (default 3 s = 30 frames). A pause,
+- **Toggle:** enter a code of level presses (+ = one up, − = one down; default
+  `++++----++++----`), each within the gap (default 3 s = 30 frames). The app shows
+  + and − and hands the engine u and d; the command line takes either
+  (`uuuudddduuuudddd` is the same code). A pause,
   walk mode or a two-level jump starts over. Start from a level that leaves
   room for the code (default code on a 0-5 display: level 0 or 1; a press at
   the top or bottom level changes nothing and breaks the code; the app shows
@@ -585,14 +632,17 @@ Repo: private **KyokushinPL/Bafang_M-Series_patcher** (the project workspace sin
 2026-12-16). No firmware files are committed; `firmware/` is git-ignored.
 
 - `bafanggui.pyw` — **one window for all six builds** (2026-12-16). The opened file
-  picks the build; fields reset to that build's stock values; three tabs (Key-code
-  unlock, Battery, Power and assist) with `*` on a tab that holds a change and a
+  picks the build; fields reset to that build's stock values; four tabs (Key-code
+  unlock, Battery, Power and assist, Labels) with `*` on a tab that holds a change and a
   summary line of every change; "All stock"; "My M600 48 V build" preset (M600 48 V
   files only); phase advance in red with a RISKY CHANGE confirm; a size confirm for
   the M500 48 V unlock build; charge-derate and phase-advance controls disabled on
   m543; start-window cap and length rows (off, showing the stock values; disabled
-  with a note on m500/m536). It calls `bafangpatch.main()`, so checks and refusals
-  equal the command line. Accepts label-edited files and shows their label.
+  with a note on m500/m536); the unlock code shown as + and −; label text rows
+  (software version, hardware version, model: off, showing the opened file's text,
+  the stock text in the caption, a live count of the fixed length). It calls
+  `bafangpatch.main()`, so checks and refusals equal the command line. Accepts
+  label-edited files and shows their label.
 - `bafangpatch.py` — the engine. One `MODELS` table (a `_m()` finisher derives the
   sites), `identify()` / `stock_values()` for front ends, per-site stock-byte checks,
   per-build limits, the four embedded unlock blobs. `--family m600|m500` still
@@ -600,9 +650,10 @@ Repo: private **KyokushinPL/Bafang_M-Series_patcher** (the project workspace sin
   byte-identical. Outputs are unchanged vs the export engine on 140 regression cases.
 - `emu/emulators.py` — Unicorn harnesses for the low-voltage cut, back-on, SOC
   table, switch-on check, charge estimate (with a sag/recovery sim), charge derate,
-  pedal assist, throttle caps and the start window (whole outer function) on all six
-  builds (call sites in section 2).
-- `tests/run_all.py` (engine, 364 checks), `tests/test_gui.py` (window, 310),
+  pedal assist, throttle caps, the start window (whole outer function) and the BESST
+  label replies on all six builds (call sites in section 2).
+- `tests/run_all.py` (engine, 418 checks; 427 with the owner's file), `tests/test_gui.py`
+  (window, 436; 515 with the owner's file),
   `tests/fetch_stock.py`, `tests/TEST_MATRIX.md`.
 - `unlock/` — `unlock.c`, `shims.S`, `link.ld`, `build.sh` (clang 18 + ld.lld),
   `test_unlock.py` (Unicorn; reads code, cap and limit from the image), reference
@@ -635,7 +686,11 @@ Patch options (engine):
 --start-window-s S             start-window length, 0-5 s in 0.1 s (stock 3.0; 0 = none; M600, m543)
 --phase-advance-deg DEG        RISKY, 0-25 (not m543)
 --phase-advance-amps A         RISKY, 1-60 A (not m543)
---unlock [--unlock-code ud..] [--throttle-cap-kmh] [--unlock-limit-kmh]
+--label-sw TEXT                software version text BESST shows (up to 20 characters)
+--label-hw TEXT                hardware version text (up to 18)
+--label-model TEXT             model text (up to 22; 14 on m500/m543); shorter is padded
+                               with spaces; write --label-model=TEXT if TEXT starts with -
+--unlock [--unlock-code +-..|ud..] [--throttle-cap-kmh] [--unlock-limit-kmh]
          [--unlock-gap-s] [--no-unlock-display] [--unlock-build DIR]
 --family m600|m500
 ```
@@ -667,6 +722,8 @@ Run on 2026-12-15 against the stock images from the repo:
 | Start-window options: `tests/run_all.py` W1–W10 (stock bytes, cap per level, length 0.1 / 1.5 / 5 s, 0 s, stock values byte-identical, with unlock, riding unchanged) | all 6 (W1 only on m500/m536: refused) | 364/364 pass (2026-12-16) |
 | Start-window rows in `tests/test_gui.py`, Linux xvfb (stock values shown, prefill, GUI = CLI, bad values, size confirm) | all 6 | 310/310 pass (2026-12-16) |
 | Whole-chain harness through the real outer function, idle → window → riding: cap (1,350 checks) and length (2,948: tick count, window output = stock, riding aligned with stock, 0 s never above the level max) | m600/m643/m636/m543 | all pass (2026-12-16) |
+| Label texts: `tests/run_all.py` T1–T8 (stock texts fill their reply lengths, only the replies read the label, emulated replies on stock and on patched files, stock texts byte-identical, padding, one field alone, why the length is fixed) and U5 (codes with + and − build the same files as u and d) | all 6 | 418/418 pass (2026-12-17); 427/427 with the owner's file (CUST-5: his file with the stock texts written back is the official stock file) |
+| Labels tab and + / − unlock code in `tests/test_gui.py`, Linux xvfb (rows off showing the file's text, hints, GUI = CLI, bad texts, codes with + and −) | all 6 + custom file | 436/436 on the six stock files, 515/515 with the owner's file (2026-12-17) |
 
 Ticking an option and leaving its stock value can still change a byte by one count:
 throttle 55 % / 85 % write `0x8CD` / `0xD9A` (stock `0x8CC` / `0xD99`, 1/4096) and
@@ -676,7 +733,8 @@ change a byte.
 
 Not covered by any test: the bootloader (never dumped), real loop timing, real
 voltage sag, ride feel, throttle between 4 and 6 km/h on the road, the exe on a
-real Windows PC. [needs bike]
+real Windows PC, and how BESST shows or uses an edited label (the owner's
+relabelled file was accepted, with the stock lengths). [needs bike]
 
 ## 9. Owner decisions on record
 
@@ -706,6 +764,11 @@ real Windows PC. [needs bike]
 - **Start-window options** (owner, 2026-12-16): a cap per level 1–5 plus the window
   length, both off by default (stock behaviour), with the stock values shown in the
   app like the other options. M600 builds and m543 only (section 3).
+- **Label text fields** (owner, 2026-12-16): software version, hardware version and
+  model, off by default with the stock value shown. Each takes up to its stock
+  length and is padded with spaces, because the reply length is fixed (section 5).
+- **Unlock code shown as + and −** in the app (owner, 2026-12-16). The engine and the
+  command line keep u/d and also accept + and −.
 - Nothing flashed to a bike yet.
 - Use only our own reversing and the provided documents (2026-12-15).
 
@@ -743,6 +806,9 @@ Open questions:
 - After switch-on, the toggle's `last` level starts at 0, so the first level
   frame (level 1) counts as one "up" press. Harmless today; keep it in mind.
 - `0x32FE` from BESST stores two bytes (params `0x49`/`0x4A`); purpose unknown.
+- Does BESST use the hardware version or model to choose or allow updates? The
+  owner's relabelled file (M500 hardware and model texts on M600 code) was accepted,
+  so it doesn't block a flash; what it offers afterwards is unknown. [needs bike]
 - Does the bootloader listen for `0x2000` at every power-up (the recovery path for a
   bad application)? The application ignores it. [needs bike]
 - A CAN battery reporting 6,000–9,999 capacity gets the harsher class-8 derate,
@@ -822,6 +888,7 @@ an other 3rd party custom tool (BESST USB and CAN protocol code; study in
 
 | Date       | Change |
 |------------|--------|
+| 2026-12-17 | Label text options (owner request, off by default): `--label-sw`, `--label-hw`, `--label-model` write the software version, hardware version and model BESST shows. Found: these three label fields are the only text in the images and only the BESST replies read them; each reply sends a fixed length (`movs r0,#N` at the new `MODELS` site `LABEL_SEND`, 20 / 18 / 22, model 14 on m500/m543) and copies `strlen − 16` bytes in its end frame, so a new text takes up to N plain ASCII characters, padded with spaces (sections 2, 5). New emulator `label_reply()`, tests T1–T8. Unlock code shown as + and − in the app (the engine takes u/d or +/−; U5). App: Labels tab. Engine 418/418 (427 with the owner's file), app 436/436 (515 with it). No options: still byte-identical. |
 | 2026-12-16 | Start-window options (owner decision, both off by default; M600 builds and m543): `--start-window-max-pct` caps the ~3 s start window per level through a 44-byte routine appended after the image and called from the window's cap block; `--start-window-s` sets the window length, 0–5 s in 0.1 s steps (0 = straight to riding, the M500 48 V byte). App rows show the stock values (cap 100 on every level, 3.0 s); ticking the cap fills in the max row. New `MODELS` sites `START_CAP` / `START_WIN` / `START_IDLE`, emulator `start_window()` (whole outer function), engine tests W1–W10 and GUI checks: 364/364 and 310/310 pass (a cap of `inf` no longer breaks the app's size check, found by the PR review bot); whole-chain harness 4,298 checks pass. No options: still byte-identical. |
 | 2026-12-16 | Independent re-verification of every patch on all six (own disassembly and a separate emulation harness, 10,000+ checks; section 8): every option writes what it claims at the right place. Found: the ~3 s start window (state 1) on M600 builds and m543 ignores the level max, and m500/m536 have no start window (section 3); m536 multiplies assist below the max and the throttle caps by 0.92 on every level (the old "L5 only" reading was backwards; the repo emulator's m536 `assist()` skips that stage); a fourth charge-derate band below −10 °C (83 % max even when full); the controller adds ~1 A to the stored current limit (stock too); a switch-on value below the riding cut does nothing on its own; ticking an option at its stock value can change a byte by one count. Open questions added (section 10). Parameter doc: start window ≈ 3 s and its effect, below −10 °C table, derate chart relabelled. `docs/third_party_tool_study.md`: the bootloader-only `0x2000` reading tagged as a hypothesis. No engine change. |
 | 2026-12-16 | Forum study checks A5/A8 (section 3, 4, 10). No second speed cap in the ride chain on any build (the limit getter has one caller). Boost (display long press) gives full demand above 25 km/h with no taper, bypassing the locked mode; owner decided to leave it as stock. Speed-sensor watchdog (error 21) decoded and emulated on all six: trips after ~1.5–14 s without wheel pulses, then stops assist; until then speed reads 0. PAS band above 60 km/h returns a stray multiplier, still capped at the level max. |
