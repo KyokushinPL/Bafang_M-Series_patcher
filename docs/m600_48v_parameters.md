@@ -215,7 +215,7 @@ Small-capacity class (reported capacity 6,000–9,999), harsher than the standar
 | 51 % and up | 100 % | 100 % | 100 % |
 
 The capacity is in the battery's own CAN units (12,000 would be 12 Ah if it is mAh).
-The owner build's charge steps change only the standard class, 0–9 °C column.
+The app's custom charge steps (`--charge-steps`) change only the standard class, 0–9 °C column.
 
 ## Temperature protection
 
