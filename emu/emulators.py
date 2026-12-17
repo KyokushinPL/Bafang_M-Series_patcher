@@ -14,21 +14,33 @@ Load this file by path (importlib), never by putting its folder on sys.path.
 import struct
 
 from unicorn import Uc, UC_ARCH_ARM, UC_MODE_THUMB, UC_MODE_MCLASS, UC_HOOK_CODE
-from unicorn.arm_const import (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R4, UC_ARM_REG_R6, UC_ARM_REG_R7,
+from unicorn.arm_const import (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R3, UC_ARM_REG_R4, UC_ARM_REG_R6, UC_ARM_REG_R7,
                                UC_ARM_REG_SP, UC_ARM_REG_LR, UC_ARM_REG_PC)
 
 B = 0x4FE0                       # file offset = flash - B
 STOP = 0x3FF00                   # unused flash, used as return address
 K = 9842 / 4096 / 100            # volts per voltage count
 
+# BESST replies with the label texts (software version 0x6001, hardware version 0x6000,
+# model 0x6002): each is a long transfer whose steps the CAN state machine calls from a step
+# table: start (sends the fixed total length), then 8 bytes from +0, 8 bytes from +8 and the
+# rest (text length - 16 bytes from +16). M500 48/43 V send their 14-character model as 8
+# bytes, then a fixed 6 in the end frame. Frame builders (start, middle, end), the CAN send
+# and the bookkeeping calls are stubbed; memcpy and strlen run from the image.
+_LBL_M600 = dict(steps=((0x75F8, 0x7630, 0x7698, 0x76FC), (0x7780, 0x77BC, 0x781A, 0x7876),
+                        (0x78FA, 0x7932, 0x7990, 0x79EC)),
+                 start=0x6056, mid=0x60A0, end=0x6100, check=0x7530, stubs=(0x5E64, 0x6ECE, 0x6F10, 0x5860))
+_LBL_M500 = dict(steps=((0x766A, 0x76A4, 0x7710, 0x7774), (0x7800, 0x783A, 0x789A, 0x78F8),
+                        (0x797E, 0x79B8, 0x7A18, 0x7A82)),
+                 start=0x608A, mid=0x60D4, end=0x6134, check=0x75A0, stubs=(0x5E9A, 0x6F3E, 0x6F76, 0x586A))
 _M600 = dict(vcut=0x95EA, vback=0x9632, soc_tab=0x6164, son=0x572E, est=0x6286, est2=0x645E,
              derate=0x151F6, pas=0x13CA2, tq=0x13C20, band=0x13BE8, thrcap=0xAADE, state=0x94E0,
              can_sub=0x7C, can_vobj=0x1C, can_iobj=0x20, pas_cfg=0x9C,
-             post=0x14444, post_end=0x145DC, effort=0x200001C8, outer=(0x1430E, 0x14600))
+             post=0x14444, post_end=0x145DC, effort=0x200001C8, outer=(0x1430E, 0x14600), label=_LBL_M600)
 _M500 = dict(_M600, vcut=0x96EA, vback=0x9732, soc_tab=0x6198, son=0x5730, est=0x62BC, est2=0x6496,
              derate=0x154AE, pas=0x13F5A, tq=0x13ED8, band=0x13EA0, thrcap=0xAE46, state=0x95E0,
              can_sub=0x80, can_vobj=0x20, can_iobj=0x24, post=0x146FC, post_end=0x14894,
-             outer=(0x145C6, 0x148B8))
+             outer=(0x145C6, 0x148B8), label=_LBL_M500)
 SITES = {
     "m600": _M600, "m643": _M600, "m636": _M600,
     "m500": _M500,
@@ -259,3 +271,38 @@ def start_window(img, key, model, level=1, curve=4096, ticks=1000):
         if after == 2:
             return window, out
     return None, out
+
+
+# ---------------------------------------------------------------- label texts (BESST replies)
+def label_reply(img, key, field):
+    """Run the image's own BESST reply for label text `field` (0 software version, 1 hardware
+    version, 2 model): its long-transfer steps in order, as the CAN state machine calls them
+    after each acknowledge. Returns (total, data, sub): the total length the start frame
+    announces, the bytes handed to the data frames (in order), and the sub id (0x60xx)."""
+    s = SITES[key]
+    lb = s["label"]
+    mu = _uc(img)
+    obj, sub = 0x20001000, 0x20002000
+    mu.mem_write(obj + s["can_sub"], struct.pack("<I", sub))
+    got = dict(total=None, sub=None, data=b"", done=False)
+
+    def word(uc, i):                  # i-th stacked argument of the stubbed call
+        return struct.unpack("<I", bytes(uc.mem_read(uc.reg_read(UC_ARM_REG_SP) + 4 * i, 4)))[0]
+
+    def start(uc):                    # [sp] = 0x60, [sp+4] = total length, r3 = sub
+        got["total"], got["sub"] = word(uc, 1), (word(uc, 0) << 8) | uc.reg_read(UC_ARM_REG_R3)
+
+    def mid(uc):                      # [sp] = 8 data bytes
+        got["data"] += bytes(uc.mem_read(word(uc, 0), 8))
+
+    def end(uc):                      # [sp] = length, [sp+4] = data
+        got["data"] += bytes(uc.mem_read(word(uc, 1), word(uc, 0)))
+        got["done"] = True
+    table = {lb["start"]: start, lb["mid"]: mid, lb["end"]: end, lb["check"]: lambda uc: 1}
+    table.update({a: (lambda uc: 0) for a in lb["stubs"]})
+    _fake(mu, table)
+    for fn in lb["steps"][field]:
+        _call(mu, fn, obj, count=20000)
+        if got["done"]:
+            break
+    return got["total"], got["data"], got["sub"]

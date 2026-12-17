@@ -19,7 +19,10 @@ import bafangpatch as pt
 
 APP_TITLE = "Bafang M500 / M600 firmware patcher"
 RED, GREEN, GREY, AMBER = "#b00020", "#1b7a1b", "#555", "#b06000"
-CODE_DEFAULT = "uuuudddduuuudddd"
+CODE_DEFAULT = "++++----++++----"          # the engine's default uuuudddduuuudddd
+# Label text rows: (tick, text field, option), in label order (software, hardware, model).
+LABEL_ROWS = (("lab_sw", "lab_sw_v", "--label-sw"), ("lab_hw", "lab_hw_v", "--label-hw"),
+              ("lab_md", "lab_md_v", "--label-model"))
 # The owner's current M600 48 V build (Dec 2026). Offered as a preset on M600 48 V files.
 OWNER_PRESET = dict(unlock=True, derate="steps", t1="15", p1="74", t2="10", p2="37", t3="5", p3="30",
                     lv=True, lv_r="39", lv_s="41", lv_b="45", son=True, son_v="43")
@@ -29,9 +32,21 @@ def fmt(v):
     return ("%.1f" % v) if isinstance(v, float) else str(v)
 
 
-def stock_fields(key):
-    """Every field at the stock value of build `key`, every option off."""
+def code_ud(text):
+    """The unlock code in the engine's letters: + or u = level up, - or d = level down. The app
+    shows + and -; the command line gets u and d, so a code that starts with - stays an option
+    value."""
+    t = text.strip().lower()
+    for ch in "\u2212\u2013\u2014":    # minus sign and dashes that some keyboards or pastes give
+        t = t.replace(ch, "-")
+    return t.replace("+", "u").replace("-", "d")
+
+
+def stock_fields(key, labels=None):
+    """Every field at the stock value of build `key`, every option off. The label text fields
+    show `labels` (the opened file's texts) or else the build's stock texts."""
     s = pt.stock_values(key)
+    lab = list(labels) if labels else s["labels"]
     t = s["charge_steps"].replace(":", ",").split(",")
     return dict(
         unlock=False, code=CODE_DEFAULT, thr_cap="4.0", ulim="99.0", gap="3.0", fb=True,
@@ -42,7 +57,8 @@ def stock_fields(key):
         thr_lvl=False, thr_lvl_v=s["thr_levels"], gain=False, gain_v=s["pas_gain"],
         pmax=False, pmax_v=s["pas_max"], sw=False, sw_v=s["start_cap"],
         swl=False, swl_v=fmt(s["start_s"] if s["start_s"] is not None else 0.0),
-        pa=False, pa_deg=str(s["pa_deg"]), pa_amps=fmt(s["pa_amps"]) if s["pa_amps"] else "")
+        pa=False, pa_deg=str(s["pa_deg"]), pa_amps=fmt(s["pa_amps"]) if s["pa_amps"] else "",
+        lab_sw=False, lab_sw_v=lab[0], lab_hw=False, lab_hw_v=lab[1], lab_md=False, lab_md_v=lab[2])
 
 
 class App(ttk.Frame):
@@ -51,6 +67,7 @@ class App(ttk.Frame):
         self.root = root
         self.inp = None
         self.key = None
+        self.labels = None               # the opened file's label texts
         self.v = {}
         for k, val in stock_fields("m600").items():
             self.v[k] = tk.BooleanVar(value=val) if isinstance(val, bool) else tk.StringVar(value=val)
@@ -100,7 +117,7 @@ class App(ttk.Frame):
         self.nb.add(u, text=self.TABS[0])
         u.columnconfigure(0, pad=10)
         self._check(u, "unlock", "Enable (every switch-on starts locked)").grid(row=0, column=0, columnspan=3, sticky="w")
-        ttk.Label(u, text="Code (u = up, d = down)").grid(row=1, column=0, sticky="w")
+        ttk.Label(u, text="Code (+ = up, - = down)").grid(row=1, column=0, sticky="w")
         self._entry(u, "code", 20).grid(row=1, column=1, columnspan=2, sticky="w")
         self.code_hint = ttk.Label(u, text="", foreground=GREY, wraplength=760)
         self.code_hint.grid(row=2, column=0, columnspan=3, sticky="w")
@@ -211,6 +228,22 @@ class App(ttk.Frame):
         self.pa_warn = tk.Label(a, fg=RED, justify="left", wraplength=780, text=self.PA_RISK)
         self.pa_warn.grid(row=pr + 2, column=0, columnspan=2, sticky="w")
 
+        # Label texts (what BESST shows)
+        lt = ttk.Frame(self.nb, padding=10)
+        self.nb.add(lt, text=self.TABS[3])
+        ttk.Label(lt, text="Texts BESST shows for the motor. Nothing else in the firmware uses them.",
+                  foreground=GREY).grid(row=0, column=0, columnspan=3, sticky="w", pady=(0, 4))
+        self.lab_hint = {}
+        for r, (flag, val, _) in enumerate(LABEL_ROWS, 1):
+            self.row_lbl[flag] = self._check(lt, flag, "")
+            self.row_lbl[flag].grid(row=r, column=0, sticky="w")
+            self.row_entry[flag] = self._entry(lt, val, 28)
+            self.row_entry[flag].grid(row=r, column=1, sticky="w", padx=6)
+            self.lab_hint[flag] = ttk.Label(lt, text="", foreground=GREY)
+            self.lab_hint[flag].grid(row=r, column=2, sticky="w")
+        ttk.Label(lt, text=self.LABEL_NOTE, foreground=GREY, wraplength=780, justify="left").grid(
+            row=len(LABEL_ROWS) + 1, column=0, columnspan=3, sticky="w", pady=(6, 0))
+
         # What Generate will change, across all tabs
         self.summary_lbl = ttk.Label(self, text="", wraplength=820)
         self.summary_lbl.grid(row=3, column=0, columnspan=2, sticky="w")
@@ -240,7 +273,7 @@ class App(ttk.Frame):
         self.log.tag_configure("err", foreground=RED)
         self.log.tag_configure("ok", foreground=GREEN)
 
-    TABS = ("Key-code unlock", "Battery", "Power and assist")
+    TABS = ("Key-code unlock", "Battery", "Power and assist", "Labels")
     # option -> (words for the summary, tab index)
     OPT_INFO = {"--unlock": ("key-code unlock", 0), "--charge-steps": ("charge derate steps", 1),
                 "--battery-derate": ("charge derate", 1), "--low-voltage-cut": ("low-voltage cut", 1),
@@ -248,7 +281,13 @@ class App(ttk.Frame):
                 "--speed-cap-kmh": ("fixed speed limit", 2), "--throttle-level-pct": ("throttle levels", 2),
                 "--pas-level-gain": ("pedal-assist gain", 2), "--pas-level-max-pct": ("pedal-assist max", 2),
                 "--start-window-max-pct": ("start-window cap", 2), "--start-window-s": ("start-window length", 2),
-                "--phase-advance-deg": ("PHASE ADVANCE (risky)", 2)}
+                "--phase-advance-deg": ("PHASE ADVANCE (risky)", 2),
+                "--label-sw": ("software version text", 3), "--label-hw": ("hardware version text", 3),
+                "--label-model": ("model text", 3)}
+    LABEL_NOTE = ("The firmware always sends each text at its stock length, so a field takes up to that many "
+                  "plain ASCII characters and shorter text is padded with spaces. Off keeps the opened file's "
+                  "text. The serial number and customer number are not in the firmware file. Untested: BESST "
+                  "may look at the hardware version and model when it offers updates.")
 
     PA_RISK = ("Risky: too much advance makes the motor hotter and weaker past its best point, can push "
                "voltage up at high revs, and can run rough. Leave off unless you know you need it.")
@@ -258,6 +297,9 @@ class App(ttk.Frame):
         self.v["unlock"].trace_add("write", lambda *a: self.update_size_note())
         self.v["sw"].trace_add("write", lambda *a: self.sw_ticked())
         self.v["sw_v"].trace_add("write", lambda *a: self.update_size_note())
+        for flag, val, _ in LABEL_ROWS:
+            for k in (flag, val):
+                self.v[k].trace_add("write", lambda *a: self.update_label_hints())
         for var in self.v.values():
             var.trace_add("write", lambda *a: self.update_summary())
         self.update_hint()
@@ -291,7 +333,7 @@ class App(ttk.Frame):
 
     def update_summary(self):
         """Show which changes Generate will write, and mark the tabs that hold them."""
-        opts = self.options() if self.key else []
+        opts = [o.split("=", 1)[0] for o in self.options()] if self.key else []
         hit = [self.OPT_INFO[o] for o in opts if o in self.OPT_INFO]
         tabs = {t for _, t in hit}
         for i, name in enumerate(self.TABS):
@@ -305,9 +347,9 @@ class App(ttk.Frame):
         self.summary_lbl.configure(text=text, foreground=col)
 
     def update_hint(self):
-        code = self.v["code"].get().strip().lower()
+        code = code_ud(self.v["code"].get())
         if not code or any(c not in "ud" for c in code):
-            self.code_hint.configure(text="Use only u and d", foreground=RED)
+            self.code_hint.configure(text="Use only + and -", foreground=RED)
             return
         lv, lo, hi = 0, 0, 0
         for c in code:
@@ -324,6 +366,21 @@ class App(ttk.Frame):
                      % (len(code), " or ".join(map(str, starts)) if len(starts) <= 2
                         else "%d to %d" % (starts[0], starts[-1])),
                 foreground=GREY if 1 in starts else AMBER)
+
+    def update_label_hints(self):
+        """Characters used of each text's fixed length, or why the text can't be used."""
+        if not self.key:
+            return
+        for (flag, val, _), n in zip(LABEL_ROWS, pt.stock_values(self.key)["label_max"]):
+            text = self.v[val].get().rstrip()
+            bad = pt.label_problem(text, n)
+            if bad:
+                msg = bad
+            elif len(text) < n:
+                msg = "%d of %d (+%d space%s)" % (len(text), n, n - len(text), "s" if n - len(text) > 1 else "")
+            else:
+                msg = "%d of %d" % (n, n)
+            self.lab_hint[flag].configure(text=msg, foreground=RED if bad and self.v[flag].get() else GREY)
 
     def sw_ticked(self):
         """Ticking the start-window cap while it still shows the stock 100s fills in the max
@@ -369,11 +426,11 @@ class App(ttk.Frame):
 
     def set_stock(self):
         if self.key:
-            self.apply_fields(stock_fields(self.key))
+            self.apply_fields(stock_fields(self.key, self.labels))
 
     def set_owner(self):
         if self.key == "m600":
-            self.apply_fields(dict(stock_fields(self.key), **OWNER_PRESET))
+            self.apply_fields(dict(stock_fields(self.key, self.labels), **OWNER_PRESET))
             self.write("Loaded the owner's M600 48 V build: unlock, charge steps 15:74,10:37,5:30, "
                        "low-voltage cut 39/41/45 V, switch-on 43 V.")
 
@@ -398,6 +455,10 @@ class App(ttk.Frame):
                  "normal riding, as on M500 48 V." if s["start_window"] else
                  "Start window: not available on this build: " + s["start_note"] + ".")
         self.derate_note.configure(text="" if s["derate"] else "Not available on this build: " + s["derate_note"])
+        for (flag, _, _), what, text in zip(LABEL_ROWS, ("Software version", "Hardware version", "Model"),
+                                            s["labels"]):
+            self.row_lbl[flag].configure(text="%s (stock %s)" % (what, text))
+        self.update_label_hints()
         if s["pa"]:
             self.pa_amps_hint.configure(text="A (stock 15 deg at %.1f A)" % s["pa_amps"])
             self.pa_warn.configure(text=self.PA_RISK)
@@ -424,6 +485,7 @@ class App(ttk.Frame):
     def load(self, path):
         self.inp = None
         self.key = None
+        self.labels = None
         self.gen_btn.configure(state="disabled")
         self._set_enabled(False)
         self.path_lbl.configure(text=path)
@@ -438,15 +500,15 @@ class App(ttk.Frame):
         info = pt.identify(d)
         kind = info["kind"]
         if kind in ("stock", "custom", "label"):
-            self.inp, self.key = path, info["key"]
+            self.inp, self.key, self.labels = path, info["key"], info["labels"]
             name = info["name"]
             text = {"stock": "unmodified stock %s (%s bytes)" % (name, format(len(d), ",")),
                     "custom": "%s, %s" % (name, info["note"]),
                     "label": "%s with an edited identification label; the code is stock" % name}[kind]
             self.status_lbl.configure(text="OK: " + text, foreground=GREEN)
             if kind != "stock":
-                self.label_lbl.configure(text="Label (kept in the output): " + " | ".join(info["labels"]))
-            self.apply_fields(stock_fields(self.key))
+                self.label_lbl.configure(text="Label in this file: " + " | ".join(info["labels"]))
+            self.apply_fields(stock_fields(self.key, self.labels))
             self.refresh_texts()
             self._set_enabled(True)
             self.update_size_note()
@@ -470,7 +532,7 @@ class App(ttk.Frame):
         m = pt.MODELS[self.key]
         o = []
         if self.v["unlock"].get():
-            o += ["--unlock", "--unlock-code", g("code"), "--throttle-cap-kmh", g("thr_cap"),
+            o += ["--unlock", "--unlock-code", code_ud(g("code")), "--throttle-cap-kmh", g("thr_cap"),
                   "--unlock-limit-kmh", g("ulim"), "--unlock-gap-s", g("gap")]
             if not self.v["fb"].get():
                 o.append("--no-unlock-display")
@@ -501,6 +563,9 @@ class App(ttk.Frame):
                 same = False
             if not same:                 # the stock current is a mov.w; rewrite it only when it changes
                 o += ["--phase-advance-amps", g("pa_amps")]
+        for flag, val, opt in LABEL_ROWS:    # "=" keeps a text that starts with - a value
+            if self.v[flag].get():
+                o.append(opt + "=" + self.v[val].get().rstrip())
         return o
 
     def confirm(self, opts):

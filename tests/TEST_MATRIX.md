@@ -45,7 +45,7 @@ Every row runs for m600, m643, m636, m500, m543 and m536 (ID prefix `M600-`, `M6
 | R2 | Round trip | stock charge steps -> byte-identical (builds with charge derate) | engine |
 | R3 | Round trip | stock switch-on volts -> byte-identical | engine |
 | R4 | Round trip | stock low-voltage volts change only the switch-on byte, plus the second voltage record on 36 V builds and the charge estimate's 0 % point where it differs from the riding cut; estimate is 0 % at the riding cut | emulator |
-| R5 | Refusals | 28-29 invalid option sets refused (out-of-range current, volts, codes, levels, unlock + fixed speed, ...) | engine |
+| R5 | Refusals | 47-48 invalid option sets refused (out-of-range current, volts, codes, levels, unlock + fixed speed, label texts too long / blank / not ASCII, ...) | engine |
 | R6-R7 | Family | `--family` of the other family refuses and names the right one; own family accepts | engine |
 | I1-I2 | Inputs | a label-edited copy is accepted; its patch equals the stock patch with the label kept | engine |
 | I3 | Inputs | one changed code byte -> refused | engine |
@@ -61,6 +61,7 @@ Every row runs for m600, m643, m636, m500, m543 and m536 (ID prefix `M600-`, `M6
 | U2 | Unlock | the suite again for codes uuuddd, ddduuu, ududud with cap 2.5 km/h and limit 45 km/h | emulator |
 | U3 | Unlock | stored config block ULK3 decodes to the requested values | engine |
 | U4 | Unlock | size with unlock vs the largest official image (74,994 B); M500 48 V is 482 B over | engine |
+| U5 | Unlock | codes written with + and - (`+++---`, `---+++`, `+-+-+-`, `++++----++++----`) build the same files as their u/d forms | engine |
 | B0 | Battery | emulator on stock: cut / back-on thresholds = stored records | emulator |
 | B1 | Battery | new rest / riding / back-on volts land on the nearest count | emulator |
 | B2 | Battery | riding cut per cell above the 2.5 V cell minimum | cell datasheets |
@@ -86,6 +87,14 @@ Every row runs for m600, m643, m636, m500, m543 and m536 (ID prefix `M600-`, `M6
 | W8 | Start window | `--start-window-s 0.1 / 1.5 / 5`: only the compare changes; 10 / 150 / 500 ticks; riding unchanged | emulator, bytes |
 | W9 | Start window | `--start-window-s 0`: only the idle byte changes (the M500 48 V byte), no window, riding unchanged | emulator, bytes |
 | W10 | Start window | length 2 s with the cap 20..90: 200 ticks, capped per level | emulator |
+| T1 | Label texts | stock label = `LABEL_STOCK`; each text fills its reply length exactly (`movs r0,#N` at `LABEL_SEND`: 20/18/22, model 14 on m500/m543), rest of each 64-byte field zero | image |
+| T2 | Label texts | only the BESST replies read the label: the only pc-relative loads into it are +0 and +8 of each field | image |
+| T3 | Label texts | emulated replies on stock: `0x6001` / `0x6000` / `0x6002` send the three texts with their fixed total | emulator |
+| T4 | Label texts | the stock texts written back leave the file byte-identical | bytes |
+| T5 | Label texts | full-length new texts: only the text bytes change; the replies send them; the output opens as a label-edited copy | emulator, bytes |
+| T6 | Label texts | short texts are padded with spaces; the replies send text + spaces with the same total | emulator |
+| T7 | Label texts | one text alone changes only its field; `--label-model=-Q` (text starting with -) works | bytes |
+| T8 | Label texts | why the length is fixed: a 7-character text written straight in crashes the emulated reply, a 21-character one announces 18 but sends 21 | emulator |
 
 M543 has no charge-derate (restructured) or phase-advance stage, so R2, C3 and B6-B9
 do not run for it, and the engine refuses those options there.
@@ -98,6 +107,7 @@ do not run for it, and the engine refuses those options there.
 | CUST-2 | Custom | it differs from stock 46.7 only inside the identification label |
 | CUST-3 | Custom | five option sets (incl. the owner's build): output = stock output with the custom label kept |
 | CUST-4 | Custom | unlock emulator suite on the patched custom file |
+| CUST-5 | Custom | the stock texts written into the custom file give back the official stock file (its texts have the stock lengths) |
 
 ## Window (tests/test_gui.py)
 
@@ -112,7 +122,12 @@ Each output is compared with the engine run on the same input with options writt
 | owner-btn | "My M600 48 V build" enabled only on M600 48 V files |
 | fields | fields reset to the opened build's stock values |
 | derate-ui, pa-ui, derate-note | charge-derate and phase-advance controls disabled (with a note) where the build has none |
-| summary-* | change summary and tab `*` markers follow the fields; All stock clears them |
+| summary-* | change summary and tab `*` markers (four tabs) follow the fields; All stock clears them |
+| label-ui | label rows off, showing the opened file's texts; captions name the build's stock texts; hints count the fixed length |
+| label-hint, label-pad, label-reset | a too long text turns its hint red and the summary and Labels tab show it; a short text says how many spaces pad it; All stock puts the file's texts back |
+| code-default, code-bad-hint | the unlock code shows `++++----++++----` with a 16-press hint; another letter says "Use only + and -" |
+| unlock-plusminus, unlock-mixed | `-+-+-+` and ` ++U-d− ` (mixed forms, a Unicode minus) = the engine with `dududu` / `uuuddd` |
+| label-sw, label-hw-short, label-model-dash, label-trailing, label-all-stock | label texts = engine (full length, short, starting with -, trailing spaces trimmed, all three stock texts) |
 | stock, stock-box | stock fields write a byte-identical copy and show the success box |
 | unlock-*, low-voltage, switch-on, current, speed-cap, thr-levels, pas-gain, pas-max, derate-* | each option alone = the engine with the same option |
 | *-size, *-sizebox, size-no, size-note | unlock size as predicted; the size confirmation appears only on M500 48 V, and "No" writes nothing |
@@ -122,7 +137,7 @@ Each output is compared with the engine run on the same input with options writt
 | start-cap, start-len, start-off, start-both | cap, length 1.5 s, length 0 and both together = engine |
 | sw-size-no, sw-size-note, sw-size-yes | M500 43 V unlock + cap (75,032 B) asks the size question; "No" writes nothing; the note names the cap; "Yes" = engine |
 | bad-start-* | length 5.5 s, length 1.25 s, length 0 with the cap, cap 101 %, cap `inf` / `1e309`: error box, nothing written |
-| bad-* | throttle cap 9, bad code, non-number amps, amps over the maximum, 10 V cut, unlock + fixed speed, three levels: error box, nothing written |
+| bad-* | throttle cap 9, bad code, a two-press code, non-number amps, amps over the maximum, 10 V cut, unlock + fixed speed, three levels, label text too long / blank / not ASCII: error box, nothing written |
 | combo | everything the build supports at once = engine |
 | owner | owner preset = engine owner build (sha256 e3484203... on stock 46.7) |
 | cust/owner-label, cust/owner-keeps | owner build of the custom file differs from stock's only in the label, and keeps the custom label |

@@ -59,7 +59,7 @@ The file itself picks the build: size, header and the 16-byte current-sense tabl
 | What you open | Result |
 |---|---|
 | An official stock file | accepted |
-| A stock file whose identification label was edited (three 64-byte text strings), such as the owner's custom M600 48 V file | accepted; the label is kept in the output and never changed |
+| A stock file whose identification label was edited (three 64-byte text strings), such as the owner's custom M600 48 V file | accepted; the label is kept in the output unless you set new label texts |
 | Any other change outside the label | refused ("not stock") |
 | A file that is already patched | refused: open the original instead |
 | Anything else (other versions, boot3.0, M510, display firmware) | refused, with the list of supported files |
@@ -74,9 +74,16 @@ file onto the exe.
 
 1. **Open firmware...** and pick a stock file (or your label-edited copy). The status
    line says which build it is; the fields switch to that build's stock values.
-2. Set options on the three tabs: **Key-code unlock**, **Battery**, **Power and
-   assist**. A tab with a change shows `*`, and the line above the buttons lists every
-   change Generate will write.
+2. Set options on the four tabs: **Key-code unlock**, **Battery**, **Power and
+   assist**, **Labels**. A tab with a change shows `*`, and the line above the buttons
+   lists every change Generate will write.
+   - The unlock code is written with **+** (one level up) and **-** (one level down).
+   - **Labels** sets the three texts BESST shows: software version, hardware version
+     and model. Each row is off and shows the opened file's text; the caption shows
+     the stock text. The firmware always sends each text at its stock length (20, 18
+     and 22 characters; the model is 14 on M500 48/43 V), so a field takes up to that
+     many plain ASCII characters and shorter text is padded with spaces. Nothing else
+     in the firmware uses these texts.
    - **All stock** clears everything.
    - **My M600 48 V build** (M600 48 V files only) loads the owner's build: unlock,
      charge steps 15:74,10:37,5:30, low-voltage cut 39/41/45 V, switch-on 43 V.
@@ -98,7 +105,9 @@ python3 bafangpatch.py STOCK.bin OUT.bin [options]
 python3 bafangpatch.py -h             # every option with its limits
 ```
 
-The owner's M600 48 V build (add `--unlock-code` with your own u/d code):
+The owner's M600 48 V build (add `--unlock-code` with your own code, where + or u is
+one level up and - or d one level down; write `--unlock-code=-+...` when it starts
+with -):
 
 ```
 python3 bafangpatch.py IN.bin OUT-UNTESTED.bin --unlock --charge-steps 15:74,10:37,5:30 \
@@ -111,7 +120,10 @@ Options: `--unlock` (with `--unlock-code`, `--throttle-cap-kmh`, `--unlock-limit
 `--throttle-level-pct`, `--pas-level-gain`, `--pas-level-max-pct`,
 `--start-window-max-pct M1,..,M5` and `--start-window-s S` (the ~3 s start window after
 you start or resume pedalling: a cap per level, and its length 0-5 s, 0 = none; M600
-builds and M500 43 V only), `--phase-advance-deg`, `--phase-advance-amps`.
+builds and M500 43 V only), `--phase-advance-deg`, `--phase-advance-amps`,
+`--label-sw TEXT`, `--label-hw TEXT` and `--label-model TEXT` (the texts BESST shows: up
+to the stock text's length, shorter is padded with spaces; write `--label-sw=TEXT` when
+TEXT starts with -).
 `--family m600|m500` limits the engine to one motor family (not used by the combined app).
 
 ## Tests
