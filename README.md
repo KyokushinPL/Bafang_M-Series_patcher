@@ -111,8 +111,9 @@ file onto the exe.
      short for the full window, the pixel look uses a slim title line and a shorter log.
    - **Music.** On Windows the pixel look plays a quiet synthwave loop. The small
      buttons at the right of the tab row mute it (speaker) and make it quieter (-) or
-     louder (+), in five steps; it starts on step 2. Mute and the step are remembered
-     with the look. The classic look is silent.
+     louder (+), in five steps; it starts on step 2. The step only changes the music
+     (it doesn't touch any Windows volume), and changing it starts the loop again. Mute
+     and the step are remembered with the look. The classic look is silent.
 3. **Generate...** asks where to save, then writes the file. Phase advance asks for an
    extra confirmation; so does the unlock on M500 48 V (the file grows past the
    largest official image). Before anything else, Generate checks every ticked value

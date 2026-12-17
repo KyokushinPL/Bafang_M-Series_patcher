@@ -14,19 +14,25 @@ short for the window, the header turns into a slim title line and the log gets s
 The pixel look also plays background music (pixel/music.wav, an original synthwave loop
 from pixel/make_music.py) at a low volume, with mute, quieter and louder buttons at the
 right end of the tab row. It plays on Windows only (winsound); elsewhere the buttons work
-but stay silent. The Classic look is silent.
+but stay silent. The Classic look is silent. The level is in the sound itself: each level
+plays a copy of the loop scaled to it, so no Windows volume setting is touched.
 
 The look and the music settings are kept in look.json (in %APPDATA%\\BafangPatcher, or
 ~/.config/BafangPatcher elsewhere). Switching rebuilds the window and keeps the opened
 file, every field, the tab and the log. If the pictures or fonts can't be loaded, the
 window keeps the classic look (or falls back to the system fonts) and says so in the log.
 """
+import array
+import atexit
 import ctypes
 import ctypes.util
 import json
 import os
+import shutil
 import sys
+import tempfile
 import tkinter as tk
+import wave
 from tkinter import font as tkfont, ttk
 
 BASE = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))   # the exe unpacks here
@@ -88,24 +94,29 @@ def save_settings(path, settings):
 
 class Music:
     """The background music: pixel/music.wav looped by winsound, so Windows only (elsewhere,
-    or with no sound device, it stays silent). The volume is this process's wave-out volume,
-    the one the Windows volume mixer shows for the app."""
+    or with no sound device, it stays silent). The level is baked into the sound: level n
+    plays a copy of the loop with its samples scaled by VOLUMES[n - 1], written once per run
+    to a temporary folder. No Windows volume (the app's or anyone else's) is changed, and
+    the level heard is always the level shown. Changing the level starts the loop again."""
 
     def __init__(self):
         self.available = sys.platform == "win32"
         self.playing = False
+        self.level = None
+        self.folder = None
 
-    def play(self):
-        if self.playing or not self.available:
+    def play(self, level):
+        """Play the loop at `level` (1-5); a new level replaces the one playing."""
+        if not self.available or (self.playing and level == self.level):
             return
         try:
             import winsound
-            winsound.PlaySound(os.path.join(ART, "music.wav"), winsound.SND_FILENAME | winsound.SND_ASYNC
+            winsound.PlaySound(self.file(level), winsound.SND_FILENAME | winsound.SND_ASYNC
                                | winsound.SND_LOOP | winsound.SND_NODEFAULT)
-        except (ImportError, RuntimeError):
-            self.available = False
+        except (ImportError, RuntimeError, OSError, EOFError, wave.Error):
+            self.available = self.playing = False        # no sound device or no file: silent
             return
-        self.playing = True
+        self.playing, self.level = True, level
 
     def stop(self):
         if self.playing:
@@ -113,13 +124,39 @@ class Music:
             winsound.PlaySound(None, 0)
             self.playing = False
 
-    def volume(self, level):
-        if self.available:
-            v = int(0xFFFF * VOLUMES[level - 1])
-            try:
-                ctypes.windll.winmm.waveOutSetVolume(None, ctypes.c_uint32(v | v << 16))
-            except (AttributeError, OSError):
-                pass
+    def file(self, level):
+        """music.wav scaled to `level`; the full level is the file itself."""
+        src = os.path.join(ART, "music.wav")
+        if VOLUMES[level - 1] == 1.0:
+            return src
+        if self.folder is None:
+            self.folder = tempfile.mkdtemp(prefix="BafangPatcher-music-")
+            atexit.register(self.close)
+        path = os.path.join(self.folder, "level%d.wav" % level)
+        if not os.path.isfile(path):
+            with wave.open(src, "rb") as w:
+                params, frames = w.getparams(), w.readframes(w.getnframes())
+            if params.sampwidth != 2:
+                raise wave.Error("music.wav must be 16-bit")
+            pcm = array.array("h", frames)
+            if sys.byteorder == "big":
+                pcm.byteswap()
+            k = VOLUMES[level - 1]
+            pcm = array.array("h", [round(x * k) for x in pcm])
+            if sys.byteorder == "big":
+                pcm.byteswap()
+            with wave.open(path + ".part", "wb") as w:
+                w.setparams(params)
+                w.writeframes(pcm.tobytes())
+            os.replace(path + ".part", path)
+        return path
+
+    def close(self):
+        """Stop and remove the scaled copies (at exit)."""
+        self.stop()
+        if self.folder:
+            shutil.rmtree(self.folder, ignore_errors=True)
+            self.folder = None
 
 
 def load_fonts(root):
@@ -185,9 +222,8 @@ class Window:
         if look == "pixel":
             self._dress(self.app)
             self._hud(self.app)
-            self.music.volume(self.settings["volume"])
             if not self.settings["muted"]:
-                self.music.play()
+                self.music.play(self.settings["volume"])
         else:
             self.music.stop()
         self.app.look_btn = ttk.Button(self.app.stock_btn.master, command=self.switch,
@@ -242,15 +278,15 @@ class Window:
         if self.settings["muted"]:
             self.music.stop()
         else:
-            self.music.volume(self.settings["volume"])
-            self.music.play()
+            self.music.play(self.settings["volume"])
         self._show_music()
         save_settings(self.config, self.settings)
 
     def change_volume(self, step):
         """One level quieter (-1) or louder (+1), within levels 1-5; muted stays muted."""
         self.settings["volume"] = min(len(VOLUMES), max(1, self.settings["volume"] + step))
-        self.music.volume(self.settings["volume"])
+        if not self.settings["muted"]:
+            self.music.play(self.settings["volume"])
         self._show_music()
         save_settings(self.config, self.settings)
 
