@@ -1,5 +1,7 @@
 # Bafang M-Series patcher (M500 / M600)
 
+**You are using it at your own risk
+**
 One application that patches the controller firmware of all six supported Bafang
 M500 and M600 builds. Open a firmware file, pick options, press Generate. The
 window and the command line run the same engine, so every check and refusal is the
@@ -37,7 +39,7 @@ same in both.
 | m536 | M500 36 V (17.7) | CRX10NC3617i142017.7-28-2230-20200911.bin | 74,414 | 125441fb... |
 
 The stock files are in the public
-[Bafang_M500_M600](https://github.com/KyokushinPL/Bafang_M500_M600) repo under
+[Bafang_M500_M600](https://github.com/OpenSourceEBike/Bafang_M500_M600) repo under
 `Firmwares/Official/Motor` (M600: the "old bootloader" folder). Newer boot3.0 images
 (2023 and later) and the M510 are not supported.
 
