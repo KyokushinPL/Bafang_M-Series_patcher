@@ -29,6 +29,7 @@ same in both.
   addresses per build, derating, CAN, unlock design, verification status, decisions.
   **Read this before changing the engine.**
 - `.github/workflows/build.yml` — runs the tests and builds the Windows exe on GitHub.
+- `LICENSE` — the GPL-3.0 text (see [License](#license)).
 
 ## Supported firmware
 
@@ -178,3 +179,21 @@ the four blobs rebuild byte-identical to the copies embedded in `bafangpatch.py`
   Bafang_M500_M600 repo's `Firmwares/Readme.md`) are untested and not used.
 - Never flash without the stock file and a tested way back.
 - Never commit firmware files to this repo; `firmware/` is ignored by git.
+
+## License
+
+Copyright (C) 2026 KyokushinPL
+
+The code and documentation in this repository are free software under the
+**GNU General Public License, version 3 (GPL-3.0)**. The full text is in
+[`LICENSE`](LICENSE). In short: anyone may use, study, change and share it, but
+whoever shares a changed version must publish its source under the same license.
+
+- **Bafang firmware is not covered.** The stock firmware images belong to Bafang.
+  They are not part of this repository (`firmware/` is ignored by git), and this
+  license gives no rights to them or to the Bafang code inside a patched file.
+  This project is not made by, affiliated with or endorsed by Bafang.
+- **No warranty.** The tool and every file it writes are untested on a real bike and
+  come with no warranty of any kind (GPL-3.0 sections 15 and 16). Wrong settings can
+  damage the motor or the controller and can cause a crash. You use it at your own
+  risk and are responsible for what you flash and how you ride.
