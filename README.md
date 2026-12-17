@@ -13,6 +13,10 @@ same in both.
 
 > **Not all there has been tested. Modified firmware is succesfuly flashing, lock works, throttle adjustment works, test the rest.
 
+![The patcher window with a stock M600 48 V file open, on the Power and assist tab](docs/img/app_screenshot.png)
+
+*The window with a stock M600 48 V file open (Power and assist tab).*
+
 ## What's here
 
 - `bafanggui.pyw` — the window (tkinter). Built into `BafangPatcher.exe` for Windows.
