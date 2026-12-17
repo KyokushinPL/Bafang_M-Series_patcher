@@ -11,7 +11,11 @@ M500 and M600 builds. Open a firmware file, pick options, press Generate. The
 window and the command line run the same engine, so every check and refusal is the
 same in both.
 
-> **Not all there has been tested. Modified firmware is succesfuly flashing, lock works, throttle adjustment works, test the rest.
+> **Tested on one bike so far** (M500 motor with an M600 controller, firmware 46.7):
+> a patched file flashes; with the key-code unlock, unlocking turns the throttle on
+> and removes the speed limit, the code locks it again, and every power-up starts
+> locked with the stock limits. **Everything else is not tested on a bike yet:**
+> test the rest yourself, one option at a time, with the stock file ready.
 
 ![The patcher window with a stock M600 48 V file open, on the Power and assist tab](docs/img/app_screenshot.png)
 
@@ -176,7 +180,8 @@ whoever shares a changed version must publish its source under the same license.
   They are not part of this repository (`firmware/` is ignored by git), and this
   license gives no rights to them or to the Bafang code inside a patched file.
   This project is not made by, affiliated with or endorsed by Bafang.
-- **No warranty.** The tool and every file it writes are untested on a real bike and
-  come with no warranty of any kind (GPL-3.0 sections 15 and 16). Wrong settings can
+- **No warranty.** Apart from the few features named at the top, tried on one bike,
+  nothing the tool writes has been tested on a real bike. The tool and every file it
+  writes come with no warranty of any kind (GPL-3.0 sections 15 and 16). Wrong settings can
   damage the motor or the controller and can cause a crash. You use it at your own
   risk and are responsible for what you flash and how you ride.
