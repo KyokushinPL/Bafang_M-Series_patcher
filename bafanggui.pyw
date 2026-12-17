@@ -4,8 +4,9 @@ Open a firmware (the file picks the build), pick options, press Generate. The
 window calls the same bafangpatch.main() as the command line, so every check and
 refusal is the same. Accepted inputs: the six official stock files and copies of
 them whose identification label was edited (such as the owner's custom M600 48 V
-file). Nothing here has been tested on a bike. pixeltheme.py dresses the window in its
-pixel look (or the classic one, by its switch); the window works the same in both.
+file). Only some features have been tried on a bike (see the README). pixeltheme.py
+dresses the window in its pixel look (or the classic one, by its switch); the window works
+the same in both.
 """
 import collections
 import contextlib
@@ -240,8 +241,7 @@ class App(ttk.Frame):
         self._inputs = []
         self.entries = {}                # field -> its entry
         warn = ("Accepts the six official M500/M600 controller images (M600 48/43/36 V, M500 48/43/36 V) "
-                "and copies of them with an edited identification label. Not tested on a bike yet: keep "
-                "the stock file and a way to re-flash it ready.")
+                "and copies of them with an edited identification label. Keep the stock file for backup.")
         ttk.Label(self, text=warn, foreground=RED, wraplength=820).grid(
             row=0, column=0, columnspan=2, sticky="w", pady=(0, 8))
 
@@ -867,7 +867,7 @@ class App(ttk.Frame):
             stem = os.path.splitext(os.path.basename(self.inp))[0]
             out = filedialog.asksaveasfilename(
                 title="Save patched firmware as", defaultextension=".bin",
-                initialdir=os.path.dirname(self.inp), initialfile=stem + "-patched-UNTESTED.bin",
+                initialdir=os.path.dirname(self.inp), initialfile=stem + "-patched.bin",
                 filetypes=(("Firmware", "*.bin"),))
             if not out:
                 return False
@@ -902,8 +902,8 @@ class App(ttk.Frame):
         self.write("Written: %s (%d bytes, sha256 %s...)" % (out, len(data), hashlib.sha256(data).hexdigest()[:16]),
                    "ok")
         note = [l[6:] for l in text.splitlines() if l.startswith("note: ")]
-        messagebox.showinfo(APP_TITLE, "Patched firmware written:\n%s\n\n%sNot tested on a bike yet."
-                            % (out, (note[0] + ".\n\n") if note else ""))
+        messagebox.showinfo(APP_TITLE, "Patched firmware written:\n%s%s"
+                            % (out, ("\n\n" + note[0] + ".") if note else ""))
         return True
 
 

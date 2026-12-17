@@ -24,9 +24,9 @@ same in both.
 ## What's here
 
 - `bafanggui.pyw` — the window (tkinter). Built into `BafangPatcher.exe` for Windows.
-- `pixeltheme.py` and `pixel/` — the window's 90s pixel look: the pictures (drawn by
-  `pixel/make_art.py`), the two fonts it uses and its background music (composed by
-  `pixel/make_music.py`), with a switch back to the classic look.
+- `pixeltheme.py` and `pixel/` — the window's 90s pixel look: the pictures and the app's
+  icon (drawn by `pixel/make_art.py`), the two fonts it uses and its background music
+  (composed by `pixel/make_music.py`), with a switch back to the classic look.
 - `bafangpatch.py` — the patch engine and command line. One `MODELS` table holds every
   address for all six builds. Standard library only.
 - `emu/emulators.py` — runs the firmware's own battery, derate, pedal-assist and
@@ -161,7 +161,7 @@ the run's **Artifacts** (Actions tab). Locally on Windows:
 
 ```
 pip install pyinstaller
-pyinstaller --onefile --windowed --name BafangPatcher --add-data "pixel;pixel" bafanggui.pyw
+pyinstaller --onefile --windowed --name BafangPatcher --add-data "pixel;pixel" --icon pixel/icon.ico bafanggui.pyw
 ```
 
 The engine embeds the unlock blobs; the only data the exe needs is `pixel/` (the
