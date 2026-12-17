@@ -208,16 +208,16 @@ def read_settings(raw, key):
     fields, skipped, unused = {}, [], []
     for opt, on, used, words in SETTINGS_OPTIONS:
         val = vals.get(opt, stock[opt])
+        missing = [k for k in used if k not in vals] if val == on else []
+        if missing:                  # malformed whatever the build: checked before skipping an option
+            raise SettingsError('"%s" is on but %s missing: %s'
+                                % (opt, "values are" if len(missing) > 1 else "a value is", ", ".join(missing)))
         if val != stock[opt] and not option_available(key, opt):
             skipped.append(words)
             continue
         fields[opt] = val
         given = [k for k in used if k in vals]
         if val == on:
-            missing = [k for k in used if k not in vals]
-            if missing:
-                raise SettingsError('"%s" is on but %s missing: %s'
-                                    % (opt, "values are" if len(missing) > 1 else "a value is", ", ".join(missing)))
             fields.update((k, vals[k]) for k in given)
         else:
             unused += given
