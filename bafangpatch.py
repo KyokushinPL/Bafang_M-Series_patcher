@@ -1027,7 +1027,7 @@ def main(argv=None):
     print("wrote", a.out)
     if len(d) > LARGEST_OFFICIAL:
         print("note: %d bytes is %d more than the largest official image of this format (%d B); "
-              "whether the bootloader accepts it is untested"
+              "the bootloader might refuse a file this big"
               % (len(d), len(d) - LARGEST_OFFICIAL, LARGEST_OFFICIAL))
 
 

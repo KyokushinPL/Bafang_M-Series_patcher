@@ -11,19 +11,22 @@ M500 and M600 builds. Open a firmware file, pick options, press Generate. The
 window and the command line run the same engine, so every check and refusal is the
 same in both.
 
-> **Tested on one bike so far** (M500 motor with an M600 controller, firmware 46.7):
+> **Tested on the owner's bike** (M500 motor with an M600 controller, firmware 46.7):
 > a patched file flashes; with the key-code unlock, unlocking turns the throttle on
 > and removes the speed limit, the code locks it again, and every power-up starts
-> locked with the stock limits. **Everything else is not tested on a bike yet:**
-> test the rest yourself, one option at a time, with the stock file ready.
+> locked with the stock limits. The Windows app has been run on a real PC too.
+> Keep the stock file for backup and change one option at a time.
 
 ![The patcher window with a stock M600 48 V file open, on the Power and assist tab](docs/img/app_screenshot.png)
 
-*The window with a stock M600 48 V file open (Power and assist tab).*
+*The window with a stock M600 48 V file open (Power and assist tab), in its pixel look.*
 
 ## What's here
 
 - `bafanggui.pyw` — the window (tkinter). Built into `BafangPatcher.exe` for Windows.
+- `pixeltheme.py` and `pixel/` — the window's 90s pixel look: the pictures and the app's
+  icon (drawn by `pixel/make_art.py`), the two fonts it uses and its background music
+  (composed by `pixel/make_music.py`), with a switch back to the classic look.
 - `bafangpatch.py` — the patch engine and command line. One `MODELS` table holds every
   address for all six builds. Standard library only.
 - `emu/emulators.py` — runs the firmware's own battery, derate, pedal-assist and
@@ -110,6 +113,15 @@ file onto the exe.
      outside its limits turn red. A file the app can't read, or one with an option
      turned on but its values missing, changes nothing, and the app says why. Both
      buttons work once a firmware is open (the build sets the limits).
+   - **Classic look** switches the window to the plain system look, and **Pixel look**
+     back. The opened file, the fields, the tab and the log stay as they are, and the
+     choice is remembered (in `%APPDATA%\BafangPatcher\look.json`). On a screen too
+     short for the full window, the pixel look uses a slim title line and a shorter log.
+   - **Music.** On Windows the pixel look plays a quiet synthwave loop. The small
+     buttons at the right of the tab row mute it (speaker) and make it quieter (-) or
+     louder (+), in five steps; it starts on step 2. The step only changes the music
+     (it doesn't touch any Windows volume), and changing it starts the loop again. Mute
+     and the step are remembered with the look. The classic look is silent.
 3. **Generate...** asks where to save, then writes the file. Phase advance asks for an
    extra confirmation; so does the unlock on M500 48 V (the file grows past the
    largest official image). Before anything else, Generate checks every ticked value
@@ -135,7 +147,7 @@ level down; write `--unlock-code=-+...` when it starts with -) and a 20 A batter
 current limit:
 
 ```
-python3 bafangpatch.py IN.bin OUT-UNTESTED.bin --unlock --unlock-code CODE --current-amps 20
+python3 bafangpatch.py IN.bin OUT-patched.bin --unlock --unlock-code CODE --current-amps 20
 ```
 
 Options: `--unlock` (with `--unlock-code`, `--throttle-cap-kmh`, `--unlock-limit-kmh`,
@@ -157,10 +169,13 @@ the run's **Artifacts** (Actions tab). Locally on Windows:
 
 ```
 pip install pyinstaller
-pyinstaller --onefile --windowed --name BafangPatcher bafanggui.pyw
+pyinstaller --onefile --windowed --name BafangPatcher --add-data "pixel;pixel" --icon pixel/icon.ico bafanggui.pyw
 ```
 
-The engine embeds the unlock blobs, so the exe needs no data files.
+The engine embeds the unlock blobs; the only data the exe needs is `pixel/` (the
+pictures, fonts and music of the pixel look). `pixel/make_art.py` redraws the pictures
+(needs Pillow and the Press Start 2P font for the title) and `pixel/make_music.py`
+writes `pixel/music.wav` again (needs numpy); the app itself only loads the files.
 
 ## Rebuilding the unlock blob
 
@@ -188,6 +203,13 @@ whoever shares a changed version must publish its source under the same license.
   They are not part of this repository (`firmware/` is ignored by git), and this
   license gives no rights to them or to the Bafang code inside a patched file.
   This project is not made by, affiliated with or endorsed by Bafang.
+- **Fonts.** The pixel look uses VT323 (Copyright 2011, The VT323 Project Authors) and
+  Jersey 10 (Copyright 2023, The Soft Type Project Authors), both under the SIL Open
+  Font License 1.1, whose texts are next to them in `pixel/fonts/`. The title picture
+  was drawn with Press Start 2P (Copyright 2012, The Press Start 2P Project Authors,
+  SIL Open Font License 1.1). All pictures in `pixel/` and the music
+  (`pixel/music.wav`, composed note by note in `pixel/make_music.py`) are original and
+  under GPL-3.0 like the code.
 - **No warranty.** Apart from the few features named at the top, tried on one bike,
   nothing the tool writes has been tested on a real bike. The tool and every file it
   writes come with no warranty of any kind (GPL-3.0 sections 15 and 16). Wrong settings can
