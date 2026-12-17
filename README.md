@@ -98,8 +98,6 @@ file onto the exe.
      length does nothing. A ticked value below its minimum, or one that breaks a rule
      between fields (such as the at-rest cut below the riding cut), turns red.
    - **All stock** clears everything.
-   - **My M600 48 V build** (M600 48 V files only) loads the owner's build: unlock,
-     charge steps 15:74,10:37,5:30, low-voltage cut 39/41/45 V, switch-on 43 V.
 3. **Generate...** asks where to save, then writes the file. Phase advance asks for an
    extra confirmation; so does the unlock on M500 48 V (the file grows past the
    largest official image). Before anything else, Generate checks every ticked value
@@ -120,13 +118,12 @@ python3 bafangpatch.py STOCK.bin OUT.bin [options]
 python3 bafangpatch.py -h             # every option with its limits
 ```
 
-The owner's M600 48 V build (add `--unlock-code` with your own code, where + or u is
-one level up and - or d one level down; write `--unlock-code=-+...` when it starts
-with -):
+For example, the key-code unlock with your own code (+ or u is one level up, - or d one
+level down; write `--unlock-code=-+...` when it starts with -) and a 20 A battery
+current limit:
 
 ```
-python3 bafangpatch.py IN.bin OUT-UNTESTED.bin --unlock --charge-steps 15:74,10:37,5:30 \
-    --low-voltage-cut 39,41,45 --switch-on-empty 43
+python3 bafangpatch.py IN.bin OUT-UNTESTED.bin --unlock --unlock-code CODE --current-amps 20
 ```
 
 Options: `--unlock` (with `--unlock-code`, `--throttle-cap-kmh`, `--unlock-limit-kmh`,
