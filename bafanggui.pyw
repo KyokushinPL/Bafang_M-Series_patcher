@@ -6,10 +6,12 @@ refusal is the same. Accepted inputs: the six official stock files and copies of
 them whose identification label was edited (such as the owner's custom M600 48 V
 file). Nothing here has been tested on a bike.
 """
+import collections
 import contextlib
 import hashlib
 import io
 import os
+import re
 import shlex
 import sys
 import tkinter as tk
@@ -20,9 +22,27 @@ import bafangpatch as pt
 APP_TITLE = "Bafang M500 / M600 firmware patcher"
 RED, GREEN, GREY, AMBER = "#b00020", "#1b7a1b", "#555", "#b06000"
 CODE_DEFAULT = "++++----++++----"          # the engine's default uuuudddduuuudddd
+CODE_KEYS = "+-\u2212\u2013\u2014"         # + and -, and the minus sign and dashes some keyboards give
 # Label text rows: (tick, text field, option), in label order (software, hardware, model).
 LABEL_ROWS = (("lab_sw", "lab_sw_v", "--label-sw"), ("lab_hw", "lab_hw_v", "--label-hw"),
               ("lab_md", "lab_md_v", "--label-model"))
+# What a field takes. kind: "num" one number (decimal comma or dot), "list" 5 numbers with commas
+# between (dot decimals), "code" + and -, "text" plain ASCII. lo/hi: the value range (for code and
+# text, the length range); dec: decimals allowed (0 = whole numbers); unit: for messages.
+Rule = collections.namedtuple("Rule", "kind lo hi dec unit", defaults=(0, ""))
+# Field -> (name in messages, tab index)
+FIELD_INFO = dict(
+    code=("Unlock code", 0), thr_cap=("Locked throttle speed", 0), ulim=("Unlocked speed limit", 0),
+    gap=("Max pause between presses", 0),
+    t1=("Charge step 1, charge", 1), p1=("Charge step 1, power", 1), t2=("Charge step 2, charge", 1),
+    p2=("Charge step 2, power", 1), t3=("Charge step 3, charge", 1), p3=("Charge step 3, power", 1),
+    lv_r=("Low-voltage cut, riding", 1), lv_s=("Low-voltage cut, at rest", 1),
+    lv_b=("Low-voltage cut, back on", 1), son_v=("Switch-on voltage", 1),
+    amps_v=("Battery current limit", 2), spd_v=("Fixed speed limit", 2), thr_lvl_v=("Throttle cap per level", 2),
+    gain_v=("Pedal-assist gain per level", 2), pmax_v=("Pedal-assist max per level", 2),
+    sw_v=("Start-window cap per level", 2), swl_v=("Start-window length", 2),
+    pa_deg=("Phase advance angle", 2), pa_amps=("Phase advance current", 2),
+    lab_sw_v=("Software version text", 3), lab_hw_v=("Hardware version text", 3), lab_md_v=("Model text", 3))
 # The owner's current M600 48 V build (Dec 2026). Offered as a preset on M600 48 V files.
 OWNER_PRESET = dict(unlock=True, derate="steps", t1="15", p1="74", t2="10", p2="37", t3="5", p3="30",
                     lv=True, lv_r="39", lv_s="41", lv_b="45", son=True, son_v="43")
@@ -40,6 +60,114 @@ def code_ud(text):
     for ch in "\u2212\u2013\u2014":    # minus sign and dashes that some keyboards or pastes give
         t = t.replace(ch, "-")
     return t.replace("+", "u").replace("-", "d")
+
+
+def code_problem(text):
+    """Why `text` can't be an unlock code (as the patcher checks it), or None."""
+    code = code_ud(text)
+    if not code or any(c not in "ud" for c in code):
+        return "use only + and -"
+    if not 4 <= len(code) <= 16:
+        return "%d presses: need 4 to 16" % len(code)
+    lv = lo = hi = 0
+    for c in code:
+        lv += 1 if c == "u" else -1
+        lo, hi = min(lo, lv), max(hi, lv)
+    if hi - lo > 5:
+        return "needs more than 5 levels: shorten the up/down runs"
+    return None
+
+
+def field_rules(key):
+    """What each field takes on build `key`: the patcher's own limits (bafangpatch.main and
+    apply_unlock). Rules between fields (ordering, unlock speed above the throttle speed) are in
+    App.problems."""
+    s = pt.stock_values(key)
+    rl, rh, sh, bh, snl, snh = s["lv_limits"]
+    r = dict(code=Rule("code", 4, 16), thr_cap=Rule("num", 1.0, 4.0, 1, "km/h"),
+             ulim=Rule("num", 1.1, 300.0, 1, "km/h"), gap=Rule("num", 0.5, 25.5, 1, "s"),
+             lv_r=Rule("num", rl, rh, 2, "V"), lv_s=Rule("num", rl, sh, 2, "V"),
+             lv_b=Rule("num", rl + 1.0, bh, 2, "V"), son_v=Rule("num", snl, snh, 2, "V"),
+             amps_v=Rule("num", 5.0, s["current_max"], 2, "A"), spd_v=Rule("num", 0.1, 300.0, 1, "km/h"),
+             thr_lvl_v=Rule("list", 0, 100, 1, "%"), gain_v=Rule("list", 1, 60),
+             pmax_v=Rule("list", 0, 100, 1, "%"), sw_v=Rule("list", 0, 100, 1, "%"),
+             swl_v=Rule("num", 0, pt.START_WIN_MAX_S, 1, "s"),
+             pa_deg=Rule("num", 0, 25, 0, "deg"), pa_amps=Rule("num", 1.0, 60.0, 2, "A"))
+    for i in "123":
+        r["t" + i] = Rule("num", 1, 99, 0, "%")
+        r["p" + i] = Rule("num", 0, 100, 1, "%")
+    for (_, val, _), n in zip(LABEL_ROWS, s["label_max"]):
+        r[val] = Rule("text", 1, n)
+    return r
+
+
+def _num_parts(t, seps):
+    """(whole digits, separator, decimals) of a number text, or None if it has other characters.
+    `seps`: the decimal separators the field takes (a comma counts as a dot)."""
+    if "," in seps:
+        t = t.replace(",", ".")
+    m = re.fullmatch(r"([0-9]*)(\.?)([0-9]*)", t)
+    return m.groups() if m else None
+
+
+def _may_type_num(t, rule, seps):
+    p = _num_parts(t, seps)
+    if p is None:
+        return False
+    whole, sep, frac = p
+    width = len("%d" % rule.hi)          # whole digits of the maximum; one padding zero more (04.0, 0300)
+    if (sep and rule.dec == 0) or len(frac) > rule.dec or len(whole.lstrip("0")) > width or len(whole) > width + 1:
+        return False
+    return not (whole or frac) or float(whole + "." + (frac or "0")) <= rule.hi
+
+
+def may_type(text, rule):
+    """The typing filter: whether `text` may stand in a field while the rider types. Only the
+    characters the field takes, one decimal separator (comma or dot) where it takes decimals and
+    no more decimals, values or characters than it takes, nothing above its maximum. Below the
+    minimum is fine while typing (18 is typed through 1): the field turns red instead."""
+    if rule.kind == "text":
+        return len(text) <= rule.hi and all(" " <= c <= "~" for c in text)
+    if rule.kind == "code":
+        return len(text) <= rule.hi and all(c in CODE_KEYS for c in text)
+    if rule.kind == "list":
+        parts = text.split(",")
+        return len(parts) <= 5 and all(_may_type_num(p, rule, ".") for p in parts)
+    return _may_type_num(text, rule, ".,")
+
+
+def _num_problem(t, rule, seps):
+    p = _num_parts(t, seps)
+    if p is None or not (p[0] or p[2]):
+        return "not a number"
+    whole, sep, frac = p
+    if sep and rule.dec == 0:
+        return "whole numbers only"
+    if len(frac) > rule.dec:
+        return "at most %d decimal%s" % (rule.dec, "s" if rule.dec > 1 else "")
+    if not rule.lo <= float(whole + "." + (frac or "0")) <= rule.hi:
+        return "must be %g to %g%s" % (rule.lo, rule.hi, " " + rule.unit if rule.unit else "")
+    return None
+
+
+def value_problem(text, rule):
+    """Why a field's text is not a value the patcher takes (complete, within the field's
+    limits), or None. Reads the text as Generate sends it: number fields without the spaces
+    around them, lists without spaces, label texts without trailing spaces."""
+    if rule.kind == "text":
+        return pt.label_problem(text.rstrip(), rule.hi)
+    if rule.kind == "code":
+        return code_problem(text)
+    if rule.kind == "list":
+        parts = text.replace(" ", "").split(",")
+        if len(parts) != 5:
+            return "give 5 values (levels 1-5) with commas between"
+        for i, part in enumerate(parts, 1):
+            why = _num_problem(part, rule, ".")
+            if why:
+                return "level %d: %s" % (i, why)
+        return None
+    return _num_problem(text.strip(), rule, ".,")
 
 
 def stock_fields(key, labels=None):
@@ -68,9 +196,11 @@ class App(ttk.Frame):
         self.inp = None
         self.key = None
         self.labels = None               # the opened file's label texts
+        self._rules = {}                 # build -> field_rules(build)
         self.v = {}
         for k, val in stock_fields("m600").items():
             self.v[k] = tk.BooleanVar(value=val) if isinstance(val, bool) else tk.StringVar(value=val)
+        ttk.Style(root).configure("Bad.TEntry", foreground=RED)     # a used value the patcher refuses
         self._build()
         self._wire()
         self.grid(sticky="nsew")
@@ -80,8 +210,13 @@ class App(ttk.Frame):
 
     # ---------- layout ----------
     def _entry(self, parent, key, width=6):
-        e = ttk.Entry(parent, textvariable=self.v[key], width=width)
+        """An entry for field `key`, with the typing filter (see may_type)."""
+        vcmd = (self.register(lambda action, text, k=key: self._typing(k, action, text)), "%d", "%P")
+        e = ttk.Entry(parent, textvariable=self.v[key], width=width, validate="key", validatecommand=vcmd)
+        e.bind("<KeyPress>", lambda ev, k=key: self._over_selection(k, ev.char if ev.char.isprintable() else ""))
+        e.bind("<<Paste>>", lambda ev, k=key: self._over_selection(k, self._clipboard()))
         self._inputs.append(e)
+        self.entries[key] = e
         return e
 
     def _check(self, parent, key, text):
@@ -91,6 +226,7 @@ class App(ttk.Frame):
 
     def _build(self):
         self._inputs = []
+        self.entries = {}                # field -> its entry
         warn = ("Accepts the six official M500/M600 controller images (M600 48/43/36 V, M500 48/43/36 V) "
                 "and copies of them with an edited identification label. Not tested on a bike yet: keep "
                 "the stock file and a way to re-flash it ready.")
@@ -123,13 +259,13 @@ class App(ttk.Frame):
         self.code_hint.grid(row=2, column=0, columnspan=3, sticky="w")
         ttk.Label(u, text="Locked throttle: full up to").grid(row=3, column=0, sticky="w")
         self._entry(u, "thr_cap").grid(row=3, column=1, sticky="w")
-        ttk.Label(u, text="km/h (max 4.0)").grid(row=3, column=2, sticky="w")
+        ttk.Label(u, text="km/h (1.0-4.0)").grid(row=3, column=2, sticky="w")
         ttk.Label(u, text="Unlocked speed limit").grid(row=4, column=0, sticky="w")
         self._entry(u, "ulim").grid(row=4, column=1, sticky="w")
-        ttk.Label(u, text="km/h").grid(row=4, column=2, sticky="w")
+        ttk.Label(u, text="km/h (above the locked speed, up to 300)").grid(row=4, column=2, sticky="w")
         ttk.Label(u, text="Max pause between presses").grid(row=5, column=0, sticky="w")
         self._entry(u, "gap").grid(row=5, column=1, sticky="w")
-        ttk.Label(u, text="s").grid(row=5, column=2, sticky="w")
+        ttk.Label(u, text="s (0.5-25.5)").grid(row=5, column=2, sticky="w")
         self._check(u, "fb", "Show the active limit on the display").grid(row=6, column=0, columnspan=3, sticky="w")
         self.size_lbl = ttk.Label(u, text="", foreground=AMBER, wraplength=760)
         self.size_lbl.grid(row=7, column=0, columnspan=3, sticky="w", pady=(4, 0))
@@ -139,7 +275,8 @@ class App(ttk.Frame):
         self.nb.add(b, text=self.TABS[1])
         ttk.Label(b, text="Charge derate (battery without Bafang data):").grid(row=0, column=0, columnspan=6, sticky="w")
         self.derate_btns = []
-        rb = ttk.Radiobutton(b, text="Custom steps (charge % -> power %):", value="steps", variable=self.v["derate"])
+        rb = ttk.Radiobutton(b, text="Custom steps (charge % -> power %; charge 99 to 1, falling; power 0-100):",
+                             value="steps", variable=self.v["derate"])
         rb.grid(row=1, column=0, columnspan=6, sticky="w")
         self.derate_btns.append(rb)
         steps = ttk.Frame(b)
@@ -189,6 +326,7 @@ class App(ttk.Frame):
         # Power and assist
         a = ttk.Frame(self.nb, padding=10)
         self.nb.add(a, text=self.TABS[2])
+        a.columnconfigure(1, weight=1)       # wide notes below widen the entry column, not the captions
         ttk.Label(a, text="Leave these off unless you know you need them.", foreground=GREY).grid(
             row=0, column=0, columnspan=2, sticky="w", pady=(0, 4))
         self.row_lbl, self.row_entry = {}, {}
@@ -201,22 +339,22 @@ class App(ttk.Frame):
             self.row_entry[flag].grid(row=r, column=1, sticky="w", padx=6)
         self.row_lbl["amps"].configure(text="Battery current limit (A)")
         self.row_lbl["spd"].configure(text="Fixed speed limit (km/h, 0.1-300; not with unlock)")
-        self.row_lbl["thr_lvl"].configure(text="Throttle cap per level 1-5 (%, stock 40,55,70,85,100)")
+        self.row_lbl["thr_lvl"].configure(text="Throttle cap per level 1-5 (%, 0-100, stock 40,55,70,85,100)")
         self.row_lbl["gain"].configure(text="Pedal-assist gain per level 1-5 (1-60, stock 7,9,11,13,15)")
-        self.row_lbl["pmax"].configure(text="Pedal-assist max per level 1-5 (%, stock 35,55,76,88,100)")
-        self.row_lbl["sw"].configure(text="Start-window cap per level 1-5 (%, stock 100,100,100,100,100)")
+        self.row_lbl["pmax"].configure(text="Pedal-assist max per level 1-5 (%, 0-100, stock 35,55,76,88,100)")
+        self.row_lbl["sw"].configure(text="Start-window cap per level 1-5 (%, 0-100, stock 100,100,100,100,100)")
         self.sw_hint = ttk.Label(a, text="", foreground=GREY, wraplength=760)
         self.sw_hint.grid(row=len(rows) + 1, column=0, columnspan=2, sticky="w", padx=(22, 0))
 
         # Phase advance: risky, drawn in red with its own warning and a confirm on Generate
         pr = len(rows) + 2
         ttk.Separator(a).grid(row=pr, column=0, columnspan=2, sticky="ew", pady=6)
-        self.pa_check = tk.Checkbutton(a, text="RISKY CHANGE - motor phase advance", variable=self.v["pa"],
+        paf = ttk.Frame(a)                   # one line across both columns: tick, then the values
+        paf.grid(row=pr + 1, column=0, columnspan=2, sticky="w")
+        self.pa_check = tk.Checkbutton(paf, text="RISKY CHANGE - motor phase advance", variable=self.v["pa"],
                                        fg=RED, activeforeground=RED)
         self._inputs.append(self.pa_check)
-        self.pa_check.grid(row=pr + 1, column=0, sticky="w")
-        paf = ttk.Frame(a)
-        paf.grid(row=pr + 1, column=1, sticky="w", padx=6)
+        self.pa_check.pack(side="left", padx=(0, 12))
         ttk.Label(paf, text="max").pack(side="left")
         self.pa_entries = [self._entry(paf, "pa_deg", 4)]
         self.pa_entries[0].pack(side="left")
@@ -331,41 +469,140 @@ class App(ttk.Frame):
         self.owner_btn.configure(state="normal" if on and self.key == "m600" else "disabled")
         self.update_summary()
 
+    # ---------- field checks ----------
+    def rules(self):
+        """field_rules of the opened build."""
+        if self.key not in self._rules:
+            self._rules[self.key] = field_rules(self.key)
+        return self._rules[self.key]
+
+    def _typing(self, key, action, text):
+        """Tk key validation of field `key`: `text` is the field as the key or paste would leave
+        it. Deleting (action 0) is always allowed, so no field can trap the rider."""
+        if action != "1" or not self.key:
+            return True
+        try:
+            return may_type(text, self.rules()[key])
+        except Exception:           # a filter bug must never block typing; Generate still checks
+            return True
+
+    def _over_selection(self, key, s):
+        """A key or paste `s` over selected text: Tk deletes the selection and then inserts,
+        checking each step on its own, so a refused key would still wipe the selection. Check
+        the whole change first; "break" stops it and keeps the text."""
+        e = self.entries[key]
+        if not s or not self.key or not e.selection_present():
+            return None
+        text, a, b = e.get(), e.index("sel.first"), e.index("sel.last")
+        try:
+            return None if may_type(text[:a] + s + text[b:], self.rules()[key]) else "break"
+        except Exception:
+            return None
+
+    def _clipboard(self):
+        try:
+            return self.clipboard_get()
+        except tk.TclError:
+            return ""
+
+    def used_fields(self):
+        """The fields that the ticked options send to the patcher (as options() reads them)."""
+        m = pt.MODELS[self.key]
+        on = lambda k: self.v[k].get()
+        f = []
+        if on("unlock"):
+            f += ["code", "thr_cap", "ulim", "gap"]
+        if m["DERATE_OK"] and on("derate") == "steps":
+            f += ["t1", "p1", "t2", "p2", "t3", "p3"]
+        if on("lv"):
+            f += ["lv_r", "lv_s", "lv_b"]
+        if on("son"):
+            f.append("son_v")
+        f += [flag + "_v" for flag in ("amps", "spd", "thr_lvl", "gain", "pmax") if on(flag)]
+        if m["START_CAP"] is not None and on("sw"):
+            f.append("sw_v")
+        if m["START_WIN"] is not None and on("swl"):
+            f.append("swl_v")
+        if m["PA_OK"] and on("pa"):
+            f += ["pa_deg", "pa_amps"]
+        return f + [val for flag, val, _ in LABEL_ROWS if on(flag)]
+
+    def problems(self):
+        """(field, why) for every value Generate would send that the patcher refuses: each used
+        field against its limits, then the rules between fields. Empty when all is fine."""
+        rules, used = self.rules(), self.used_fields()
+        out = [(k, value_problem(self.v[k].get(), rules[k])) for k in used]
+        out = [(k, why) for k, why in out if why]
+        bad = {k for k, _ in out}
+        fine = lambda *ks: all(k in used and k not in bad for k in ks)
+        num = lambda k: float(self.v[k].get().strip().replace(",", "."))
+        if fine("thr_cap", "ulim") and not round(num("thr_cap") * 10) < round(num("ulim") * 10):
+            out.append(("ulim", "must be above the locked throttle speed"))
+        if fine("t1", "t2", "t3") and not num("t1") > num("t2") > num("t3"):
+            out.append(("t2" if num("t1") <= num("t2") else "t3", "charge points must fall: step 1 > step 2 > step 3"))
+        if fine("lv_r", "lv_s") and not num("lv_r") <= num("lv_s"):
+            out.append(("lv_s", "must be at least the riding cut"))
+        if fine("lv_s", "lv_b") and not num("lv_s") + 1.0 <= num("lv_b"):
+            out.append(("lv_b", "must be at least 1 V above the at-rest cut"))
+        if fine("swl_v") and "sw_v" in used and round(num("swl_v") * 10) == 0:
+            out.append(("swl_v", "0 removes the start window, so the start-window cap would do nothing: untick one"))
+        if self.v["unlock"].get() and self.v["spd"].get():
+            out.append(("spd_v", "not with the key-code unlock (both set the speed limit): untick one"))
+        return out
+
+    def show_problems(self, bad):
+        """Tell why Generate stopped: the log and a message box list every refused value, and
+        the first one's tab and field are brought up."""
+        lines = ["%s: %s" % (FIELD_INFO[k][0], why) for k, why in bad]
+        self.write("")
+        self.write("Nothing was written. Fix these values first:", "err")
+        for line in lines:
+            self.write("  " + line, "err")
+        k = bad[0][0]
+        self.nb.select(FIELD_INFO[k][1])
+        messagebox.showerror(APP_TITLE, "Nothing was written. Fix these values first:\n\n" + "\n".join(lines))
+        self.entries[k].focus_set()
+
     def update_summary(self):
-        """Show which changes Generate will write, and mark the tabs that hold them."""
+        """Show which changes Generate will write, mark the tabs that hold them, and turn the
+        used values that the patcher would refuse red."""
         opts = [o.split("=", 1)[0] for o in self.options()] if self.key else []
         hit = [self.OPT_INFO[o] for o in opts if o in self.OPT_INFO]
         tabs = {t for _, t in hit}
         for i, name in enumerate(self.TABS):
             self.nb.tab(i, text=name + (" *" if i in tabs else ""))
+        bad = self.problems() if self.key else []
         if not self.key:
             text, col = "", GREY
         elif hit:
             text, col = "Changes to write: " + ", ".join(w for w, _ in hit) + ".", AMBER
         else:
             text, col = "No changes selected: Generate writes an exact copy of the input.", GREY
+        if bad:
+            text, col = text + " Fix the values in red before Generate.", RED
         self.summary_lbl.configure(text=text, foreground=col)
+        red = {k for k, _ in bad}
+        for k, e in self.entries.items():
+            style = "Bad.TEntry" if k in red else "TEntry"
+            if str(e.cget("style")) != style:
+                e.configure(style=style)
 
     def update_hint(self):
-        code = code_ud(self.v["code"].get())
-        if not code or any(c not in "ud" for c in code):
-            self.code_hint.configure(text="Use only + and -", foreground=RED)
+        bad = code_problem(self.v["code"].get())
+        if bad:
+            self.code_hint.configure(text=bad[0].upper() + bad[1:], foreground=RED)
             return
+        code = code_ud(self.v["code"].get())
         lv, lo, hi = 0, 0, 0
         for c in code:
             lv += 1 if c == "u" else -1
             lo, hi = min(lo, lv), max(hi, lv)
         starts = [s for s in range(6) if s + lo >= 0 and s + hi <= 5]
-        if not 4 <= len(code) <= 16:
-            self.code_hint.configure(text="%d presses: need 4 to 16" % len(code), foreground=RED)
-        elif not starts:
-            self.code_hint.configure(text="Needs more than 5 levels: shorten the up/down runs", foreground=RED)
-        else:
-            self.code_hint.configure(
-                text="%d presses, short presses only. Start from level %s (switch-on level is 1)."
-                     % (len(code), " or ".join(map(str, starts)) if len(starts) <= 2
-                        else "%d to %d" % (starts[0], starts[-1])),
-                foreground=GREY if 1 in starts else AMBER)
+        self.code_hint.configure(
+            text="%d presses, short presses only. Start from level %s (switch-on level is 1)."
+                 % (len(code), " or ".join(map(str, starts)) if len(starts) <= 2
+                    else "%d to %d" % (starts[0], starts[-1])),
+            foreground=GREY if 1 in starts else AMBER)
 
     def update_label_hints(self):
         """Characters used of each text's fixed length, or why the text can't be used."""
@@ -460,7 +697,7 @@ class App(ttk.Frame):
             self.row_lbl[flag].configure(text="%s (stock %s)" % (what, text))
         self.update_label_hints()
         if s["pa"]:
-            self.pa_amps_hint.configure(text="A (stock 15 deg at %.1f A)" % s["pa_amps"])
+            self.pa_amps_hint.configure(text="A (1-60; stock 15 deg at %.1f A)" % s["pa_amps"])
             self.pa_warn.configure(text=self.PA_RISK)
         else:
             self.pa_amps_hint.configure(text="A")
@@ -529,40 +766,43 @@ class App(ttk.Frame):
 
     def options(self):
         g = lambda k: self.v[k].get().strip()
+        n = lambda k: g(k).replace(",", ".")      # one number: a decimal comma or dot
         m = pt.MODELS[self.key]
         o = []
         if self.v["unlock"].get():
-            o += ["--unlock", "--unlock-code", code_ud(g("code")), "--throttle-cap-kmh", g("thr_cap"),
-                  "--unlock-limit-kmh", g("ulim"), "--unlock-gap-s", g("gap")]
+            o += ["--unlock", "--unlock-code", code_ud(g("code")), "--throttle-cap-kmh", n("thr_cap"),
+                  "--unlock-limit-kmh", n("ulim"), "--unlock-gap-s", n("gap")]
             if not self.v["fb"].get():
                 o.append("--no-unlock-display")
         if m["DERATE_OK"]:
             d = self.v["derate"].get()
             if d == "steps":
-                o += ["--charge-steps", "%s:%s,%s:%s,%s:%s" % tuple(g(k) for k in ("t1", "p1", "t2", "p2", "t3", "p3"))]
+                o += ["--charge-steps", "%s:%s,%s:%s,%s:%s" % tuple(n(k) for k in ("t1", "p1", "t2", "p2", "t3", "p3"))]
             elif d in ("warm", "off"):
                 o += ["--battery-derate", d]
         if self.v["lv"].get():
-            o += ["--low-voltage-cut", "%s,%s,%s" % (g("lv_r"), g("lv_s"), g("lv_b"))]
+            o += ["--low-voltage-cut", "%s,%s,%s" % (n("lv_r"), n("lv_s"), n("lv_b"))]
         if self.v["son"].get():
-            o += ["--switch-on-empty", g("son_v")]
-        for flag, val, opt in (("amps", "amps_v", "--current-amps"), ("spd", "spd_v", "--speed-cap-kmh"),
-                               ("thr_lvl", "thr_lvl_v", "--throttle-level-pct"),
+            o += ["--switch-on-empty", n("son_v")]
+        for flag, val, opt in (("amps", "amps_v", "--current-amps"), ("spd", "spd_v", "--speed-cap-kmh")):
+            if self.v[flag].get():
+                o += [opt, n(val)]
+        for flag, val, opt in (("thr_lvl", "thr_lvl_v", "--throttle-level-pct"),     # lists: dot decimals
                                ("gain", "gain_v", "--pas-level-gain"), ("pmax", "pmax_v", "--pas-level-max-pct")):
             if self.v[flag].get():
                 o += [opt, g(val).replace(" ", "")]
         if m["START_CAP"] is not None and self.v["sw"].get():
             o += ["--start-window-max-pct", g("sw_v").replace(" ", "")]
         if m["START_WIN"] is not None and self.v["swl"].get():
-            o += ["--start-window-s", g("swl_v")]
+            o += ["--start-window-s", n("swl_v")]
         if m["PA_OK"] and self.v["pa"].get():
-            o += ["--phase-advance-deg", g("pa_deg")]
+            o += ["--phase-advance-deg", n("pa_deg")]
             try:
-                same = abs(float(g("pa_amps")) - m["PA_AMPS"]) < 1e-9
+                same = abs(float(n("pa_amps")) - m["PA_AMPS"]) < 1e-9
             except ValueError:
                 same = False
             if not same:                 # the stock current is a mov.w; rewrite it only when it changes
-                o += ["--phase-advance-amps", g("pa_amps")]
+                o += ["--phase-advance-amps", n("pa_amps")]
         for flag, val, opt in LABEL_ROWS:    # "=" keeps a text that starts with - a value
             if self.v[flag].get():
                 o.append(opt + "=" + self.v[val].get().rstrip())
@@ -587,6 +827,10 @@ class App(ttk.Frame):
 
     def generate(self, out=None):
         if not self.inp:
+            return False
+        bad = self.problems()
+        if bad:                         # checked here first; the patcher checks everything again
+            self.show_problems(bad)
             return False
         opts = self.options()
         if not self.confirm(opts):

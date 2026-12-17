@@ -5,8 +5,9 @@ Usage (Linux needs a display; xvfb-run gives a virtual one):
   xvfb-run -a python3 tests/test_gui.py [--fw DIR] [--custom FILE ...]
 
 The window is built, files are opened through App.load(), fields are set through
-the window's own variables, and Generate runs App.generate() with the output path
-given (the save dialog is skipped). Message boxes are replaced by recorders, so
+the window's own variables (or typed key by key into the entries, so the typing
+filter runs), and Generate runs App.generate() with the output path given (the
+save dialog is skipped). Message boxes are replaced by recorders, so
 confirmations can answer yes or no. Every output is compared with the command
 line engine run on the same input with options written out by hand here, so a
 wrong mapping from field to option shows up as a byte difference.
@@ -104,6 +105,16 @@ def run_gui(app, fields, answers=()):
     return (data if ok else None), data, list(BOX.calls)
 
 
+def type_into(app, field, text):
+    """Clear a field and type `text` into it one key at a time through its entry widget, so
+    the typing filter sees every key as it would a rider's. Returns the field's text."""
+    e = app.entries[field]
+    e.delete(0, "end")
+    for ch in text:
+        e.insert("end", ch)
+    return app.v[field].get()
+
+
 def sha(b):
     return hashlib.sha256(b).hexdigest()
 
@@ -158,16 +169,29 @@ def cases(key):
          ["--throttle-level-pct", "30,50,70,90,100"]),
         ("pas-gain", dict(gain=True, gain_v="8,10,12,14,16"), ["--pas-level-gain", "8,10,12,14,16"]),
         ("pas-max", dict(pmax=True, pmax_v="40,60,80,90,100"), ["--pas-level-max-pct", "40,60,80,90,100"]),
+        # a decimal comma is sent as a dot
+        ("current-comma", dict(amps=True, amps_v=str(amps).replace(".", ",")), ["--current-amps", str(amps)]),
+        ("speed-comma", dict(spd=True, spd_v="32,5"), ["--speed-cap-kmh", "32.5"]),
+        ("low-voltage-comma", dict(lv=True, lv_r=str(ride).replace(".", ","), lv_s=str(rest).replace(".", ","),
+                                   lv_b=str(back).replace(".", ",")), ["--low-voltage-cut", "%s,%s,%s" % (ride, rest, back)]),
+        ("switch-on-comma", dict(son=True, son_v=str(son).replace(".", ",")), ["--switch-on-empty", str(son)]),
+        ("unlock-comma", dict(unlock=True, thr_cap="2,5", ulim="45,5", gap="1,5"),
+         ["--unlock", "--throttle-cap-kmh", "2.5", "--unlock-limit-kmh", "45.5", "--unlock-gap-s", "1.5"]),
+        ("unlock-padded", dict(unlock=True, thr_cap="04.0", ulim="0300"),
+         ["--unlock", "--throttle-cap-kmh", "4.0", "--unlock-limit-kmh", "300"]),
     ]
     if m["START_CAP"]:
         c += [("start-cap", dict(sw=True, sw_v="20, 40, 60, 80, 90"), ["--start-window-max-pct", "20,40,60,80,90"]),
               ("start-len", dict(swl=True, swl_v="1.5"), ["--start-window-s", "1.5"]),
+              ("start-len-comma", dict(swl=True, swl_v="1,5"), ["--start-window-s", "1.5"]),
               ("start-off", dict(swl=True, swl_v="0"), ["--start-window-s", "0"]),
               ("start-both", dict(sw=True, sw_v="10,30,50,70,90", swl=True, swl_v="2.0"),
                ["--start-window-max-pct", "10,30,50,70,90", "--start-window-s", "2.0"])]
     if m["DERATE_OK"]:
         c += [("derate-steps", dict(derate="steps", t1="15", p1="74", t2="10", p2="37", t3="5", p3="30"),
                ["--charge-steps", "15:74,10:37,5:30"]),
+              ("derate-steps-comma", dict(derate="steps", t1="15", p1="74,5", t2="10", p2="37.5", t3="5", p3="30"),
+               ["--charge-steps", "15:74.5,10:37.5,5:30"]),
               ("derate-warm", dict(derate="warm"), ["--battery-derate", "warm"]),
               ("derate-off", dict(derate="off"), ["--battery-derate", "off"])]
     return c
@@ -271,6 +295,101 @@ def test_build(app, key, src, exact):
           app.code_hint.cget("text") == "Use only + and -")
     app.set_stock()
 
+    # typing filter: keys go through the entries, as a rider's would
+    cm, n_md = s["current_max"], s["label_max"][2]
+    ty = lambda fld, text: type_into(app, fld, text)
+    steps = m["DERATE_OK"]                                   # the charge-step entries are off without it
+    check(tag + "/type-letters", "number fields refuse letters, minus signs and spaces",
+          ty("amps_v", "1x7") == "17" and ty("spd_v", "-25") == "25" and ty("spd_v", "2 5") == "25"
+          and ty("thr_lvl_v", "40 ,55") == "40,55" and (not steps or ty("t1", "2a5") == "25"))
+    check(tag + "/type-decimal", "one decimal comma or dot where decimals apply; no more decimals than the field takes",
+          ty("amps_v", "17,5") == "17,5" and ty("amps_v", "17.5") == "17.5" and ty("amps_v", "17,.5") == "17,5"
+          and ty("amps_v", "12.345") == "12.34" and ty("spd_v", "25.55") == "25.5" and ty("lv_r", "30,123") == "30,12",
+          "%s | %s" % (ty("amps_v", "17,.5"), ty("amps_v", "12.345")))
+    check(tag + "/type-whole", "whole-number fields refuse a separator; lists take the dot (the comma separates levels)",
+          (not steps or (ty("t1", "1.5") == "15" and ty("t2", "1,5") == "15")) and ty("gain_v", "8,9.") == "8,9"
+          and (not m["PA_OK"] or ty("pa_deg", "1,5") == "15")
+          and ty("thr_lvl_v", "40,5") == "40,5" and ty("pmax_v", "35.5,55") == "35.5,55" and ty("pmax_v", "35.55") == "35.5")
+    check(tag + "/type-max", "nothing above the maximum can be typed (%g A here)" % cm,
+          ty("amps_v", "%d1" % cm) == "%d" % cm and ty("amps_v", "%d.5" % cm) == "%d." % cm
+          and ty("spd_v", "3001") == "300" and ty("thr_cap", "4.5") == "4." and ty("gap", "25.6") == "25."
+          and (not steps or ty("t1", "100") == "10") and ty("gain_v", "8,61") == "8,6"
+          and ty("thr_lvl_v", "40,55,70,85,100,5") == "40,55,70,85,100",
+          "%s | %s" % (ty("amps_v", "%d1" % cm), ty("thr_lvl_v", "40,55,70,85,100,5")))
+    ec = app.entries["thr_cap"]
+    app.v["thr_cap"].set("4.0")
+    ec.selection_range(0, "end")
+    pasted = app._over_selection("thr_cap", "04.0")
+    ec.selection_clear()
+    check(tag + "/type-padded", "a padding zero is fine (04.0, 0300, 05,5); more zeros are not",
+          ty("thr_cap", "04.0") == "04.0" and ty("spd_v", "0300") == "0300" and ty("amps_v", "05,5") == "05,5"
+          and ty("thr_cap", "004") == "00" and ty("pmax_v", "035,0100") == "035,0100" and pasted is None,
+          "%s %s %s" % (ty("thr_cap", "04.0"), ty("spd_v", "0300"), pasted))
+    check(tag + "/type-code", "the code takes only + and - (and a minus sign), at most 16 presses",
+          ty("code", "++a-uU-d+") == "++--+" and ty("code", "+" * 17) == "+" * 16 and ty("code", "+\u2212-") == "+\u2212-")
+    check(tag + "/type-label", "a label text stops at %d characters and takes plain ASCII only" % n_md,
+          ty("lab_md_v", "X" * (n_md + 3)) == "X" * n_md and ty("lab_md_v", "AB\u00e9\tC") == "ABC")
+    ea = app.entries["amps_v"]
+    app.v["amps_v"].set("18.0")
+    ea.selection_range(0, "end")
+    over = (app._over_selection("amps_v", "a"), app._over_selection("amps_v", "%d" % (cm + 1)),
+            app._over_selection("amps_v", "7"), app._over_selection("lab_md_v", "X"))
+    app.entries["lab_md_v"].selection_range(0, "end")
+    paste = (app._over_selection("lab_md_v", "Y" * (n_md + 1)), app._over_selection("lab_md_v", "Y" * n_md))
+    ea.selection_clear()
+    check(tag + "/type-over-selection", "a refused key or paste over selected text keeps the text; an allowed one goes through",
+          over == ("break", "break", None, None) and paste == ("break", None) and app.v["amps_v"].get() == "18.0",
+          "%s %s" % (over, paste))
+    app.v["lab_md_v"].set("X" * (n_md + 5))                 # set from code: not filtered
+    app.entries["lab_md_v"].delete(0)
+    after_del = app.v["lab_md_v"].get()
+    app.entries["lab_md_v"].insert("end", "Y")
+    check(tag + "/type-delete", "deleting always works, even in a field that is still too long; adding there doesn't",
+          after_del == "X" * (n_md + 4) and app.v["lab_md_v"].get() == after_del)
+    app.set_stock()
+
+    # used values the patcher would refuse turn red, and the summary says so
+    e = app.entries["amps_v"]
+    app.v["amps_v"].set("4")
+    unused = str(e.cget("style")) != "Bad.TEntry"
+    app.v["amps"].set(True)
+    marked = str(e.cget("style")) == "Bad.TEntry" and "in red" in app.summary_lbl.cget("text")
+    app.v["amps_v"].set("17")
+    fixed = str(e.cget("style")) != "Bad.TEntry" and "in red" not in app.summary_lbl.cget("text")
+    check(tag + "/mark", "a used current below 5 A turns red and the summary asks to fix it; unused or fixed it doesn't",
+          unused and marked and fixed, "%s %s %s" % (unused, marked, fixed))
+    app.set_stock()
+    app.v["lv"].set(True)
+    app.v["lv_s"].set("%.1f" % (float(f["lv_r"]) - 0.5))
+    check(tag + "/mark-pair", "an at-rest cut below the riding cut marks the at-rest field",
+          str(app.entries["lv_s"].cget("style")) == "Bad.TEntry" and str(app.entries["lv_r"].cget("style")) != "Bad.TEntry")
+    app.set_stock()
+
+    # the check before Generate: every refused value listed, first one's tab opened, patcher not run
+    app.nb.select(0)
+    data, written, boxes = run_gui(app, dict(amps=True, amps_v="4", lab_sw=True, lab_sw_v=""))
+    msg = boxes[-1][2] if boxes else ""
+    last = app.log.get("1.0", "end").strip().splitlines()[-1].strip()
+    check(tag + "/precheck", "Generate lists each refused value, opens the first one's tab, writes nothing, "
+          "doesn't run the patcher",
+          data is None and written is None and [b[0] for b in boxes] == ["error"]
+          and "Battery current limit: must be 5 to %g A" % cm in msg and "Software version text: no text" in msg
+          and app.nb.index("current") == 2 and last == "Software version text: no text", msg.replace("\n", " / "))
+    pairs = [("ulim", dict(unlock=True, thr_cap="4", ulim="4,0"), "Unlocked speed limit: must be above the locked throttle speed"),
+             ("lv-rest", dict(lv=True, lv_s="%.1f" % (float(f["lv_r"]) - 0.5)), "Low-voltage cut, at rest: must be at least the riding cut"),
+             ("lv-back", dict(lv=True, lv_b="%.1f" % (float(f["lv_s"]) + 0.5)), "Low-voltage cut, back on: must be at least 1 V above"),
+             ("swl-zero", dict(sw=True, swl=True, swl_v="0,0"), "Start-window length: 0 removes the start window"),
+             ("steps-order", dict(derate="steps", t1="10", t2="15", t3="5"), "Charge step 2, charge: charge points must fall")]
+    for name, fields, want in pairs:
+        if (name == "swl-zero" and not m["START_CAP"]) or (name == "steps-order" and not m["DERATE_OK"]):
+            continue
+        data, written, boxes = run_gui(app, fields)
+        msg = boxes[-1][2] if boxes else ""
+        check(tag + "/precheck-" + name, "refused before the patcher runs: " + want,
+              data is None and written is None and [b[0] for b in boxes] == ["error"] and want in msg,
+              msg.replace("\n", " / "))
+    app.set_stock()
+
     # summary line and tab markers follow the fields
     check(tag + "/summary-none", "summary says no changes after Open",
           app.summary_lbl.cget("text").startswith("No changes") and "*" not in app.nb.tab(0, "text"))
@@ -332,6 +451,9 @@ def test_build(app, key, src, exact):
         data, _, boxes = run_gui(app, dict(pa=True, pa_deg="15", pa_amps=str(amps)), [True])
         check(tag + "/pa-amps", "phase advance at %.1f A = CLI" % amps, data is not None
               and data == cli(src, ["--phase-advance-deg", "15", "--phase-advance-amps", str(amps)]))
+        data, _, boxes = run_gui(app, dict(pa=True, pa_deg="15", pa_amps=str(amps).replace(".", ",")), [True])
+        check(tag + "/pa-amps-comma", "phase advance at %s A (decimal comma) = CLI" % str(amps).replace(".", ","),
+              data is not None and data == cli(src, ["--phase-advance-deg", "15", "--phase-advance-amps", str(amps)]))
 
     # bad values: error box, nothing written
     for name, fields in (("bad-thrcap", dict(unlock=True, thr_cap="9")),
@@ -344,7 +466,19 @@ def test_build(app, key, src, exact):
                          ("bad-code-pm", dict(unlock=True, code="+-")),
                          ("bad-label-long", dict(lab_sw=True, lab_sw_v="X" * (s["label_max"][0] + 1))),
                          ("bad-label-blank", dict(lab_hw=True, lab_hw_v="   ")),
-                         ("bad-label-ascii", dict(lab_md=True, lab_md_v="CR X10N \u00e9"))) + (
+                         ("bad-label-ascii", dict(lab_md=True, lab_md_v="CR X10N \u00e9")),
+                         ("bad-amps-low", dict(amps=True, amps_v="4,99")),
+                         ("bad-amps-decimals", dict(amps=True, amps_v="17.555")),
+                         ("bad-amps-two-seps", dict(amps=True, amps_v="17,5.5")),
+                         ("bad-gain-zero", dict(gain=True, gain_v="0,9,11,13,15")),
+                         ("bad-gain-decimal", dict(gain=True, gain_v="7.5,9,11,13,15")),
+                         ("bad-son", dict(son=True, son_v=str(s["lv_limits"][5] + 1))),
+                         ("bad-gap", dict(unlock=True, gap="0,4")),
+                         ("bad-ulim", dict(unlock=True, thr_cap="3", ulim="2"))) + (
+                         (("bad-steps-order", dict(derate="steps", t1="10", t2="10", t3="5")),
+                          ("bad-steps-decimal", dict(derate="steps", t1="15.5", t2="10", t3="5"))) if m["DERATE_OK"] else ()) + (
+                         (("bad-pa-deg", dict(pa=True, pa_deg="26")),
+                          ("bad-pa-amps", dict(pa=True, pa_amps="0,5"))) if m["PA_OK"] else ()) + (
                          (("bad-start-len", dict(swl=True, swl_v="5.5")),
                           ("bad-start-step", dict(swl=True, swl_v="1.25")),
                           ("bad-start-off-cap", dict(sw=True, swl=True, swl_v="0")),
@@ -382,6 +516,71 @@ def test_build(app, key, src, exact):
     return None
 
 
+def test_limits(app, key, src):
+    """The app's limits are the patcher's: for every field, its lowest and highest value pass the
+    app's check and the patcher, and one step past either end is refused by both. The highest
+    value can be typed into the field; one step more can't."""
+    app.load(src)
+    m, s, rules = bp.MODELS[key], bp.stock_values(key), gui.field_rules(key)
+    rl, rh, sh, bh, snl, snh = s["lv_limits"]
+    tag = key + "/limit-"
+    # field -> (the options that use it and the values its range assumes, ends to test)
+    ctx = dict(code=(dict(unlock=True), "both"), thr_cap=(dict(unlock=True, ulim="300"), "both"),
+               ulim=(dict(unlock=True, thr_cap="1.0"), "both"), gap=(dict(unlock=True), "both"),
+               lv_r=(dict(lv=True, lv_s="%g" % sh, lv_b="%g" % bh), "both"),
+               lv_s=(dict(lv=True, lv_r="%g" % rl, lv_b="%g" % bh), "both"),
+               lv_b=(dict(lv=True, lv_r="%g" % rl, lv_s="%g" % rl), "both"), son_v=(dict(son=True), "both"),
+               amps_v=(dict(amps=True), "both"), spd_v=(dict(spd=True), "both"),
+               thr_lvl_v=(dict(thr_lvl=True), "both"), gain_v=(dict(gain=True), "both"),
+               pmax_v=(dict(pmax=True), "both"))
+    for flag, val, _ in gui.LABEL_ROWS:
+        ctx[val] = (dict(((flag, True),)), "both")
+    if m["DERATE_OK"]:     # a charge point's other end depends on its neighbours
+        ctx.update(t1=(dict(derate="steps", t2="20", t3="10"), "hi"), t3=(dict(derate="steps", t1="30", t2="20"), "lo"),
+                   p1=(dict(derate="steps"), "both"), p2=(dict(derate="steps"), "both"), p3=(dict(derate="steps"), "both"))
+    if m["START_CAP"] is not None:
+        ctx.update(sw_v=(dict(sw=True), "both"), swl_v=(dict(swl=True), "both"))
+    if m["PA_OK"]:
+        ctx.update(pa_deg=(dict(pa=True), "both"), pa_amps=(dict(pa=True), "both"))
+
+    def verdicts(fld, value):
+        app.apply_fields(dict(gui.stock_fields(key, app.labels), **dict(ctx[fld][0], **{fld: value})))
+        return not app.problems(), cli(src, app.options()) is not None
+
+    for fld, (_, ends) in sorted(ctx.items()):
+        r = rules[fld]
+        if r.kind == "code":
+            good, bad, top, over = ["++--", "++++----++++----"], ["++-", "++++----++++----+"], None, "+" * 17
+        elif r.kind == "text":
+            good, bad, top, over = ["X" * r.hi], ["X" * (r.hi + 1), ""], "X" * r.hi, "X" * (r.hi + 1)
+        else:
+            step = 10.0 ** -r.dec
+            lo, hi = "%g" % r.lo, "%g" % r.hi
+            under, over = "%.*f" % (r.dec, r.lo - step), "%.*f" % (r.dec, r.hi + step)
+            good, bad = [], []
+            if ends in ("both", "lo"):
+                good.append(lo)
+                if r.lo > 0:
+                    bad.append(under)
+            if ends in ("both", "hi"):
+                good.append(hi)
+                bad.append(over)
+            top = hi if ends != "lo" else None
+            if r.kind == "list":
+                good = [",".join([v] * 5) for v in good]
+                bad = [",".join([v] + [hi] * 4) for v in bad]
+                top, over = ",".join([hi] * 5), ",".join([over] + [hi] * 4)
+        res_good = {v: verdicts(fld, v) for v in good}
+        res_bad = {v: verdicts(fld, v) for v in bad}
+        app.set_stock()
+        typed = (top is None or type_into(app, fld, top) == top) and type_into(app, fld, over) != over
+        app.set_stock()
+        check(tag + fld, "%s: %s pass the app and the patcher; %s refused by both; the top can be typed, one more can't"
+              % (fld, " ".join(good), " ".join(repr(b) for b in bad)),
+              all(v == (True, True) for v in res_good.values()) and all(v == (False, False) for v in res_bad.values())
+              and typed, "good %s bad %s typed %s" % (res_good, res_bad, typed))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--fw", default=FW_DEFAULT)
@@ -401,6 +600,7 @@ def main():
         owner_stock = test_build(app, key, found[key], True)
         if key == "m600":
             owner_m600 = owner_stock
+        test_limits(app, key, found[key])
     # custom (label-edited) inputs
     for path in a.custom:
         with open(path, "rb") as f:
