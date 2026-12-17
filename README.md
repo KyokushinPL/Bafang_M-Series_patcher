@@ -8,7 +8,7 @@ M500 and M600 builds. Open a firmware file, pick options, press Generate. The
 window and the command line run the same engine, so every check and refusal is the
 same in both.
 
-> **Nothing here has been tested on a bike.** Every output is UNTESTED. Keep the
+> **Not all there has been tested. Modified firmware is succesfuly flashing, lock works, throttle adjustment works, test the rest.
 > unmodified stock file and a working way to re-flash it before you flash anything.
 
 ## What's here
