@@ -85,9 +85,9 @@ file onto the exe.
      many plain ASCII characters and shorter text is padded with spaces. Nothing else
      in the firmware uses these texts.
    - Each field takes only what fits it: digits, with one decimal comma or dot where
-     the value takes decimals (lists such as `40,55,70,85,100` use the dot, because the
-     comma separates the levels), + and - in the unlock code, plain ASCII in the label
-     texts. A key that would go past the field's maximum, its decimals or a text's
+     the value takes decimals, + and - in the unlock code, plain ASCII in the label
+     texts. The per-level settings (throttle cap, assist gain, assist max, start-window
+     cap) have one field per level, L1 to L5, each showing its stock value. A key that would go past the field's maximum, its decimals or a text's
      length does nothing. A ticked value below its minimum, or one that breaks a rule
      between fields (such as the at-rest cut below the riding cut), turns red.
    - **All stock** clears everything.
