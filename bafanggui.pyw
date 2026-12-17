@@ -5,7 +5,7 @@ window calls the same bafangpatch.main() as the command line, so every check and
 refusal is the same. Accepted inputs: the six official stock files and copies of
 them whose identification label was edited (such as the owner's custom M600 48 V
 file). Export settings saves the options to a settings file (JSON); Import settings
-loads one back. Only some features have been tried on a bike (see the README).
+loads one back. What has been tried on a bike is listed in the README.
 pixeltheme.py dresses the window in its pixel look (or the classic one, by its switch);
 the window works the same in both.
 """
@@ -592,8 +592,8 @@ class App(ttk.Frame):
                 "--label-model": ("model text", 3)}
     LABEL_NOTE = ("The firmware always sends each text at its stock length, so a field takes up to that many "
                   "plain ASCII characters and shorter text is padded with spaces. Off keeps the opened file's "
-                  "text. The serial number and customer number are not in the firmware file. Untested: BESST "
-                  "may look at the hardware version and model when it offers updates.")
+                  "text. The serial number and customer number are not in the firmware file. BESST may look "
+                  "at the hardware version and model when it offers updates.")
 
     PA_RISK = ("Risky: too much advance makes the motor hotter and weaker past its best point, can push "
                "voltage up at high revs, and can run rough. Leave off unless you know you need it.")
@@ -826,7 +826,7 @@ class App(ttk.Frame):
             size = self.out_size()
             if size > pt.LARGEST_OFFICIAL:
                 text = ("With the unlock%s this file is %d bytes, %d more than the largest official image "
-                        "(%d). Whether the bootloader accepts it is untested."
+                        "(%d); the bootloader might refuse a file this big."
                         % (" and the start-window cap" if size != pt.stock_values(self.key)["unlock_size"] else "",
                            size, size - pt.LARGEST_OFFICIAL, pt.LARGEST_OFFICIAL))
         self.size_lbl.configure(text=text)
@@ -1088,8 +1088,8 @@ class App(ttk.Frame):
         size = self.out_size(opts)
         if size > pt.LARGEST_OFFICIAL:
             if not messagebox.askyesno(
-                    APP_TITLE, "With these options the file is %d bytes, %d more than the largest official image. "
-                    "Whether the bootloader accepts it is untested.\n\nWrite it anyway?"
+                    APP_TITLE, "With these options the file is %d bytes, %d more than the largest official image; "
+                    "the bootloader might refuse a file this big.\n\nWrite it anyway?"
                     % (size, size - pt.LARGEST_OFFICIAL), icon="warning", default="no"):
                 return False
         return True

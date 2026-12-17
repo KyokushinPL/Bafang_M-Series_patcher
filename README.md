@@ -11,11 +11,11 @@ M500 and M600 builds. Open a firmware file, pick options, press Generate. The
 window and the command line run the same engine, so every check and refusal is the
 same in both.
 
-> **Tested on one bike so far** (M500 motor with an M600 controller, firmware 46.7):
+> **Tested on the owner's bike** (M500 motor with an M600 controller, firmware 46.7):
 > a patched file flashes; with the key-code unlock, unlocking turns the throttle on
 > and removes the speed limit, the code locks it again, and every power-up starts
-> locked with the stock limits. **Everything else is not tested on a bike yet:**
-> test the rest yourself, one option at a time, with the stock file ready.
+> locked with the stock limits. The Windows app has been run on a real PC too.
+> Keep the stock file for backup and change one option at a time.
 
 ![The patcher window with a stock M600 48 V file open, on the Power and assist tab](docs/img/app_screenshot.png)
 
@@ -147,7 +147,7 @@ level down; write `--unlock-code=-+...` when it starts with -) and a 20 A batter
 current limit:
 
 ```
-python3 bafangpatch.py IN.bin OUT-UNTESTED.bin --unlock --unlock-code CODE --current-amps 20
+python3 bafangpatch.py IN.bin OUT-patched.bin --unlock --unlock-code CODE --current-amps 20
 ```
 
 Options: `--unlock` (with `--unlock-code`, `--throttle-cap-kmh`, `--unlock-limit-kmh`,
