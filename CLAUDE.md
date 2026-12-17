@@ -5,8 +5,9 @@
   knowledge base and the studies were removed from this repo on 2026-12-17; they live
   in `docs/` of the private KyokushinPL/Bafang_M-Series_patcher-experimental repo.
   Read `docs/knowledge_base.md` there before changing the engine, and update it (and
-  its changelog) there when a finding, test result or decision changes. Do not add
-  them back here.
+  its changelog) there when a finding, test result or decision changes. If that repo
+  can't be reached, stop before any engine change and ask the owner. Do not add them
+  back here.
 - Never flash anything. Every output is UNTESTED; keep the stock file and a way back.
 - Use only our own disassembly of the official images and the documents listed in the
   knowledge base. Offset notes from elsewhere (for example "Information after
