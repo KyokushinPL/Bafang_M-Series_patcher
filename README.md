@@ -107,7 +107,8 @@ file onto the exe.
      were made for. **Import settings...** loads such a file back over the opened
      build's stock values, so an option the file leaves out is off. A file saved for
      another build asks first; options that build doesn't have stay off, and values
-     outside its limits turn red. A file the app can't read changes nothing. Both
+     outside its limits turn red. A file the app can't read, or one with an option
+     turned on but its values missing, changes nothing, and the app says why. Both
      buttons work once a firmware is open (the build sets the limits).
 3. **Generate...** asks where to save, then writes the file. Phase advance asks for an
    extra confirmation; so does the unlock on M500 48 V (the file grows past the

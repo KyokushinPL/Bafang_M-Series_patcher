@@ -16,6 +16,7 @@ import os
 import re
 import shlex
 import sys
+import tempfile
 import time
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
@@ -91,11 +92,15 @@ def split_levels(values):
 # plus "app", "build_name" and "saved" for people reading it. "settings" keeps each option's
 # on/off (the charge derate's choice) and, for each option that is on, the values it uses.
 # Values stay text, as typed (a decimal comma too). Loading starts from the opened build's stock
-# fields, so an option a file leaves out is off.
+# fields, so an option a file leaves out is off; an option that is on must carry all its values.
 SETTINGS_FORMAT, SETTINGS_VERSION = "bafang-patcher-settings", 1
 SETTINGS_MAX_BYTES = 64 * 1024           # a real settings file is about 1 KB
 SETTINGS_MAX_TEXT = 64                   # the longest value a field takes is 22 characters
 DERATE_CHOICES = ("stock", "steps", "warm", "off")
+# Characters a settings file may hold in a field, by the field's kind: a number field takes digits
+# and a decimal comma or dot; the code + and - (also as u and d, and the minus sign and dashes some
+# keyboards give, as the patcher takes it) and spaces; a label text plain ASCII.
+SETTINGS_CHARS = dict(num=set("0123456789.,"), code=set(CODE_KEYS + "uUdD "), text={chr(c) for c in range(32, 127)})
 # (option, the value that turns its fields on, those fields, words for messages), in tab order.
 SETTINGS_OPTIONS = (
     ("unlock", True, ("code", "thr_cap", "ulim", "gap", "fb"), "key-code unlock"),
@@ -150,8 +155,9 @@ def read_settings(raw, key):
     unused): the fields to set over the stock fields, the build the file was saved for, the words
     of options it turns on that `key` doesn't have (they stay off), and the fields it holds for
     options it leaves off (not loaded). Anything that isn't a settings file the app could have
-    written raises SettingsError saying what is wrong; then nothing may be loaded. Values outside
-    the build's limits are loaded: the window turns them red and Generate refuses them."""
+    written (an option that is on without all its values included) raises SettingsError saying
+    what is wrong; then nothing may be loaded. Values outside the build's limits are loaded: the
+    window turns them red and Generate refuses them."""
     if len(raw) > SETTINGS_MAX_BYTES:
         raise SettingsError("too large for a settings file (over %d bytes)" % SETTINGS_MAX_BYTES)
     try:
@@ -162,6 +168,8 @@ def read_settings(raw, key):
         raise SettingsError("not a settings file: not JSON (line %d, column %d: %s)" % (e.lineno, e.colno, e.msg))
     except ValueError as e:
         raise SettingsError("not a settings file: %s" % e)
+    except RecursionError:
+        raise SettingsError("not a settings file: nested too deep")
     if not isinstance(doc, dict) or doc.get("format") != SETTINGS_FORMAT:
         raise SettingsError('not a settings file of this app (no "format": "%s")' % SETTINGS_FORMAT)
     ver = doc.get("version")
@@ -176,7 +184,7 @@ def read_settings(raw, key):
     s = doc.get("settings")
     if not isinstance(s, dict):
         raise SettingsError('no "settings" in it')
-    stock = stock_fields(key)
+    stock, rules = stock_fields(key), field_rules(key)
     unknown = [k for k in s if k not in stock]
     if unknown:
         raise SettingsError("unknown setting%s: %s" % ("s" if len(unknown) > 1 else "", ", ".join(unknown)))
@@ -194,8 +202,8 @@ def read_settings(raw, key):
             v = v if isinstance(v, str) else repr(v)
             if len(v) > SETTINGS_MAX_TEXT:
                 raise SettingsError('"%s" is too long (%d characters)' % (k, len(v)))
-            if not all(" " <= c <= "~" or c in CODE_KEYS for c in v):
-                raise SettingsError('"%s" has characters the app does not take' % k)
+            if not set(v) <= SETTINGS_CHARS[rules[k].kind]:
+                raise SettingsError('"%s" has characters this field does not take' % k)
         vals[k] = v
     fields, skipped, unused = {}, [], []
     for opt, on, used, words in SETTINGS_OPTIONS:
@@ -206,6 +214,10 @@ def read_settings(raw, key):
         fields[opt] = val
         given = [k for k in used if k in vals]
         if val == on:
+            missing = [k for k in used if k not in vals]
+            if missing:
+                raise SettingsError('"%s" is on but %s missing: %s'
+                                    % (opt, "values are" if len(missing) > 1 else "a value is", ", ".join(missing)))
             fields.update((k, vals[k]) for k in given)
         else:
             unused += given
@@ -944,14 +956,17 @@ class App(ttk.Frame):
             if not path:
                 return False
         text = json.dumps(settings_doc(self.key, {k: var.get() for k, var in self.v.items()}), indent=2) + "\n"
-        tmp = path + ".tmp"
-        try:                            # write a copy, then swap it in: a failed write keeps the old file
-            with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+        tmp = None
+        try:                            # write a new temporary file, then swap it in: a failed write keeps the old file
+            fd, tmp = tempfile.mkstemp(prefix=os.path.basename(path) + ".", suffix=".tmp",
+                                       dir=os.path.dirname(os.path.abspath(path)))
+            with open(fd, "w", encoding="utf-8", newline="\n") as f:
                 f.write(text)
             os.replace(tmp, path)
         except OSError as e:
-            with contextlib.suppress(OSError):
-                os.remove(tmp)
+            if tmp:
+                with contextlib.suppress(OSError):
+                    os.remove(tmp)
             self.write("")
             self.write("Settings not exported: %s" % e, "err")
             messagebox.showerror(APP_TITLE, "Settings not exported, nothing written.\n\n%s" % e)
