@@ -7,8 +7,8 @@ its size, header and current-sense table. Accepted inputs: the official stock fi
 or a copy of it whose identification label (three 64-byte text strings) was edited,
 such as the owner's custom M600 48 V file. Every other byte must equal stock; any
 other change is refused. Every patch also checks the original bytes at its site
-first and refuses on any mismatch. The label is never changed by a patch. Nothing
-here has been tested on a bike.
+first and refuses on any mismatch. The label changes only with the --label-*
+options. Nothing here has been tested on a bike.
 
   key    model / voltage   stock file                                  size
   m600   M600 48 V         CRX10NC4818i132046.7-28-2230-20201121.bin   74298
@@ -27,6 +27,15 @@ they must not change. file[4:16] = 0 on this (pre boot3.0) format; no checksum
 is stored in the image or sent over CAN. Flash address = file offset + 0x4FE0.
 The identification label (software id, hardware id, hardware id + rating) sits at
 LABEL in each build, 3 x 64 bytes.
+
+Label texts (--label-sw, --label-hw, --label-model): BESST reads them over CAN as
+software version (0x6001), hardware version (0x6000) and model (0x6002); nothing
+else in the firmware uses them. Each reply has a fixed length set in the code, equal
+to the stock text's length (20 / 18 / 22 characters; the model is 14 on M500 48 and
+43 V), and its last frame copies "text length - 16" bytes, so a text of another
+length could crash the reply. A new text may therefore have up to that many plain
+ASCII characters; shorter text is padded with spaces. Write --label-sw=TEXT when
+the text starts with "-". The serial number and customer number are not in the file.
 """
 import argparse
 import os
@@ -51,6 +60,11 @@ PA_RSBS_ORIG = bytes.fromhex("d0f10f00")                # rsbs.w r0,r0,#0xf
 UNLOCK_MAGIC = b"ULK3"
 LARGEST_OFFICIAL = 74994          # largest official image of this format (M500 15.8)
 LABEL_LEN = 0xC0                  # identification label: three 64-byte zero-padded strings
+LABEL_FIELD = 0x40                # each of the three texts sits in its own 64-byte field
+# The label texts in image order: option, words, and the BESST read (CAN 0x60xx) that sends it.
+LABEL_TEXTS = (("--label-sw", "software version", 0x6001),
+               ("--label-hw", "hardware version", 0x6000),
+               ("--label-model", "model", 0x6002))
 
 # Per-level stock immediates (identical across all six builds).
 THR_TEMPL = ("40f26660", "40f6cc00", "40f63330", "40f69950", "4ff48050")      # 40/55/70/85/100%
@@ -103,6 +117,11 @@ DERATE_SKIP_TEMPL = 0x15218
 V48 = ((36.0, 42.0, 45.0, 50.0, 36.0, 50.0), 40.0)
 V43 = ((33.0, 38.5, 41.5, 46.0, 33.0, 46.0), 36.0)
 V36 = ((27.5, 32.0, 34.6, 38.5, 27.5, 38.5), 30.4)
+
+# BESST reply for each label text, in label order (software, hardware, model): the
+# movs r0,#N that sets the reply's fixed length, and N (= the stock text's length).
+LABEL_SEND_M600 = ((0x760A, 20), (0x7792, 18), (0x790C, 22))     # also M500 36 V
+LABEL_SEND_M500 = ((0x767E, 20), (0x7814, 18), (0x7992, 14))     # M500 48 V and 43 V
 
 # ---- embedded unlock blobs (unlock/build.sh m600|m500|m500-36|m500-43) ----
 UNLOCK_BLOB_M600 = bytes.fromhex(
@@ -214,6 +233,7 @@ MODELS = {
     SIZE=74298, HEADER=bytes.fromhex("89458200"),
     SHA="4dd80a40f7813ebe64fdfd1448452b2681c62a21888aa2c74dcf58f550bcb006",
     LABEL=0x16D40, CODE_SHA="77b86fe854ba6395264931bfb3618b11c5239f81dc8cc169f5f819a74fc7401f",
+    LABEL_SEND=LABEL_SEND_M600, LABEL_STOCK=("CRX10NC4818i132046.7", "CR X10N.500.FC 3.2", "CR X10N.500.FC 3.2 A18"),
     CUR_STRUCT=0x16E80, CUR_ORIG=bytes.fromhex("00008813013e000081000000d0010000"),
     CUR_SCALE=15873, CUR_STOCK=18.0, CUR_MAX=26.0,
     CUR_NOTE="25.5 A is the highest official M600 build (36 V)",
@@ -233,6 +253,7 @@ MODELS = {
     SIZE=74298, HEADER=bytes.fromhex("89458200"),
     SHA="ae6abf85632579881481ab2ecb67a7e35d2c6063d4a5cbae0b353efb728fdffa",
     LABEL=0x16D40, CODE_SHA="fff134501140bc8fc461baa1e92cdacefcf21ba9ea1cb5fa64bceb474748c587",
+    LABEL_SEND=LABEL_SEND_M600, LABEL_STOCK=("CRX10NC4320i132045.7", "CR X10N.500.FC 3.2", "CR X10N.500.FC 3.2 A18"),
     CUR_STRUCT=0x16E80, CUR_ORIG=bytes.fromhex("00008813013e00008100000004020000"),
     CUR_SCALE=15873, CUR_STOCK=20.0, CUR_MAX=26.0,
     CUR_NOTE="25.5 A is the highest official M600 build (36 V)",
@@ -252,6 +273,7 @@ MODELS = {
     SIZE=74298, HEADER=bytes.fromhex("89458200"),
     SHA="978838a94727219626325461e4adf9efa28318215101ccd0219245f567a0ec58",
     LABEL=0x16D40, CODE_SHA="e1665d113926f4ee69ecd076ce8458a19fd84619713f439e6b8c65f139a78086",
+    LABEL_SEND=LABEL_SEND_M600, LABEL_STOCK=("CRX10NC3625i132047.7", "CR X10N.500.FC 3.2", "CR X10N.500.FC 3.2 A18"),
     CUR_STRUCT=0x16E80, CUR_ORIG=bytes.fromhex("00008813013e00008100000092020000"),
     CUR_SCALE=15873, CUR_STOCK=25.5, CUR_MAX=26.0,
     CUR_NOTE="25.5 A is the highest official M600 build (36 V)",
@@ -271,6 +293,7 @@ MODELS = {
     SIZE=74994, HEADER=bytes.fromhex("88458200"),
     SHA="d343d6b69f87a983e97273e20c87cf8ef8af40dab74109411df7b8c4a2e0811b",
     LABEL=0x16FF8, CODE_SHA="58d0e2cb0d55d82af0c7ff190e931f9f38cf385c092ea369a860d47955cec11e",
+    LABEL_SEND=LABEL_SEND_M500, LABEL_STOCK=("CRX10NC4813i142015.8", "CR X10N.250.FC 4.2", "CR X10N.250.FC"),
     CUR_STRUCT=0x17138, CUR_ORIG=bytes.fromhex("00008813001f0000020100009e020000"),
     CUR_SCALE=7936, CUR_STOCK=13.0, CUR_MAX=20.0,
     CUR_NOTE="20 A is the highest official M500 build (36 V); 48 V builds use 10-13 A",
@@ -290,6 +313,7 @@ MODELS = {
     SIZE=74506, HEADER=bytes.fromhex("88458200"),
     SHA="2f43cef603a0c762bf7b6ff1daa0adf33ff2221f0c03fe89988c49674ddd0938",
     LABEL=0x16E10, CODE_SHA="a66fbf1ee7ec40a73d3671b685efc76cfa31a4a0c1470de2766593d04874fde3",
+    LABEL_SEND=LABEL_SEND_M500, LABEL_STOCK=("CRX10NC4315i142043.9", "CR X10N.250.FC 4.2", "CR X10N.250.FC"),
     CUR_STRUCT=0x16F50, CUR_ORIG=bytes.fromhex("00008813001f00000201000006030000"),
     CUR_SCALE=7936, CUR_STOCK=15.0, CUR_MAX=20.0,
     CUR_NOTE="20 A is the highest official M500 build (36 V)",
@@ -308,6 +332,7 @@ MODELS = {
     SIZE=74414, HEADER=bytes.fromhex("88458200"),
     SHA="125441fb99b853a89e5d22805250288ade73ead1650c0ddd887d0367e6ecfc2f",
     LABEL=0x16DB4, CODE_SHA="feafaddf8b220114514a5d47cd21fcbd8812f1ae0bdeee4dc155f89c101cfad3",
+    LABEL_SEND=LABEL_SEND_M600, LABEL_STOCK=("CRX10NC3617i142017.7", "CR X10N.250.FC 4.2", "CR X10N.250.FC 4.2 A30"),
     CUR_STRUCT=0x16EF4, CUR_ORIG=bytes.fromhex("00008813001f000002010000ba030000"),
     CUR_SCALE=7936, CUR_STOCK=18.5, CUR_MAX=20.0,
     CUR_NOTE="20 A is the highest official M500 build (36 V)",
@@ -358,6 +383,41 @@ def code_sha(d, key):
     m = bytearray(d)
     m[o:o + LABEL_LEN] = bytes(LABEL_LEN)
     return hashlib.sha256(m).hexdigest()
+
+
+def label_problem(text, n):
+    """Why `text` can't be a label text that the firmware sends as n characters, or None."""
+    if not text.strip():
+        return "no text"
+    if any(not " " <= c <= "~" for c in text):
+        return "plain ASCII only"
+    if len(text) > n:
+        return "%d characters, at most %d" % (len(text), n)
+    return None
+
+
+def label_field(text, n):
+    """The 64-byte field for label text `text`: padded with spaces to the n characters the
+    firmware sends, then zeros like stock."""
+    return text.encode("ascii").ljust(n, b" ").ljust(LABEL_FIELD, b"\0")
+
+
+def apply_labels(d, texts):
+    """Write the label texts given in `texts` (image order; None keeps that text)."""
+    for i, ((opt, what, can), text) in enumerate(zip(LABEL_TEXTS, texts)):
+        if text is None:
+            continue
+        site, n = LABEL_SEND[i]
+        if d[off(site):off(site) + 2] != bytes([n, 0x20]):          # movs r0, #n
+            sys.exit("%s: the %s reply length at 0x%X does not match stock; refusing" % (opt, what, site))
+        bad = label_problem(text, n)
+        if bad:
+            sys.exit("%s: %s" % (opt, bad))
+        o = off(LABEL) + LABEL_FIELD * i
+        d[o:o + LABEL_FIELD] = label_field(text, n)
+        print("label %s: %r at file 0x%X (BESST 0x%04X, sent as %d characters%s)"
+              % (what, text, o, can, n, ", padded with %d space%s" % (n - len(text), "s" * (n - len(text) > 1))
+                 if len(text) < n else ""))
 
 
 def identify(d):
@@ -433,6 +493,7 @@ def stock_values(key):
         pas_max="35,55,76,88,100", start_window=m["START_CAP"] is not None,
         start_cap="100,100,100,100,100", start_s=START_WIN_STOCK_S if m["START_WIN"] else None,
         start_note=m.get("START_NOTE", ""),
+        labels=list(m["LABEL_STOCK"]), label_max=[n for _, n in m["LABEL_SEND"]],
         unlock_size=off(m["UNLOCK_BASE"]) + len(m["UNLOCK_BLOB"]))
 
 
@@ -576,9 +637,9 @@ def apply_unlock(d, a):
     if not 10 <= cap <= 40:
         sys.exit("--throttle-cap-kmh must be 1.0..4.0: the locked throttle fades to zero 2 km/h "
                  "above it and must give nothing from 6 km/h (EU start-up assistance)")
-    code = a.unlock_code.strip().lower()
+    code = a.unlock_code.strip().lower().replace("+", "u").replace("-", "d")
     if not re.fullmatch(r"[ud]{4,16}", code):
-        sys.exit("--unlock-code: 4 to 16 letters, u (level up) or d (level down)")
+        sys.exit("--unlock-code: 4 to 16 presses, + or u (level up), - or d (level down)")
     pos = lo = hi = 0
     for c in code:
         pos += 1 if c == "u" else -1
@@ -612,9 +673,9 @@ def apply_unlock(d, a):
         put(HOOK_FB[0], thumb_branch(HOOK_FB[0], syms["fb_limit"])
             + bytes.fromhex("e272120a2273") + NOP * 4)
     print("unlock: %d bytes at flash 0x%X (file 0x%X), throttle cap %.1f km/h when locked,"
-          " unlocked limit %.1f km/h, code %s, gap < %.1f s, display feedback %s"
-          % (len(blob), UNLOCK_BASE, off(UNLOCK_BASE), cap / 10, ulim / 10, code,
-             gap / 10, "off" if a.no_unlock_display else "on"))
+          " unlocked limit %.1f km/h, code %s (%s), gap < %.1f s, display feedback %s"
+          % (len(blob), UNLOCK_BASE, off(UNLOCK_BASE), cap / 10, ulim / 10,
+             code.replace("u", "+").replace("d", "-"), code, gap / 10, "off" if a.no_unlock_display else "on"))
 
 
 def apply_phase_advance(d, a):
@@ -721,10 +782,16 @@ def main(argv=None):
     ap.add_argument("--unlock", action="store_true")
     ap.add_argument("--throttle-cap-kmh", type=float, default=4.0)
     ap.add_argument("--unlock-limit-kmh", type=float, default=99.0)
-    ap.add_argument("--unlock-code", default="uuuudddduuuudddd")
+    ap.add_argument("--unlock-code", default="uuuudddduuuudddd",
+                    help="4-16 short presses: + or u = level up, - or d = level down (default "
+                         "++++----++++----); write --unlock-code=-... when it starts with -")
     ap.add_argument("--unlock-gap-s", type=float, default=3.0)
     ap.add_argument("--no-unlock-display", action="store_true")
     ap.add_argument("--unlock-build", metavar="DIR")
+    for opt, what, can in LABEL_TEXTS:
+        ap.add_argument(opt, metavar="TEXT",
+                        help="%s text BESST shows (CAN 0x%04X): plain ASCII, up to the stock text's "
+                             "length; shorter is padded with spaces" % (what, can))
     ap.add_argument("--family", choices=("m600", "m500"),
                     help="accept only this motor family (the per-model apps set it)")
     a = ap.parse_args(argv)
@@ -762,8 +829,17 @@ def main(argv=None):
         "stock": "official stock file",
         "custom": info["note"],
         "label": "stock code, edited identification label"}[kind]))
+    texts = [getattr(a, opt[2:].replace("-", "_")) for opt, _, _ in LABEL_TEXTS]
     if kind != "stock":
-        print("label: %s (kept unchanged)" % " | ".join(info["labels"]))
+        print("label: %s (%s)" % (" | ".join(info["labels"]),
+                                  "kept unchanged" if texts == [None] * 3 else "in the input"))
+        for i, ((opt, what, _), text) in enumerate(zip(LABEL_TEXTS, texts)):
+            o, n = off(LABEL) + LABEL_FIELD * i, LABEL_SEND[i][1]
+            kept = bytes(d[o:o + LABEL_FIELD]).split(b"\0")[0]
+            if text is None and len(kept) != n:
+                print("caution: the input's %s text is %d characters, but the firmware always sends %d, "
+                      "so that BESST reply may fail or come out cut or garbled (set a new text with %s)"
+                      % (what, len(kept), n, opt))
 
     rl, rh, sh, bh, snl, snh = VLIM
 
@@ -942,6 +1018,9 @@ def main(argv=None):
 
     if a.start_window_max_pct:
         apply_start_cap(d, sw)
+
+    if texts != [None] * 3:
+        apply_labels(d, texts)
 
     with open(a.out, "wb") as f:
         f.write(d)
