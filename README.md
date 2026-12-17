@@ -1,7 +1,9 @@
 # Bafang M-Series patcher (M500 / M600)
 
-**You are using it at your own risk**
+**You are using it at your own risk.**
+
 **Wrong settings may damage your engine. In worst case you may even brick the controller, and have a bike crash in consequence of your own wrong settings.**
+
 **Use in accordance with your local law**
 
 One application that patches the controller firmware of all six supported Bafang
