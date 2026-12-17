@@ -889,7 +889,7 @@ def main(argv=None):
             (t1, p1), (t2, p2), (t3, p3) = [tuple(float(x) for x in st.split(":"))
                                             for st in a.charge_steps.split(",")]
         except ValueError:
-            sys.exit("--charge-steps: give T1:P1,T2:P2,T3:P3, e.g. 15:74,10:37,5:30")
+            sys.exit("--charge-steps: give T1:P1,T2:P2,T3:P3, e.g. 25:60,15:40,5:20")
         if not all(t == int(t) for t in (t1, t2, t3)):
             sys.exit("--charge-steps: charge points must be whole percents")
         t1, t2, t3 = int(t1), int(t2), int(t3)

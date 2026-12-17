@@ -49,9 +49,6 @@ FIELD_INFO = dict(
     lab_sw_v=("Software version text", 3), lab_hw_v=("Hardware version text", 3), lab_md_v=("Model text", 3))
 FIELD_INFO.update({"%s%d" % (base, i): ("%s, level %d" % (name, i), 2)
                    for _, base, _, name in LEVEL_ROWS for i in range(1, 6)})
-# The owner's current M600 48 V build (Dec 2026). Offered as a preset on M600 48 V files.
-OWNER_PRESET = dict(unlock=True, derate="steps", t1="15", p1="74", t2="10", p2="37", t3="5", p3="30",
-                    lv=True, lv_r="39", lv_s="41", lv_b="45", son=True, son_v="43")
 
 
 def fmt(v):
@@ -75,7 +72,7 @@ def levels(base):
 
 def split_levels(values):
     """`values` with any per-level row given as one text ("thr_lvl_v": "30,50,70,90,100", as
-    presets and tests write it) spread over its five level fields; missing levels are empty."""
+    tests write it) spread over its five level fields; missing levels are empty."""
     out = dict(values)
     for _, base, _, _ in LEVEL_ROWS:
         if base in out:
@@ -417,9 +414,7 @@ class App(ttk.Frame):
         bt.grid(row=4, column=0, columnspan=2, sticky="ew", pady=8)
         self.stock_btn = ttk.Button(bt, text="All stock (no changes)", command=self.set_stock)
         self.stock_btn.pack(side="left")
-        self.owner_btn = ttk.Button(bt, text="My M600 48 V build", command=self.set_owner)
-        self.owner_btn.pack(side="left", padx=6)
-        ttk.Button(bt, text="Help", command=self.show_help).pack(side="left")
+        ttk.Button(bt, text="Help", command=self.show_help).pack(side="left", padx=6)
         self.gen_btn = ttk.Button(bt, text="Generate...", command=self.generate, state="disabled")
         self.gen_btn.pack(side="right")
 
@@ -493,7 +488,6 @@ class App(ttk.Frame):
             if m["START_CAP"] is None:
                 for w in [self.row_lbl["sw"], self.row_lbl["swl"], self.row_entry["swl"]] + self.level_entries["sw"]:
                     w.configure(state="disabled")
-        self.owner_btn.configure(state="normal" if on and self.key == "m600" else "disabled")
         self.update_summary()
 
     # ---------- field checks ----------
@@ -705,12 +699,6 @@ class App(ttk.Frame):
     def set_stock(self):
         if self.key:
             self.apply_fields(stock_fields(self.key, self.labels))
-
-    def set_owner(self):
-        if self.key == "m600":
-            self.apply_fields(dict(stock_fields(self.key, self.labels), **OWNER_PRESET))
-            self.write("Loaded the owner's M600 48 V build: unlock, charge steps 15:74,10:37,5:30, "
-                       "low-voltage cut 39/41/45 V, switch-on 43 V.")
 
     def refresh_texts(self):
         s = pt.stock_values(self.key)
