@@ -105,6 +105,14 @@ file onto the exe.
      length does nothing. A ticked value below its minimum, or one that breaks a rule
      between fields (such as the at-rest cut below the riding cut), turns red.
    - **All stock** clears everything.
+   - **Export settings...** saves your options to a settings file (`.json`): every
+     option's on/off and the values of the options that are on, with the build they
+     were made for. **Import settings...** loads such a file back over the opened
+     build's stock values, so an option the file leaves out is off. A file saved for
+     another build asks first; options that build doesn't have stay off, and values
+     outside its limits turn red. A file the app can't read, or one with an option
+     turned on but its values missing, changes nothing, and the app says why. Both
+     buttons work once a firmware is open (the build sets the limits).
    - **Classic look** switches the window to the plain system look, and **Pixel look**
      back. The opened file, the fields, the tab and the log stay as they are, and the
      choice is remembered (in `%APPDATA%\BafangPatcher\look.json`). On a screen too

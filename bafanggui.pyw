@@ -4,18 +4,22 @@ Open a firmware (the file picks the build), pick options, press Generate. The
 window calls the same bafangpatch.main() as the command line, so every check and
 refusal is the same. Accepted inputs: the six official stock files and copies of
 them whose identification label was edited (such as the owner's custom M600 48 V
-file). Only some features have been tried on a bike (see the README). pixeltheme.py
-dresses the window in its pixel look (or the classic one, by its switch); the window works
-the same in both.
+file). Export settings saves the options to a settings file (JSON); Import settings
+loads one back. Only some features have been tried on a bike (see the README).
+pixeltheme.py dresses the window in its pixel look (or the classic one, by its switch);
+the window works the same in both.
 """
 import collections
 import contextlib
 import hashlib
 import io
+import json
 import os
 import re
 import shlex
 import sys
+import tempfile
+import time
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
@@ -84,6 +88,143 @@ def split_levels(values):
                 raise ValueError("%s: more than 5 levels" % base)
             out.update(zip(levels(base), parts + [""] * (5 - len(parts))))
     return out
+
+
+# ---------- settings files (Export settings / Import settings) ----------
+# A settings file is JSON: {"format", "version", "build" (the build it was saved for), "settings"}
+# plus "app", "build_name" and "saved" for people reading it. "settings" keeps each option's
+# on/off (the charge derate's choice) and, for each option that is on, the values it uses.
+# Values stay text, as typed (a decimal comma too). Loading starts from the opened build's stock
+# fields, so an option a file leaves out is off; an option that is on must carry all its values.
+SETTINGS_FORMAT, SETTINGS_VERSION = "bafang-patcher-settings", 1
+SETTINGS_MAX_BYTES = 64 * 1024           # a real settings file is about 1 KB
+SETTINGS_MAX_TEXT = 64                   # the longest value a field takes is 22 characters
+DERATE_CHOICES = ("stock", "steps", "warm", "off")
+# Characters a settings file may hold in a field, by the field's kind: a number field takes digits
+# and a decimal comma or dot; the code + and - (also as u and d, and the minus sign and dashes some
+# keyboards give, as the patcher takes it) and spaces; a label text plain ASCII.
+SETTINGS_CHARS = dict(num=set("0123456789.,"), code=set(CODE_KEYS + "uUdD "), text={chr(c) for c in range(32, 127)})
+# (option, the value that turns its fields on, those fields, words for messages), in tab order.
+SETTINGS_OPTIONS = (
+    ("unlock", True, ("code", "thr_cap", "ulim", "gap", "fb"), "key-code unlock"),
+    ("derate", "steps", ("t1", "p1", "t2", "p2", "t3", "p3"), "charge derate"),
+    ("lv", True, ("lv_r", "lv_s", "lv_b"), "low-voltage cut"),
+    ("son", True, ("son_v",), "switch-on threshold"),
+    ("amps", True, ("amps_v",), "current limit"),
+    ("spd", True, ("spd_v",), "fixed speed limit"),
+) + tuple((flag, True, tuple(levels(base)), words) for (flag, base, _, _), words in zip(
+    LEVEL_ROWS, ("throttle levels", "pedal-assist gain", "pedal-assist max", "start-window cap"))) + (
+    ("swl", True, ("swl_v",), "start-window length"),
+    ("pa", True, ("pa_deg", "pa_amps"), "phase advance"),
+) + tuple((flag, True, (val,), words) for (flag, val, _), words in zip(
+    LABEL_ROWS, ("software version text", "hardware version text", "model text")))
+
+
+class SettingsError(ValueError):
+    """A settings file that can't be loaded; the text says why."""
+
+
+def option_available(key, opt):
+    """Whether build `key` has option `opt` (its controls are enabled)."""
+    m = pt.MODELS[key]
+    return bool({"derate": m["DERATE_OK"], "sw": m["START_CAP"] is not None,
+                 "swl": m["START_WIN"] is not None, "pa": m["PA_OK"]}.get(opt, True))
+
+
+def settings_of(fields):
+    """What a settings file keeps of the window's `fields`: every option's on/off (the charge
+    derate's choice) and the values of the options that are on, in tab order."""
+    out = {}
+    for opt, on, used, _ in SETTINGS_OPTIONS:
+        out[opt] = fields[opt]
+        if fields[opt] == on:
+            out.update((k, fields[k]) for k in used)
+    return out
+
+
+def settings_doc(key, fields):
+    """The settings file (as a dict) for the window's `fields` on build `key`."""
+    return {"format": SETTINGS_FORMAT, "version": SETTINGS_VERSION, "app": APP_TITLE, "build": key,
+            "build_name": pt.MODELS[key]["NAME"], "saved": time.strftime("%Y-%m-%d %H:%M"),
+            "settings": settings_of(fields)}
+
+
+def _no_constant(name):
+    raise ValueError("%s is not a number JSON takes" % name)
+
+
+def read_settings(raw, key):
+    """Check settings file bytes `raw` for loading on build `key`. Returns (fields, build, skipped,
+    unused): the fields to set over the stock fields, the build the file was saved for, the words
+    of options it turns on that `key` doesn't have (they stay off), and the fields it holds for
+    options it leaves off (not loaded). Anything that isn't a settings file the app could have
+    written (an option that is on without all its values included) raises SettingsError saying
+    what is wrong; then nothing may be loaded. Values outside the build's limits are loaded: the
+    window turns them red and Generate refuses them."""
+    if len(raw) > SETTINGS_MAX_BYTES:
+        raise SettingsError("too large for a settings file (over %d bytes)" % SETTINGS_MAX_BYTES)
+    try:
+        doc = json.loads(raw.decode("utf-8-sig"), parse_constant=_no_constant)   # -sig: Notepad's BOM
+    except UnicodeDecodeError:
+        raise SettingsError("not a settings file: not UTF-8 text")
+    except json.JSONDecodeError as e:
+        raise SettingsError("not a settings file: not JSON (line %d, column %d: %s)" % (e.lineno, e.colno, e.msg))
+    except ValueError as e:
+        raise SettingsError("not a settings file: %s" % e)
+    except RecursionError:
+        raise SettingsError("not a settings file: nested too deep")
+    if not isinstance(doc, dict) or doc.get("format") != SETTINGS_FORMAT:
+        raise SettingsError('not a settings file of this app (no "format": "%s")' % SETTINGS_FORMAT)
+    ver = doc.get("version")
+    if not isinstance(ver, int) or isinstance(ver, bool) or ver < 1:
+        raise SettingsError('"version" must be a whole number from 1')
+    if ver > SETTINGS_VERSION:
+        raise SettingsError("saved by a newer version of the app (settings version %d; this app reads up to %d)"
+                            % (ver, SETTINGS_VERSION))
+    build = doc.get("build")
+    if not isinstance(build, str) or build not in pt.MODELS:
+        raise SettingsError('"build" must be one of %s' % ", ".join(pt.MODELS))
+    s = doc.get("settings")
+    if not isinstance(s, dict):
+        raise SettingsError('no "settings" in it')
+    stock, rules = stock_fields(key), field_rules(key)
+    unknown = [k for k in s if k not in stock]
+    if unknown:
+        raise SettingsError("unknown setting%s: %s" % ("s" if len(unknown) > 1 else "", ", ".join(unknown)))
+    vals = {}
+    for k, v in s.items():
+        if k == "derate":
+            if v not in DERATE_CHOICES:
+                raise SettingsError('"derate" must be one of %s' % ", ".join('"%s"' % c for c in DERATE_CHOICES))
+        elif isinstance(stock[k], bool):
+            if not isinstance(v, bool):
+                raise SettingsError('"%s" must be true or false' % k)
+        else:
+            if isinstance(v, bool) or not isinstance(v, (str, int, float)):
+                raise SettingsError('"%s" must be a text or a number' % k)
+            v = v if isinstance(v, str) else repr(v)
+            if len(v) > SETTINGS_MAX_TEXT:
+                raise SettingsError('"%s" is too long (%d characters)' % (k, len(v)))
+            if not set(v) <= SETTINGS_CHARS[rules[k].kind]:
+                raise SettingsError('"%s" has characters this field does not take' % k)
+        vals[k] = v
+    fields, skipped, unused = {}, [], []
+    for opt, on, used, words in SETTINGS_OPTIONS:
+        val = vals.get(opt, stock[opt])
+        if val != stock[opt] and not option_available(key, opt):
+            skipped.append(words)
+            continue
+        fields[opt] = val
+        given = [k for k in used if k in vals]
+        if val == on:
+            missing = [k for k in used if k not in vals]
+            if missing:
+                raise SettingsError('"%s" is on but %s missing: %s'
+                                    % (opt, "values are" if len(missing) > 1 else "a value is", ", ".join(missing)))
+            fields.update((k, vals[k]) for k in given)
+        else:
+            unused += given
+    return fields, build, skipped, unused
 
 
 def code_problem(text):
@@ -416,6 +557,10 @@ class App(ttk.Frame):
         bt.grid(row=4, column=0, columnspan=2, sticky="ew", pady=8)
         self.stock_btn = ttk.Button(bt, text="All stock (no changes)", command=self.set_stock)
         self.stock_btn.pack(side="left")
+        self.import_btn = ttk.Button(bt, text="Import settings...", command=self.import_settings)
+        self.import_btn.pack(side="left", padx=(6, 0))
+        self.export_btn = ttk.Button(bt, text="Export settings...", command=self.export_settings)
+        self.export_btn.pack(side="left", padx=(6, 0))
         ttk.Button(bt, text="Help", command=self.show_help).pack(side="left", padx=6)
         self.gen_btn = ttk.Button(bt, text="Generate...", command=self.generate, state="disabled")
         self.gen_btn.pack(side="right")
@@ -476,9 +621,8 @@ class App(ttk.Frame):
     def _set_enabled(self, on):
         """Enable the option widgets for the opened build (or disable all without a file)."""
         st = "normal" if on else "disabled"
-        for w in self._inputs + self.derate_btns:
+        for w in self._inputs + self.derate_btns + [self.stock_btn, self.import_btn, self.export_btn]:
             w.configure(state=st)
-        self.stock_btn.configure(state=st)
         if on:
             m = pt.MODELS[self.key]
             if not m["DERATE_OK"]:
@@ -587,11 +731,15 @@ class App(ttk.Frame):
         messagebox.showerror(APP_TITLE, "Nothing was written. Fix these values first:\n\n" + "\n".join(lines))
         self.entries[k].focus_set()
 
+    def changes(self):
+        """(words, tab index) of each change Generate would write, in option order."""
+        opts = [o.split("=", 1)[0] for o in self.options()] if self.key else []
+        return [self.OPT_INFO[o] for o in opts if o in self.OPT_INFO]
+
     def update_summary(self):
         """Show which changes Generate will write, mark the tabs that hold them, and turn the
         used values that the patcher would refuse red."""
-        opts = [o.split("=", 1)[0] for o in self.options()] if self.key else []
-        hit = [self.OPT_INFO[o] for o in opts if o in self.OPT_INFO]
+        hit = self.changes()
         tabs = {t for _, t in hit}
         for i, name in enumerate(self.TABS):
             self.nb.tab(i, text=name + (" *" if i in tabs else ""))
@@ -683,13 +831,16 @@ class App(ttk.Frame):
                            size, size - pt.LARGEST_OFFICIAL, pt.LARGEST_OFFICIAL))
         self.size_lbl.configure(text=text)
 
-    def apply_fields(self, values):
+    def apply_fields(self, values, exact=False):
         """Set fields; a per-level row may be given as one text (see split_levels). The values go in
         before the ticks, as a rider types them, so what a tick does with them (ticking the
-        start-window cap copies the max row) sees the new values whatever order `values` has."""
+        start-window cap copies the max row) sees the new values whatever order `values` has.
+        With `exact` (a settings file) the ticks go in first, so every field ends at exactly the
+        value given."""
         values = split_levels(values)
         ticks = [k for k in values if isinstance(self.v[k], tk.BooleanVar)]
-        for k in [k for k in values if k not in ticks] + ticks:
+        rest = [k for k in values if k not in ticks]
+        for k in (ticks + rest) if exact else (rest + ticks):
             self.v[k].set(values[k])
         self.update_size_note()
 
@@ -793,6 +944,97 @@ class App(ttk.Frame):
         self.status_lbl.configure(text=msg, foreground=RED)
         self.write("Refused %s: %s" % (path, msg), "err")
         return False
+
+    def export_settings(self, path=None):
+        """Save the options to a settings file: every option's on/off and the values of the options
+        that are on, with the opened build. Values in red are saved as they are."""
+        if not self.key:
+            return False
+        if path is None:
+            stem = os.path.splitext(os.path.basename(self.inp))[0]
+            path = filedialog.asksaveasfilename(
+                title="Export settings as", defaultextension=".json", initialdir=os.path.dirname(self.inp),
+                initialfile=stem + "-settings.json", filetypes=(("Settings", "*.json"), ("All files", "*.*")))
+            if not path:
+                return False
+        text = json.dumps(settings_doc(self.key, {k: var.get() for k, var in self.v.items()}), indent=2) + "\n"
+        tmp = None
+        try:                            # write a new temporary file, then swap it in: a failed write keeps the old file
+            fd, tmp = tempfile.mkstemp(prefix=os.path.basename(path) + ".", suffix=".tmp",
+                                       dir=os.path.dirname(os.path.abspath(path)))
+            with open(fd, "w", encoding="utf-8", newline="\n") as f:
+                f.write(text)
+            os.replace(tmp, path)
+        except OSError as e:
+            if tmp:
+                with contextlib.suppress(OSError):
+                    os.remove(tmp)
+            self.write("")
+            self.write("Settings not exported: %s" % e, "err")
+            messagebox.showerror(APP_TITLE, "Settings not exported, nothing written.\n\n%s" % e)
+            return False
+        hit = self.changes()
+        self.write("")
+        self.write("Settings exported to %s: %s." % (path, ", ".join(w for w, _ in hit) if hit else "no changes"), "ok")
+        bad = self.problems()
+        if bad:
+            self.write("  Saved as they are: %d value%s in red still need%s fixing before Generate."
+                       % (len(bad), "s" if len(bad) > 1 else "", "" if len(bad) > 1 else "s"), "err")
+        return True
+
+    def import_settings(self, path=None):
+        """Load a settings file over the opened build's stock fields (an option the file leaves out
+        is off). A file saved for another build asks first. A file that can't be loaded changes
+        nothing; values outside this build's limits load and turn red."""
+        if not self.key:
+            return False
+        if path is None:
+            path = filedialog.askopenfilename(
+                title="Import settings", initialdir=os.path.dirname(self.inp),
+                filetypes=(("Settings", "*.json"), ("All files", "*.*")))
+            if not path:
+                return False
+        try:
+            with open(path, "rb") as f:
+                raw = f.read(SETTINGS_MAX_BYTES + 1)
+            fields, build, skipped, unused = read_settings(raw, self.key)
+        except (OSError, SettingsError) as e:
+            why = str(e) if isinstance(e, SettingsError) else "cannot read the file: %s" % (e.strerror or e)
+            self.write("")
+            self.write("Settings not imported from %s: %s. Nothing changed." % (path, why), "err")
+            messagebox.showerror(APP_TITLE, "Settings not imported, nothing changed.\n\n%s:\n%s"
+                                 % (os.path.basename(path), why))
+            return False
+        here, there = pt.MODELS[self.key]["NAME"], pt.MODELS[build]["NAME"]
+        if build != self.key and not messagebox.askyesno(
+                APP_TITLE, "These settings were saved for %s, but the opened firmware is %s.\n\nLimits and "
+                "stock values differ between builds: check every value after importing.\n\nImport them anyway?"
+                % (there, here), icon="warning", default="no"):
+            self.write("")
+            self.write("Settings not imported from %s: saved for %s, the opened firmware is %s. Nothing changed."
+                       % (path, there, here), "err")
+            return False
+        self.apply_fields(dict(stock_fields(self.key, self.labels), **fields), exact=True)
+        hit = self.changes()
+        self.write("")
+        self.write("Settings imported from %s (saved for %s): %s." % (
+            path, there, ", ".join(w for w, _ in hit) if hit else "no changes"), "ok")
+        notes = []
+        if skipped:
+            notes.append("Not available on %s, left off: %s." % (here, ", ".join(skipped)))
+        bad = self.problems()
+        if bad:
+            notes.append("Fix the values in red before Generate:\n" + "\n".join(
+                "%s: %s" % (FIELD_INFO[k][0], why) for k, why in bad))
+            self.nb.select(FIELD_INFO[bad[0][0]][1])
+        for n in notes:
+            for i, line in enumerate(n.splitlines()):
+                self.write(("    " if i else "  ") + line, "err")
+        if unused:
+            self.write("  Values for options that are off, not imported: %s" % ", ".join(unused))
+        if notes:
+            messagebox.showwarning(APP_TITLE, "Settings imported.\n\n" + "\n\n".join(notes))
+        return True
 
     def options(self):
         g = lambda k: self.v[k].get().strip()
