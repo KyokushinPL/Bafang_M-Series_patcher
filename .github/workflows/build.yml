@@ -1,4 +1,4 @@
-name: test and build
+name: build
 
 on:
   push:
@@ -6,26 +6,7 @@ on:
   workflow_dispatch:
 
 jobs:
-  test-linux:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Install test dependencies
-        run: |
-          pip install unicorn capstone
-          sudo apt-get update && sudo apt-get install -y xvfb
-      - name: Fetch the six stock images (sha256-checked)
-        run: python -I tests/fetch_stock.py
-      - name: Engine tests
-        run: python -I tests/run_all.py
-      - name: GUI tests
-        run: xvfb-run -a python tests/test_gui.py
-
   windows-exe:
-    needs: test-linux
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -34,10 +15,6 @@ jobs:
           python-version: "3.12"
       - name: Install PyInstaller
         run: pip install pyinstaller
-      - name: Fetch the six stock images
-        run: python -I tests/fetch_stock.py
-      - name: GUI tests on Windows
-        run: python tests/test_gui.py
       - name: Build BafangPatcher.exe
         run: pyinstaller --noconfirm --onefile --windowed --name BafangPatcher bafanggui.pyw
       - uses: actions/upload-artifact@v4

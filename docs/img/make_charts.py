@@ -1,6 +1,6 @@
 """Draws the charts in docs/img from the stock M600 48 V image (needs unicorn, matplotlib).
 
-  python3 -I tests/fetch_stock.py && python3 -I docs/img/make_charts.py
+  Put the stock file (below) in firmware/, then: python3 -I docs/img/make_charts.py
 """
 import os, sys, io, json, contextlib, importlib.util, struct, tempfile
 import matplotlib
@@ -13,7 +13,7 @@ OUT = R + "/docs/img/"
 def load(n, p):
     s = importlib.util.spec_from_file_location(n, p); m = importlib.util.module_from_spec(s); s.loader.exec_module(m); return m
 bp = load("bafangpatch", R + "/bafangpatch.py"); emu = load("emulators", R + "/emu/emulators.py")
-SRC = os.path.join(R, "firmware", "CRX10NC4818i132046.7-28-2230-20201121.bin")   # from tests/fetch_stock.py
+SRC = os.path.join(R, "firmware", "CRX10NC4818i132046.7-28-2230-20201121.bin")   # stock M600 48 V image
 stock = open(SRC, "rb").read(); M = bp.MODELS["m600"]
 
 def build(opts):

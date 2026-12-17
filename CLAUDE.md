@@ -14,9 +14,12 @@
   Diffing" in the Bafang_M500_M600 repo's `Firmwares/Readme.md`) are untested: note
   them, never rely on them.
 - Never commit firmware files (stock, patched or the owner's custom file).
-  `tests/fetch_stock.py` downloads the six stock images into the ignored `firmware/`.
-- After any engine change: `python3 -I tests/run_all.py` and
-  `xvfb-run -a python3 tests/test_gui.py` must pass; with no options the output must
-  stay byte-identical to the input on all six builds.
+- The tests (`tests/` and `unlock/test_unlock.py`) were removed from this public repo
+  on 2026-12-17; they live in the experimental repo, whose `tests/fetch_stock.py`
+  downloads the six stock images into its ignored `firmware/`. Make and test engine
+  changes there first: `python3 -I tests/run_all.py` and
+  `xvfb-run -a python3 tests/test_gui.py` must pass, and with no options the output
+  must stay byte-identical to the input on all six builds. Do not add the tests back
+  here.
 - Every address lives in `bafangpatch.MODELS`; the emulator call sites live in
   `emu/emulators.py`. Keep both in sync with the knowledge base tables.
