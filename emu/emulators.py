@@ -6,8 +6,9 @@ addresses were found by signature search against 46.7 and by following the BL
 calls between them; the M500 48/43 V builds keep two object pointers 4 bytes
 further on (CAN +0x80 instead of +0x7C, sensor list +0x20/+0x24 instead of
 +0x1C/+0x20), and M500 36 V keeps the PAS config pointer at +0x98 instead of
-+0x9C. tests/run_all.py checks every emulator against the stock values stored
-in each image before it trusts it for patched images.
++0x9C. The test suite (tests/run_all.py, kept in the private experimental repo)
+checks every emulator against the stock values stored in each image before it
+trusts it for patched images.
 
 Load this file by path (importlib), never by putting its folder on sys.path.
 """
