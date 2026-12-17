@@ -258,6 +258,18 @@ def test_build(app, key, src, exact):
         app.v["sw"].set(True)
         check(tag + "/sw-typed", "ticking keeps start-window values the rider typed",
               app.level_text("sw_v") == "10,20,30,40,50")
+        # a preset that ticks the cap along with a new max row: the cap copies the new row, whatever
+        # order the preset lists them in (alone, or over the stock fields as Generate tests do)
+        got = []
+        for preset in (dict(pmax=True, pmax_v="30,50,70,85,95", sw=True),
+                       dict(gui.stock_fields(key), pmax=True, pmax_v="30,50,70,85,95", sw=True),
+                       dict(sw=True, pmax=True, **dict(zip(gui.levels("pmax_v"), "30 50 70 85 95".split())))):
+            app.set_stock()
+            app.apply_fields(preset)
+            o = app.options()
+            got.append(o[o.index("--start-window-max-pct") + 1] if "--start-window-max-pct" in o else None)
+        check(tag + "/sw-preset", "a preset with a new max row and the cap ticked: the cap copies the new row",
+              got == ["30,50,70,85,95"] * 3, str(got))
         app.set_stock()
         app.v["swl"].set(True)
         check(tag + "/swl-summary", "summary lists the start-window length",
@@ -273,6 +285,16 @@ def test_build(app, key, src, exact):
           and all(len(app.level_entries[flag]) == 5 for flag in stock_rows)
           and all(("stock " + stock) in app.row_lbl[flag].cget("text") for flag, stock in stock_rows.items()),
           str(shown))
+    # Tab walks the tab's children in stacking (creation) order: it must follow the rows on screen
+    tab = app.entries["amps_v"].master
+    names = {str(w): k for k, w in list(app.row_lbl.items()) + list(app.entries.items()) if w.master is tab}
+    order = [names[str(w)] for w in tab.winfo_children() if str(w) in names]
+    want = ["amps", "amps_v", "spd", "spd_v"]
+    for flag, base, _, _ in gui.LEVEL_ROWS:
+        want += [flag] + gui.levels(base)
+    want += ["swl", "swl_v"]
+    check(tag + "/tab-order", "Tab key goes through the power tab in screen order (level fields L1-L5 row by row, "
+          "start-window length after the start-window cap)", order == want, " ".join(order))
 
     # label rows: off, showing the opened file's texts; captions name the build's stock texts
     file_lab = bp.read_labels(orig, key)
@@ -552,7 +574,10 @@ def test_limits(app, key, src):
                amps_v=(dict(amps=True), "both"), spd_v=(dict(spd=True), "both"))
     for flag, base, _, _ in gui.LEVEL_ROWS:
         if flag != "sw" or m["START_CAP"] is not None:
-            ctx.update((k, (dict(((flag, True),)), "both")) for k in gui.levels(base))
+            opts = {flag: True}
+            if flag == "sw":    # other levels below 100: with all at 100, ticking copies the max row
+                opts.update((k, "50") for k in gui.levels(base))
+            ctx.update((k, (opts, "both")) for k in gui.levels(base))
     for flag, val, _ in gui.LABEL_ROWS:
         ctx[val] = (dict(((flag, True),)), "both")
     if m["DERATE_OK"]:     # a charge point's other end depends on its neighbours

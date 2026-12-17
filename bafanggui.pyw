@@ -344,11 +344,16 @@ class App(ttk.Frame):
         ttk.Label(a, text="Leave these off unless you know you need them.", foreground=GREY).grid(
             row=0, column=0, columnspan=7, sticky="w", pady=(0, 4))
         self.row_lbl, self.row_entry, self.level_entries = {}, {}, {}
-        for flag, val, r in (("amps", "amps_v", 1), ("spd", "spd_v", 2), ("swl", "swl_v", 8)):
+
+        def single(flag, val, r):            # a one-value row: its field spans the level columns
             self.row_lbl[flag] = self._check(a, flag, "")
             self.row_lbl[flag].grid(row=r, column=0, sticky="w")
             self.row_entry[flag] = self._entry(a, val, 8)
             self.row_entry[flag].grid(row=r, column=1, columnspan=5, sticky="w", padx=(6, 2))
+
+        # Rows are made top to bottom, because the Tab key follows the order widgets are made in
+        single("amps", "amps_v", 1)
+        single("spd", "spd_v", 2)
         for i in range(1, 6):                # level numbers over the per-level fields
             ttk.Label(a, text="L%d" % i, foreground=GREY).grid(row=3, column=i, padx=(6 if i == 1 else 2, 2))
         for r, (flag, base, _, _) in enumerate(LEVEL_ROWS, 4):
@@ -357,6 +362,7 @@ class App(ttk.Frame):
             self.level_entries[flag] = [self._entry(a, k, 5) for k in levels(base)]
             for i, e in enumerate(self.level_entries[flag], 1):
                 e.grid(row=r, column=i, padx=(6 if i == 1 else 2, 2))
+        single("swl", "swl_v", 8)
         self.row_lbl["amps"].configure(text="Battery current limit (A)")
         self.row_lbl["spd"].configure(text="Fixed speed limit (km/h, 0.1-300; not with unlock)")
         self.row_lbl["thr_lvl"].configure(text="Throttle cap per level (%, 0-100, stock 40,55,70,85,100)")
@@ -682,9 +688,13 @@ class App(ttk.Frame):
         self.size_lbl.configure(text=text)
 
     def apply_fields(self, values):
-        """Set fields; a per-level row may be given as one text (see split_levels)."""
-        for k, val in split_levels(values).items():
-            self.v[k].set(val)
+        """Set fields; a per-level row may be given as one text (see split_levels). The values go in
+        before the ticks, as a rider types them, so what a tick does with them (ticking the
+        start-window cap copies the max row) sees the new values whatever order `values` has."""
+        values = split_levels(values)
+        ticks = [k for k in values if isinstance(self.v[k], tk.BooleanVar)]
+        for k in [k for k in values if k not in ticks] + ticks:
+            self.v[k].set(values[k])
         self.update_size_note()
 
     def level_text(self, base):

@@ -4,7 +4,7 @@ Last run: Dec 17 2026.
 
 - With the per-level fields (Dec 17 2026): `python3 -I tests/run_all.py --fw <Bafang_M500_M600>/Firmwares/Official/Motor --custom <owner's file>`
   **427 checks, 427 pass** (418 without `--custom`); `xvfb-run -a python3 tests/test_gui.py` (same inputs)
-  **1046 checks, 1046 pass** (922 without `--custom`).
+  **1058 checks, 1058 pass** (932 without `--custom`).
 
 - With the start-window options (Dec 16 2026): `python3 -I tests/run_all.py --fw <Bafang_M500_M600>/Firmwares/Official/Motor`
   **364 checks, 364 pass**; `xvfb-run -a python3 tests/test_gui.py` (same folder) **310 checks, 310 pass**.
@@ -145,6 +145,8 @@ Each output is compared with the engine run on the same input with options writt
 | type-letters, type-decimal, type-whole, type-max, type-padded | keys typed one by one into the real entries: letters, minus signs and spaces refused; one decimal comma or dot, no more decimals than the field takes; whole-number fields refuse a separator, level fields take a decimal comma or dot; nothing above the maximum; one padding zero is fine (`04.0`, `0300`, also pasted), more are not |
 | type-code, type-label, type-over-selection, type-delete | the code takes + and - (and a Unicode minus), 16 presses at most; a label text stops at its length and takes plain ASCII; a refused key or paste over selected text keeps the text; deleting always works, even in a field that is still too long |
 | levels-ui | throttle cap, gain, assist max and start-window cap rows have five fields (L1-L5), each showing that level's stock value; captions list the stock values |
+| tab-order | the Tab key goes through the power tab in screen order: L1-L5 row by row, the start-window length after the start-window cap |
+| sw-preset | a preset that ticks the start-window cap along with a new max row copies the new row, whatever order it lists them in (found by the PR review bot) |
 | mark, mark-empty, mark-pair | a ticked value the engine would refuse turns red and the summary says so; unticked or fixed it doesn't; an empty level field is marked and the summary names empty fields; the at-rest cut below the riding cut marks the at-rest field |
 | precheck, precheck-* | Generate lists every refused value, opens the first one's tab, writes nothing and doesn't run the engine; rules between fields: unlock speed above the locked speed, at rest at least the riding cut, back on at least rest + 1 V, length 0 with the cap, falling charge points |
 | *-comma, unlock-padded | a decimal comma (current, speed, low-voltage cut, switch-on, unlock values, start-window length, charge-step power, phase-advance current, an assist-max level) = the engine with a dot; padded `04.0` / `0300` = the engine with 4.0 / 300 |
