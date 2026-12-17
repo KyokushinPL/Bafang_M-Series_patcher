@@ -25,9 +25,8 @@ same in both.
 - `tests/` — `run_all.py` (engine), `test_gui.py` (window),
   `fetch_stock.py` (downloads the six stock images) and `TEST_MATRIX.md`.
 - `disasm.py` — the Capstone disassembler used for the `.asm` listings.
-- `docs/knowledge_base.md` — everything we know about these controllers: hardware,
-  addresses per build, derating, CAN, unlock design, verification status, decisions.
-  **Read this before changing the engine.**
+- `docs/m600_48v_parameters.md` — the stock M600 48 V parameters in plain numbers,
+  with charts in `docs/img/` (`docs/img/make_charts.py` redraws them).
 - `.github/workflows/build.yml` — runs the tests and builds the Windows exe on GitHub.
 - `LICENSE` — the GPL-3.0 text (see [License](#license)).
 
