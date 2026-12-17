@@ -26,9 +26,15 @@ CODE_KEYS = "+-\u2212\u2013\u2014"         # + and -, and the minus sign and das
 # Label text rows: (tick, text field, option), in label order (software, hardware, model).
 LABEL_ROWS = (("lab_sw", "lab_sw_v", "--label-sw"), ("lab_hw", "lab_hw_v", "--label-hw"),
               ("lab_md", "lab_md_v", "--label-model"))
-# What a field takes. kind: "num" one number (decimal comma or dot), "list" 5 numbers with commas
-# between (dot decimals), "code" + and -, "text" plain ASCII. lo/hi: the value range (for code and
-# text, the length range); dec: decimals allowed (0 = whole numbers); unit: for messages.
+# Per-level rows: (tick, base of the row's five level fields, option, name in messages). Each level
+# has its own field: thr_lvl_v1 .. thr_lvl_v5 for levels 1-5.
+LEVEL_ROWS = (("thr_lvl", "thr_lvl_v", "--throttle-level-pct", "Throttle cap"),
+              ("gain", "gain_v", "--pas-level-gain", "Pedal-assist gain"),
+              ("pmax", "pmax_v", "--pas-level-max-pct", "Pedal-assist max"),
+              ("sw", "sw_v", "--start-window-max-pct", "Start-window cap"))
+# What a field takes. kind: "num" one number (decimal comma or dot), "code" + and -, "text" plain
+# ASCII. lo/hi: the value range (for code and text, the length range); dec: decimals allowed
+# (0 = whole numbers); unit: for messages.
 Rule = collections.namedtuple("Rule", "kind lo hi dec unit", defaults=(0, ""))
 # Field -> (name in messages, tab index)
 FIELD_INFO = dict(
@@ -38,11 +44,11 @@ FIELD_INFO = dict(
     p2=("Charge step 2, power", 1), t3=("Charge step 3, charge", 1), p3=("Charge step 3, power", 1),
     lv_r=("Low-voltage cut, riding", 1), lv_s=("Low-voltage cut, at rest", 1),
     lv_b=("Low-voltage cut, back on", 1), son_v=("Switch-on voltage", 1),
-    amps_v=("Battery current limit", 2), spd_v=("Fixed speed limit", 2), thr_lvl_v=("Throttle cap per level", 2),
-    gain_v=("Pedal-assist gain per level", 2), pmax_v=("Pedal-assist max per level", 2),
-    sw_v=("Start-window cap per level", 2), swl_v=("Start-window length", 2),
+    amps_v=("Battery current limit", 2), spd_v=("Fixed speed limit", 2), swl_v=("Start-window length", 2),
     pa_deg=("Phase advance angle", 2), pa_amps=("Phase advance current", 2),
     lab_sw_v=("Software version text", 3), lab_hw_v=("Hardware version text", 3), lab_md_v=("Model text", 3))
+FIELD_INFO.update({"%s%d" % (base, i): ("%s, level %d" % (name, i), 2)
+                   for _, base, _, name in LEVEL_ROWS for i in range(1, 6)})
 # The owner's current M600 48 V build (Dec 2026). Offered as a preset on M600 48 V files.
 OWNER_PRESET = dict(unlock=True, derate="steps", t1="15", p1="74", t2="10", p2="37", t3="5", p3="30",
                     lv=True, lv_r="39", lv_s="41", lv_b="45", son=True, son_v="43")
@@ -60,6 +66,24 @@ def code_ud(text):
     for ch in "\u2212\u2013\u2014":    # minus sign and dashes that some keyboards or pastes give
         t = t.replace(ch, "-")
     return t.replace("+", "u").replace("-", "d")
+
+
+def levels(base):
+    """The five level fields of a per-level row, level 1 first."""
+    return ["%s%d" % (base, i) for i in range(1, 6)]
+
+
+def split_levels(values):
+    """`values` with any per-level row given as one text ("thr_lvl_v": "30,50,70,90,100", as
+    presets and tests write it) spread over its five level fields; missing levels are empty."""
+    out = dict(values)
+    for _, base, _, _ in LEVEL_ROWS:
+        if base in out:
+            parts = [p.strip() for p in out.pop(base).split(",")]
+            if len(parts) > 5:
+                raise ValueError("%s: more than 5 levels" % base)
+            out.update(zip(levels(base), parts + [""] * (5 - len(parts))))
+    return out
 
 
 def code_problem(text):
@@ -89,29 +113,28 @@ def field_rules(key):
              lv_r=Rule("num", rl, rh, 2, "V"), lv_s=Rule("num", rl, sh, 2, "V"),
              lv_b=Rule("num", rl + 1.0, bh, 2, "V"), son_v=Rule("num", snl, snh, 2, "V"),
              amps_v=Rule("num", 5.0, s["current_max"], 2, "A"), spd_v=Rule("num", 0.1, 300.0, 1, "km/h"),
-             thr_lvl_v=Rule("list", 0, 100, 1, "%"), gain_v=Rule("list", 1, 60),
-             pmax_v=Rule("list", 0, 100, 1, "%"), sw_v=Rule("list", 0, 100, 1, "%"),
              swl_v=Rule("num", 0, pt.START_WIN_MAX_S, 1, "s"),
              pa_deg=Rule("num", 0, 25, 0, "deg"), pa_amps=Rule("num", 1.0, 60.0, 2, "A"))
     for i in "123":
         r["t" + i] = Rule("num", 1, 99, 0, "%")
         r["p" + i] = Rule("num", 0, 100, 1, "%")
+    for (_, base, _, _), level_rule in zip(LEVEL_ROWS, (Rule("num", 0, 100, 1, "%"), Rule("num", 1, 60),
+                                                         Rule("num", 0, 100, 1, "%"), Rule("num", 0, 100, 1, "%"))):
+        r.update((k, level_rule) for k in levels(base))
     for (_, val, _), n in zip(LABEL_ROWS, s["label_max"]):
         r[val] = Rule("text", 1, n)
     return r
 
 
-def _num_parts(t, seps):
+def _num_parts(t):
     """(whole digits, separator, decimals) of a number text, or None if it has other characters.
-    `seps`: the decimal separators the field takes (a comma counts as a dot)."""
-    if "," in seps:
-        t = t.replace(",", ".")
-    m = re.fullmatch(r"([0-9]*)(\.?)([0-9]*)", t)
+    A decimal comma counts as a dot."""
+    m = re.fullmatch(r"([0-9]*)(\.?)([0-9]*)", t.replace(",", "."))
     return m.groups() if m else None
 
 
-def _may_type_num(t, rule, seps):
-    p = _num_parts(t, seps)
+def _may_type_num(t, rule):
+    p = _num_parts(t)
     if p is None:
         return False
     whole, sep, frac = p
@@ -124,20 +147,17 @@ def _may_type_num(t, rule, seps):
 def may_type(text, rule):
     """The typing filter: whether `text` may stand in a field while the rider types. Only the
     characters the field takes, one decimal separator (comma or dot) where it takes decimals and
-    no more decimals, values or characters than it takes, nothing above its maximum. Below the
+    no more decimals or characters than it takes, nothing above its maximum. Below the
     minimum is fine while typing (18 is typed through 1): the field turns red instead."""
     if rule.kind == "text":
         return len(text) <= rule.hi and all(" " <= c <= "~" for c in text)
     if rule.kind == "code":
         return len(text) <= rule.hi and all(c in CODE_KEYS for c in text)
-    if rule.kind == "list":
-        parts = text.split(",")
-        return len(parts) <= 5 and all(_may_type_num(p, rule, ".") for p in parts)
-    return _may_type_num(text, rule, ".,")
+    return _may_type_num(text, rule)
 
 
-def _num_problem(t, rule, seps):
-    p = _num_parts(t, seps)
+def _num_problem(t, rule):
+    p = _num_parts(t)
     if p is None or not (p[0] or p[2]):
         return "not a number"
     whole, sep, frac = p
@@ -153,21 +173,12 @@ def _num_problem(t, rule, seps):
 def value_problem(text, rule):
     """Why a field's text is not a value the patcher takes (complete, within the field's
     limits), or None. Reads the text as Generate sends it: number fields without the spaces
-    around them, lists without spaces, label texts without trailing spaces."""
+    around them, label texts without trailing spaces."""
     if rule.kind == "text":
         return pt.label_problem(text.rstrip(), rule.hi)
     if rule.kind == "code":
         return code_problem(text)
-    if rule.kind == "list":
-        parts = text.replace(" ", "").split(",")
-        if len(parts) != 5:
-            return "give 5 values (levels 1-5) with commas between"
-        for i, part in enumerate(parts, 1):
-            why = _num_problem(part, rule, ".")
-            if why:
-                return "level %d: %s" % (i, why)
-        return None
-    return _num_problem(text.strip(), rule, ".,")
+    return _num_problem(text.strip(), rule)
 
 
 def stock_fields(key, labels=None):
@@ -176,17 +187,19 @@ def stock_fields(key, labels=None):
     s = pt.stock_values(key)
     lab = list(labels) if labels else s["labels"]
     t = s["charge_steps"].replace(":", ",").split(",")
-    return dict(
+    f = dict(
         unlock=False, code=CODE_DEFAULT, thr_cap="4.0", ulim="99.0", gap="3.0", fb=True,
         derate="stock", t1=t[0], p1=t[1], t2=t[2], p2=t[3], t3=t[4], p3=t[5],
         lv=False, lv_r=fmt(s["lv_ride"]), lv_s=fmt(s["lv_rest"]), lv_b=fmt(s["lv_back"]),
         son=False, son_v=fmt(s["son"]),
         amps=False, amps_v=fmt(s["current"]), spd=False, spd_v="25.0",
-        thr_lvl=False, thr_lvl_v=s["thr_levels"], gain=False, gain_v=s["pas_gain"],
-        pmax=False, pmax_v=s["pas_max"], sw=False, sw_v=s["start_cap"],
+        thr_lvl=False, gain=False, pmax=False, sw=False,
         swl=False, swl_v=fmt(s["start_s"] if s["start_s"] is not None else 0.0),
         pa=False, pa_deg=str(s["pa_deg"]), pa_amps=fmt(s["pa_amps"]) if s["pa_amps"] else "",
         lab_sw=False, lab_sw_v=lab[0], lab_hw=False, lab_hw_v=lab[1], lab_md=False, lab_md_v=lab[2])
+    for (_, base, _, _), stock in zip(LEVEL_ROWS, (s["thr_levels"], s["pas_gain"], s["pas_max"], s["start_cap"])):
+        f.update(zip(levels(base), stock.split(",")))
+    return f
 
 
 class App(ttk.Frame):
@@ -323,34 +336,41 @@ class App(ttk.Frame):
         self.son_hint = ttk.Label(b, text="", foreground=GREY, wraplength=740)
         self.son_hint.grid(row=12, column=0, columnspan=6, sticky="w", padx=(22, 0))
 
-        # Power and assist
+        # Power and assist. Columns: 0 the ticks; 1-5 one field per level (a single value spans
+        # them); 6 takes the spare width, so wide notes below don't spread the fields.
         a = ttk.Frame(self.nb, padding=10)
         self.nb.add(a, text=self.TABS[2])
-        a.columnconfigure(1, weight=1)       # wide notes below widen the entry column, not the captions
+        a.columnconfigure(6, weight=1)
         ttk.Label(a, text="Leave these off unless you know you need them.", foreground=GREY).grid(
-            row=0, column=0, columnspan=2, sticky="w", pady=(0, 4))
-        self.row_lbl, self.row_entry = {}, {}
-        rows = (("amps", "amps_v"), ("spd", "spd_v"), ("thr_lvl", "thr_lvl_v"), ("gain", "gain_v"), ("pmax", "pmax_v"),
-                ("sw", "sw_v"), ("swl", "swl_v"))
-        for r, (flag, val) in enumerate(rows, 1):
+            row=0, column=0, columnspan=7, sticky="w", pady=(0, 4))
+        self.row_lbl, self.row_entry, self.level_entries = {}, {}, {}
+        for flag, val, r in (("amps", "amps_v", 1), ("spd", "spd_v", 2), ("swl", "swl_v", 8)):
             self.row_lbl[flag] = self._check(a, flag, "")
             self.row_lbl[flag].grid(row=r, column=0, sticky="w")
-            self.row_entry[flag] = self._entry(a, val, 18)
-            self.row_entry[flag].grid(row=r, column=1, sticky="w", padx=6)
+            self.row_entry[flag] = self._entry(a, val, 8)
+            self.row_entry[flag].grid(row=r, column=1, columnspan=5, sticky="w", padx=(6, 2))
+        for i in range(1, 6):                # level numbers over the per-level fields
+            ttk.Label(a, text="L%d" % i, foreground=GREY).grid(row=3, column=i, padx=(6 if i == 1 else 2, 2))
+        for r, (flag, base, _, _) in enumerate(LEVEL_ROWS, 4):
+            self.row_lbl[flag] = self._check(a, flag, "")
+            self.row_lbl[flag].grid(row=r, column=0, sticky="w")
+            self.level_entries[flag] = [self._entry(a, k, 5) for k in levels(base)]
+            for i, e in enumerate(self.level_entries[flag], 1):
+                e.grid(row=r, column=i, padx=(6 if i == 1 else 2, 2))
         self.row_lbl["amps"].configure(text="Battery current limit (A)")
         self.row_lbl["spd"].configure(text="Fixed speed limit (km/h, 0.1-300; not with unlock)")
-        self.row_lbl["thr_lvl"].configure(text="Throttle cap per level 1-5 (%, 0-100, stock 40,55,70,85,100)")
-        self.row_lbl["gain"].configure(text="Pedal-assist gain per level 1-5 (1-60, stock 7,9,11,13,15)")
-        self.row_lbl["pmax"].configure(text="Pedal-assist max per level 1-5 (%, 0-100, stock 35,55,76,88,100)")
-        self.row_lbl["sw"].configure(text="Start-window cap per level 1-5 (%, 0-100, stock 100,100,100,100,100)")
+        self.row_lbl["thr_lvl"].configure(text="Throttle cap per level (%, 0-100, stock 40,55,70,85,100)")
+        self.row_lbl["gain"].configure(text="Pedal-assist gain per level (1-60, stock 7,9,11,13,15)")
+        self.row_lbl["pmax"].configure(text="Pedal-assist max per level (%, 0-100, stock 35,55,76,88,100)")
+        self.row_lbl["sw"].configure(text="Start-window cap per level (%, 0-100, stock 100,100,100,100,100)")
         self.sw_hint = ttk.Label(a, text="", foreground=GREY, wraplength=760)
-        self.sw_hint.grid(row=len(rows) + 1, column=0, columnspan=2, sticky="w", padx=(22, 0))
+        self.sw_hint.grid(row=9, column=0, columnspan=7, sticky="w", padx=(22, 0))
 
         # Phase advance: risky, drawn in red with its own warning and a confirm on Generate
-        pr = len(rows) + 2
-        ttk.Separator(a).grid(row=pr, column=0, columnspan=2, sticky="ew", pady=6)
-        paf = ttk.Frame(a)                   # one line across both columns: tick, then the values
-        paf.grid(row=pr + 1, column=0, columnspan=2, sticky="w")
+        pr = 10
+        ttk.Separator(a).grid(row=pr, column=0, columnspan=7, sticky="ew", pady=6)
+        paf = ttk.Frame(a)                   # one line across all columns: tick, then the values
+        paf.grid(row=pr + 1, column=0, columnspan=7, sticky="w")
         self.pa_check = tk.Checkbutton(paf, text="RISKY CHANGE - motor phase advance", variable=self.v["pa"],
                                        fg=RED, activeforeground=RED)
         self._inputs.append(self.pa_check)
@@ -364,7 +384,7 @@ class App(ttk.Frame):
         self.pa_amps_hint = ttk.Label(paf, text="A")
         self.pa_amps_hint.pack(side="left")
         self.pa_warn = tk.Label(a, fg=RED, justify="left", wraplength=780, text=self.PA_RISK)
-        self.pa_warn.grid(row=pr + 2, column=0, columnspan=2, sticky="w")
+        self.pa_warn.grid(row=pr + 2, column=0, columnspan=7, sticky="w")
 
         # Label texts (what BESST shows)
         lt = ttk.Frame(self.nb, padding=10)
@@ -434,7 +454,8 @@ class App(ttk.Frame):
         self.v["code"].trace_add("write", lambda *a: self.update_hint())
         self.v["unlock"].trace_add("write", lambda *a: self.update_size_note())
         self.v["sw"].trace_add("write", lambda *a: self.sw_ticked())
-        self.v["sw_v"].trace_add("write", lambda *a: self.update_size_note())
+        for k in levels("sw_v"):
+            self.v[k].trace_add("write", lambda *a: self.update_size_note())
         for flag, val, _ in LABEL_ROWS:
             for k in (flag, val):
                 self.v[k].trace_add("write", lambda *a: self.update_label_hints())
@@ -464,7 +485,7 @@ class App(ttk.Frame):
                 for w in [self.pa_check] + self.pa_entries:
                     w.configure(state="disabled")
             if m["START_CAP"] is None:
-                for w in (self.row_lbl["sw"], self.row_entry["sw"], self.row_lbl["swl"], self.row_entry["swl"]):
+                for w in [self.row_lbl["sw"], self.row_lbl["swl"], self.row_entry["swl"]] + self.level_entries["sw"]:
                     w.configure(state="disabled")
         self.owner_btn.configure(state="normal" if on and self.key == "m600" else "disabled")
         self.update_summary()
@@ -518,9 +539,10 @@ class App(ttk.Frame):
             f += ["lv_r", "lv_s", "lv_b"]
         if on("son"):
             f.append("son_v")
-        f += [flag + "_v" for flag in ("amps", "spd", "thr_lvl", "gain", "pmax") if on(flag)]
-        if m["START_CAP"] is not None and on("sw"):
-            f.append("sw_v")
+        f += [flag + "_v" for flag in ("amps", "spd") if on(flag)]
+        for flag, base, _, _ in LEVEL_ROWS:
+            if on(flag) and (flag != "sw" or m["START_CAP"] is not None):
+                f += levels(base)
         if m["START_WIN"] is not None and on("swl"):
             f.append("swl_v")
         if m["PA_OK"] and on("pa"):
@@ -544,7 +566,7 @@ class App(ttk.Frame):
             out.append(("lv_s", "must be at least the riding cut"))
         if fine("lv_s", "lv_b") and not num("lv_s") + 1.0 <= num("lv_b"):
             out.append(("lv_b", "must be at least 1 V above the at-rest cut"))
-        if fine("swl_v") and "sw_v" in used and round(num("swl_v") * 10) == 0:
+        if fine("swl_v") and "sw_v1" in used and round(num("swl_v") * 10) == 0:
             out.append(("swl_v", "0 removes the start window, so the start-window cap would do nothing: untick one"))
         if self.v["unlock"].get() and self.v["spd"].get():
             out.append(("spd_v", "not with the key-code unlock (both set the speed limit): untick one"))
@@ -578,8 +600,10 @@ class App(ttk.Frame):
             text, col = "Changes to write: " + ", ".join(w for w, _ in hit) + ".", AMBER
         else:
             text, col = "No changes selected: Generate writes an exact copy of the input.", GREY
-        if bad:
-            text, col = text + " Fix the values in red before Generate.", RED
+        if bad:                         # an empty field has no text to turn red: name it too
+            empty = any(not self.v[k].get().strip() for k, _ in bad)
+            text, col = text + (" Fix the values in red (and the empty fields) before Generate." if empty
+                                else " Fix the values in red before Generate."), RED
         self.summary_lbl.configure(text=text, foreground=col)
         red = {k for k, _ in bad}
         for k, e in self.entries.items():
@@ -625,11 +649,12 @@ class App(ttk.Frame):
         Lower values give gentler starts."""
         if self.v["sw"].get():
             try:
-                stock = all(float(x) == 100 for x in self.v["sw_v"].get().split(","))
+                stock = all(float(self.v[k].get().replace(",", ".")) == 100 for k in levels("sw_v"))
             except ValueError:
                 stock = False
             if stock:
-                self.v["sw_v"].set(self.v["pmax_v"].get())
+                for k, src in zip(levels("sw_v"), levels("pmax_v")):
+                    self.v[k].set(self.v[src].get())
         self.update_size_note()
 
     def out_size(self, opts=None):
@@ -657,9 +682,15 @@ class App(ttk.Frame):
         self.size_lbl.configure(text=text)
 
     def apply_fields(self, values):
-        for k, val in values.items():
+        """Set fields; a per-level row may be given as one text (see split_levels)."""
+        for k, val in split_levels(values).items():
             self.v[k].set(val)
         self.update_size_note()
+
+    def level_text(self, base):
+        """A per-level row as the patcher takes it: the five levels with commas between, each
+        with a decimal comma sent as a dot."""
+        return ",".join(self.v[k].get().strip().replace(",", ".") for k in levels(base))
 
     def set_stock(self):
         if self.key:
@@ -685,11 +716,10 @@ class App(ttk.Frame):
         self.row_lbl["swl"].configure(text="Start-window length (s, 0-5, stock %.1f; 0 = no window)"
                                             % (s["start_s"] or 0))
         self.sw_hint.configure(
-            text="Start window: the first seconds after you start or resume pedalling. Stock uses the assist "
-                 "curve alone there and ignores the level max, so a hard push on L1 or L2 gets more than its "
-                 "max. The cap holds each level to the % you set (ticking it fills in the max row, so the max "
-                 "holds from the first second; lower values give gentler starts). Length 0 goes straight to "
-                 "normal riding, as on M500 48 V." if s["start_window"] else
+            text="Start window: the first seconds after you start or resume pedalling. Stock ignores the level "
+                 "max there, so a hard push on L1 or L2 gets more than its max. The cap holds each level to the "
+                 "% you set (ticking it copies the max row; lower is gentler). Length 0 goes straight to normal "
+                 "riding, as on M500 48 V." if s["start_window"] else
                  "Start window: not available on this build: " + s["start_note"] + ".")
         self.derate_note.configure(text="" if s["derate"] else "Not available on this build: " + s["derate_note"])
         for (flag, _, _), what, text in zip(LABEL_ROWS, ("Software version", "Hardware version", "Model"),
@@ -787,12 +817,9 @@ class App(ttk.Frame):
         for flag, val, opt in (("amps", "amps_v", "--current-amps"), ("spd", "spd_v", "--speed-cap-kmh")):
             if self.v[flag].get():
                 o += [opt, n(val)]
-        for flag, val, opt in (("thr_lvl", "thr_lvl_v", "--throttle-level-pct"),     # lists: dot decimals
-                               ("gain", "gain_v", "--pas-level-gain"), ("pmax", "pmax_v", "--pas-level-max-pct")):
-            if self.v[flag].get():
-                o += [opt, g(val).replace(" ", "")]
-        if m["START_CAP"] is not None and self.v["sw"].get():
-            o += ["--start-window-max-pct", g("sw_v").replace(" ", "")]
+        for flag, base, opt, _ in LEVEL_ROWS:
+            if self.v[flag].get() and (flag != "sw" or m["START_CAP"] is not None):
+                o += [opt, self.level_text(base)]
         if m["START_WIN"] is not None and self.v["swl"].get():
             o += ["--start-window-s", n("swl_v")]
         if m["PA_OK"] and self.v["pa"].get():

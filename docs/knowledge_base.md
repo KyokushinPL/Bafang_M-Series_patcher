@@ -642,8 +642,9 @@ Repo: private **KyokushinPL/Bafang_M-Series_patcher** (the project workspace sin
   (software version, hardware version, model: off, showing the opened file's text,
   the stock text in the caption, a live count of the fixed length). Input checks
   (2026-12-17): each field takes only what fits (digits; one decimal comma or dot
-  where the value takes decimals; dots in the level lists, whose comma separates
-  levels; + and − in the code; plain ASCII up to the reply length in label texts) and
+  where the value takes decimals; one field per level, L1–L5, for the throttle cap,
+  assist gain, assist max and start-window cap; + and − in the code; plain ASCII up to
+  the reply length in label texts) and
   ignores a key that would pass the field's maximum or decimals; a ticked value the
   engine would refuse turns red; Generate lists every refused value (and opens the
   first one's tab) before it runs the engine. The limits are in `field_rules()`,
@@ -661,7 +662,7 @@ Repo: private **KyokushinPL/Bafang_M-Series_patcher** (the project workspace sin
   pedal assist, throttle caps, the start window (whole outer function) and the BESST
   label replies on all six builds (call sites in section 2).
 - `tests/run_all.py` (engine, 418 checks; 427 with the owner's file), `tests/test_gui.py`
-  (window, 816; 937 with the owner's file),
+  (window, 922; 1046 with the owner's file),
   `tests/fetch_stock.py`, `tests/TEST_MATRIX.md`.
 - `unlock/` — `unlock.c`, `shims.S`, `link.ld`, `build.sh` (clang 18 + ld.lld),
   `test_unlock.py` (Unicorn; reads code, cap and limit from the image), reference
@@ -733,6 +734,7 @@ Run on 2026-12-15 against the stock images from the repo:
 | Label texts: `tests/run_all.py` T1–T8 (stock texts fill their reply lengths, only the replies read the label, emulated replies on stock and on patched files, stock texts byte-identical, padding, one field alone, why the length is fixed) and U5 (codes with + and − build the same files as u and d) | all 6 | 418/418 pass (2026-12-17); 427/427 with the owner's file (CUST-5: his file with the stock texts written back is the official stock file) |
 | Labels tab and + / − unlock code in `tests/test_gui.py`, Linux xvfb (rows off showing the file's text, hints, GUI = CLI, bad texts, codes with + and −) | all 6 + custom file | 436/436 on the six stock files, 515/515 with the owner's file (2026-12-17) |
 | App input checks in `tests/test_gui.py`, Linux xvfb (keys typed into the real entries, red marks, the check before Generate, a decimal comma = the engine with a dot, and every field's limits: lowest and highest value pass the app and the engine, one step past either end is refused by both, the top can be typed and one step more can't) | all 6 + custom file | 816/816 on the six stock files, 937/937 with the owner's file (2026-12-17); engine unchanged, 427/427 with the owner's file |
+| Per-level fields (five per row, L1–L5) in `tests/test_gui.py`, Linux xvfb (each level shows its stock value, typing per level, a decimal comma in a level, an empty level marked, ticking the start-window cap copies the max row level by level, and the limits of all 20 level fields against the engine) | all 6 + custom file | 922/922 on the six stock files, 1046/1046 with the owner's file (2026-12-17); engine unchanged, 427/427 |
 
 Ticking an option and leaving its stock value can still change a byte by one count:
 throttle 55 % / 85 % write `0x8CD` / `0xD9A` (stock `0x8CC` / `0xD99`, 1/4096) and
@@ -781,7 +783,9 @@ relabelled file was accepted, with the stock lengths). [needs bike]
 - **Input checks in the app** (owner, 2026-12-17): number fields take digits only, with
   a decimal comma or dot where the value takes decimals; values stay within the
   engine's min–max (the maximum while typing; the minimum shown in red and checked);
-  label texts stop at their length; Generate checks every value first.
+  label texts stop at their length; Generate checks every value first. The per-level
+  settings have one field per level, L1–L5 (owner, 2026-12-17: the single comma list
+  looked like it took one value).
 - Nothing flashed to a bike yet.
 - Use only our own reversing and the provided documents (2026-12-15).
 
@@ -901,6 +905,7 @@ an other 3rd party custom tool (BESST USB and CAN protocol code; study in
 
 | Date       | Change |
 |------------|--------|
+| 2026-12-17 | Per-level settings as five fields (owner request): the throttle cap, assist gain, assist max and start-window cap rows now have one field per level under an L1–L5 header, each showing its stock value and checked against its own limits (decimal comma or dot allowed per level). The old single comma list refused a space after a comma, so it looked like it took one value. The summary names empty fields (an empty field has no text to turn red). Ticking the start-window cap copies the max row level by level. App 922/922 (1046 with the owner's file); engine unchanged (427/427). No options: still byte-identical. |
 | 2026-12-17 | App input checks (owner request): a typing filter on every field (digits; one decimal comma or dot where decimals apply, dots in the level lists; + and − in the code; plain ASCII up to the fixed length in label texts; no key past a field's maximum or decimals; deleting always works), red marks on ticked values the engine would refuse, and a check before Generate that lists every refused value, opens the first one's tab and writes nothing. Rules between fields checked too (unlock speed above the locked speed, at-rest cut ≥ riding cut, back on ≥ rest + 1 V, falling charge points, length 0 with the cap, unlock with a fixed speed). Limits in `field_rules()` mirror the engine; new GUI checks prove both ends of every field against the engine on all six. Captions show each range; phase advance on one line. App 816/816 (937 with the owner's file). Engine unchanged (427/427). No options: still byte-identical. |
 | 2026-12-17 | Label text options (owner request, off by default): `--label-sw`, `--label-hw`, `--label-model` write the software version, hardware version and model BESST shows. Found: these three label fields are the only text in the images and only the BESST replies read them; each reply sends a fixed length (`movs r0,#N` at the new `MODELS` site `LABEL_SEND`, 20 / 18 / 22, model 14 on m500/m543) and copies `strlen − 16` bytes in its end frame, so a new text takes up to N plain ASCII characters, padded with spaces (sections 2, 5). New emulator `label_reply()`, tests T1–T8. Unlock code shown as + and − in the app (the engine takes u/d or +/−; U5). App: Labels tab. Engine 418/418 (427 with the owner's file), app 436/436 (515 with it). No options: still byte-identical. |
 | 2026-12-16 | Start-window options (owner decision, both off by default; M600 builds and m543): `--start-window-max-pct` caps the ~3 s start window per level through a 44-byte routine appended after the image and called from the window's cap block; `--start-window-s` sets the window length, 0–5 s in 0.1 s steps (0 = straight to riding, the M500 48 V byte). App rows show the stock values (cap 100 on every level, 3.0 s); ticking the cap fills in the max row. New `MODELS` sites `START_CAP` / `START_WIN` / `START_IDLE`, emulator `start_window()` (whole outer function), engine tests W1–W10 and GUI checks: 364/364 and 310/310 pass (a cap of `inf` no longer breaks the app's size check, found by the PR review bot); whole-chain harness 4,298 checks pass. No options: still byte-identical. |
