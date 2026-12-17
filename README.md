@@ -19,15 +19,13 @@ same in both.
 - `bafangpatch.py` — the patch engine and command line. One `MODELS` table holds every
   address for all six builds. Standard library only.
 - `emu/emulators.py` — runs the firmware's own battery, derate, pedal-assist and
-  throttle code in Unicorn, for the tests.
-- `unlock/` — C source of the key-code unlock blob, its build script, the built blobs
-  and the emulator test (`test_unlock.py`). The engine already embeds the built blobs.
-- `tests/` — `run_all.py` (engine), `test_gui.py` (window),
-  `fetch_stock.py` (downloads the six stock images) and `TEST_MATRIX.md`.
+  throttle code in Unicorn; `docs/img/make_charts.py` uses it for the charts.
+- `unlock/` — C source of the key-code unlock blob, its build script and the built
+  blobs. The engine already embeds the built blobs.
 - `disasm.py` — the Capstone disassembler used for the `.asm` listings.
 - `docs/m600_48v_parameters.md` — the stock M600 48 V parameters in plain numbers,
   with charts in `docs/img/` (`docs/img/make_charts.py` redraws them).
-- `.github/workflows/build.yml` — runs the tests and builds the Windows exe on GitHub.
+- `.github/workflows/build.yml` — builds the Windows exe on GitHub.
 - `LICENSE` — the GPL-3.0 text (see [License](#license)).
 
 ## Supported firmware
@@ -139,24 +137,9 @@ to the stock text's length, shorter is padded with spaces; write `--label-sw=TEX
 TEXT starts with -).
 `--family m600|m500` limits the engine to one motor family (not used by the combined app).
 
-## Tests
-
-```
-pip install unicorn capstone               # the emulator and disassembler
-python3 -I tests/fetch_stock.py            # the six stock images into firmware/ (checked by sha256)
-python3 -I tests/run_all.py [--custom MY_LABEL_EDITED.bin]
-xvfb-run -a python3 tests/test_gui.py [--custom MY_LABEL_EDITED.bin]    # Windows: python tests\test_gui.py
-python3 unlock/test_unlock.py PATCHED.bin  # the unlock suite on any patched file
-```
-
-`--fw DIR` points the tests at another folder (they search it recursively and pick
-files by sha256; any other motor image found there must be refused). Inside the
-Bafang_M500_M600 repo the default is its `Firmwares/Official/Motor`.
-`tests/TEST_MATRIX.md` lists every check and what it is based on.
-
 ## Building the Windows exe
 
-On GitHub every push runs the tests and builds `BafangPatcher.exe`; download it from
+On GitHub every push builds `BafangPatcher.exe`; download it from
 the run's **Artifacts** (Actions tab). Locally on Windows:
 
 ```

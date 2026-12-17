@@ -8,7 +8,6 @@ Source for `bafangpatch.py --unlock`. Nothing here has been tested on a bike.
 | `shims.S` | register-level glue for the hooks that need the caller's registers |
 | `link.ld` | places the blob right after the stock image (base passed per target) |
 | `build.sh` | builds `unlock*.bin` / `.sym` / `.lst` (clang + ld.lld), one per target |
-| `test_unlock.py` | runs the patched image's code in Unicorn (`pip install unicorn`) |
 
 `bafangpatch.py` carries a copy of each built blob, so the tool runs without this
 directory. After changing the source, rebuild and pass `--unlock-build <dir>` to
@@ -23,12 +22,10 @@ sh build.sh m500-36   # M500 36 V
 sh build.sh m500-43   # M500 43 V
 ```
 
-Test (reads the code, throttle cap and unlocked limit from the image, so it
-follows whatever was set):
+Patch a file with the unlock:
 
 ```
 python3 ../bafangpatch.py STOCK.bin OUT.bin --unlock
-python3 test_unlock.py OUT.bin
 ```
 
 A custom code: `--unlock-code uuuddd` (u = one level up, d = one level down,
