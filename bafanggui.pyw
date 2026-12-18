@@ -1,8 +1,8 @@
-"""Bafang M500 / M600 firmware patcher: one window for all six supported builds.
+"""Bafang M500 / M600 firmware patcher: one window for all seven supported builds.
 
 Open a firmware (the file picks the build), pick options, press Generate. The
 window calls the same bafangpatch.main() as the command line, so every check and
-refusal is the same. Accepted inputs: the six official stock files and copies of
+refusal is the same. Accepted inputs: the seven official stock files and copies of
 them whose identification label was edited (such as the owner's custom M600 48 V
 file). Export settings saves the options to a settings file (JSON); Import settings
 loads one back. What has been tried on a bike is listed in the README.
@@ -49,6 +49,7 @@ FIELD_INFO = dict(
     gap=("Max pause between presses", 0),
     t1=("Charge step 1, charge", 1), p1=("Charge step 1, power", 1), t2=("Charge step 2, charge", 1),
     p2=("Charge step 2, power", 1), t3=("Charge step 3, charge", 1), p3=("Charge step 3, power", 1),
+    t4=("Charge step 4, charge", 1), p4=("Charge step 4, power", 1),
     lv_r=("Low-voltage cut, riding", 1), lv_s=("Low-voltage cut, at rest", 1),
     lv_b=("Low-voltage cut, back on", 1), son_v=("Switch-on voltage", 1),
     amps_v=("Battery current limit", 2), spd_v=("Fixed speed limit", 2), swl_v=("Start-window length", 2),
@@ -125,20 +126,29 @@ class SettingsError(ValueError):
 
 
 def option_available(key, opt):
-    """Whether build `key` has option `opt` (its controls are enabled)."""
+    """Whether build `key` has option `opt` (its controls are shown and enabled). "warm" is the
+    charge derate's warm-rows choice and "step4" its fourth step (M600 46.2.yy)."""
     m = pt.MODELS[key]
-    return bool({"derate": m["DERATE_OK"], "sw": m["START_CAP"] is not None,
-                 "swl": m["START_WIN"] is not None, "pa": m["PA_OK"]}.get(opt, True))
+    return bool({"derate": m["DERATE_OK"], "warm": m["DERATE_OK"] and m["DERATE_WARM"] is not None,
+                 "step4": m["DERATE_OK"] and m.get("CHG_N") == 4, "son": m["SON"] is not None,
+                 "sw": m["START_CAP"] is not None, "swl": m["START_WIN"] is not None,
+                 "pa": m["PA_OK"]}.get(opt, True))
 
 
-def settings_of(fields):
-    """What a settings file keeps of the window's `fields`: every option's on/off (the charge
-    derate's choice) and the values of the options that are on, in tab order."""
+def option_fields(key, opt, used):
+    """The fields option `opt` uses on build `key`: `used`, plus the charge derate's fourth step
+    where the build has four."""
+    return used + ("t4", "p4") if opt == "derate" and option_available(key, "step4") else used
+
+
+def settings_of(fields, key=None):
+    """What a settings file keeps of the window's `fields` on build `key`: every option's on/off
+    (the charge derate's choice) and the values of the options that are on, in tab order."""
     out = {}
     for opt, on, used, _ in SETTINGS_OPTIONS:
         out[opt] = fields[opt]
         if fields[opt] == on:
-            out.update((k, fields[k]) for k in used)
+            out.update((k, fields[k]) for k in (option_fields(key, opt, used) if key else used))
     return out
 
 
@@ -146,7 +156,7 @@ def settings_doc(key, fields):
     """The settings file (as a dict) for the window's `fields` on build `key`."""
     return {"format": SETTINGS_FORMAT, "version": SETTINGS_VERSION, "app": APP_TITLE, "build": key,
             "build_name": pt.MODELS[key]["NAME"], "saved": time.strftime("%Y-%m-%d %H:%M"),
-            "settings": settings_of(fields)}
+            "settings": settings_of(fields, key)}
 
 
 def _no_constant(name):
@@ -211,13 +221,19 @@ def read_settings(raw, key):
     fields, skipped, unused = {}, [], []
     for opt, on, used, words in SETTINGS_OPTIONS:
         val = vals.get(opt, stock[opt])
-        missing = [k for k in used if k not in vals] if val == on else []
+        need = option_fields(build, opt, used)          # what the file's own build needs
+        missing = [k for k in need if k not in vals] if val == on else []
         if missing:                  # malformed whatever the build: checked before skipping an option
             raise SettingsError('"%s" is on but %s missing: %s'
                                 % (opt, "values are" if len(missing) > 1 else "a value is", ", ".join(missing)))
-        if val != stock[opt] and not option_available(key, opt):
+        # the charge derate's choice must exist here too: warm rows, and steps with as many steps
+        other_kind = opt == "derate" and (
+            (val == "warm" and not option_available(key, "warm"))
+            or (val == "steps" and option_available(key, "step4") != option_available(build, "step4")))
+        if val != stock[opt] and (not option_available(key, opt) or other_kind):
             skipped.append(words)
             continue
+        used = option_fields(key, opt, used)
         fields[opt] = val
         given = [k for k in used if k in vals]
         if val == on:
@@ -256,7 +272,7 @@ def field_rules(key):
              amps_v=Rule("num", 5.0, s["current_max"], 2, "A"), spd_v=Rule("num", 0.1, 300.0, 1, "km/h"),
              swl_v=Rule("num", 0, pt.START_WIN_MAX_S, 1, "s"),
              pa_deg=Rule("num", 0, 25, 0, "deg"), pa_amps=Rule("num", 1.0, 60.0, 2, "A"))
-    for i in "123":
+    for i in "1234":
         r["t" + i] = Rule("num", 1, 99, 0, "%")
         r["p" + i] = Rule("num", 0, 100, 1, "%")
     for (_, base, _, _), level_rule in zip(LEVEL_ROWS, (Rule("num", 0, 100, 1, "%"), Rule("num", 1, 60),
@@ -331,8 +347,9 @@ def stock_fields(key, labels=None):
     f = dict(
         unlock=False, code=CODE_DEFAULT, thr_cap="4.0", ulim="99.0", gap="3.0", fb=True,
         derate="stock", t1=t[0], p1=t[1], t2=t[2], p2=t[3], t3=t[4], p3=t[5],
+        t4=t[6] if len(t) > 6 else "", p4=t[7] if len(t) > 7 else "",
         lv=False, lv_r=fmt(s["lv_ride"]), lv_s=fmt(s["lv_rest"]), lv_b=fmt(s["lv_back"]),
-        son=False, son_v=fmt(s["son"]),
+        son=False, son_v=fmt(s["son"]) if s["son"] is not None else "",
         amps=False, amps_v=fmt(s["current"]), spd=False, spd_v="25.0",
         thr_lvl=False, gain=False, pmax=False, sw=False,
         swl=False, swl_v=fmt(s["start_s"] if s["start_s"] is not None else 0.0),
@@ -381,8 +398,9 @@ class App(ttk.Frame):
     def _build(self):
         self._inputs = []
         self.entries = {}                # field -> its entry
-        warn = ("Accepts the six official M500/M600 controller images (M600 48/43/36 V, M500 48/43/36 V) "
-                "and copies of them with an edited identification label. Keep the stock file for backup.")
+        warn = ("Accepts the seven official M500/M600 controller images (M600 48/43/36 V, M600 48 V 46.2.yy "
+                "for the new bootloader, M500 48/43/36 V) and copies of them with an edited identification "
+                "label. Keep the stock file for backup.")
         ttk.Label(self, text=warn, foreground=RED, wraplength=820).grid(
             row=0, column=0, columnspan=2, sticky="w", pady=(0, 8))
 
@@ -426,7 +444,7 @@ class App(ttk.Frame):
         # Battery
         b = ttk.Frame(self.nb, padding=10)
         self.nb.add(b, text=self.TABS[1])
-        derate_head = ttk.Label(b, text="Charge derate (battery without Bafang data):")
+        derate_head = self.derate_head = ttk.Label(b, text="Charge derate (battery without Bafang data):")
         derate_head.grid(row=0, column=0, columnspan=6, sticky="w")
         self.derate_btns = []
         rb = ttk.Radiobutton(b, text="Custom steps (charge % -> power %; charge 99 to 1, falling; power 0-100):",
@@ -436,24 +454,31 @@ class App(ttk.Frame):
         steps = ttk.Frame(b)
         steps.grid(row=2, column=0, columnspan=6, sticky="w", padx=(22, 0))
         self.step_entries = []
-        for i, (t, p) in enumerate((("t1", "p1"), ("t2", "p2"), ("t3", "p3"))):
-            ttk.Label(steps, text="at" if i == 0 else ", at").grid(row=0, column=4 * i)
+        step4 = []                       # the fourth step's widgets (M600 46.2.yy only)
+        for i, (t, p) in enumerate((("t1", "p1"), ("t2", "p2"), ("t3", "p3"), ("t4", "p4"))):
+            lbl = ttk.Label(steps, text="at" if i == 0 else ", at")
+            lbl.grid(row=0, column=4 * i)
             e = self._entry(steps, t, 3)
             e.grid(row=0, column=4 * i + 1)
             self.step_entries.append(e)
-            ttk.Label(steps, text="% ->").grid(row=0, column=4 * i + 2)
+            lbl2 = ttk.Label(steps, text="% ->")
+            lbl2.grid(row=0, column=4 * i + 2)
             pf = ttk.Frame(steps)
             pf.grid(row=0, column=4 * i + 3)
-            e = self._entry(pf, p, 3)
-            e.pack(side="left")
-            self.step_entries.append(e)
+            e2 = self._entry(pf, p, 3)
+            e2.pack(side="left")
+            self.step_entries.append(e2)
             ttk.Label(pf, text="%").pack(side="left")
+            if i == 3:
+                step4, step4_inputs = [lbl, e, lbl2, pf], [e, e2]
+        self.derate_rb = {}
         for r, (val, text) in enumerate((("stock", "Stock (at 30% -> 74%, 20% -> 37%, 10% -> 30%)"),
                                          ("warm", "Warm rows (as if the battery were 10 C or warmer)"),
                                          ("off", "Off (no charge derate; low-voltage cut still protects)"))):
             rb = ttk.Radiobutton(b, text=text, value=val, variable=self.v["derate"])
             rb.grid(row=3 + r, column=0, columnspan=6, sticky="w")
             self.derate_btns.append(rb)
+            self.derate_rb[val] = rb
         derate_sep = ttk.Separator(b)
         derate_sep.grid(row=7, column=0, columnspan=6, sticky="ew", pady=6)
         self._check(b, "lv", "Low-voltage cut").grid(row=8, column=0, columnspan=6, sticky="w")
@@ -470,8 +495,10 @@ class App(ttk.Frame):
         self.lv_hint.grid(row=10, column=0, columnspan=6, sticky="w", padx=(22, 0))
         sof = ttk.Frame(b)
         sof.grid(row=11, column=0, columnspan=6, sticky="w", pady=(4, 0))
-        self._check(sof, "son", "Switch-on: no assist below").pack(side="left")
-        self._entry(sof, "son_v", 4).pack(side="left")
+        son_check = self._check(sof, "son", "Switch-on: no assist below")
+        son_check.pack(side="left")
+        son_entry = self._entry(sof, "son_v", 4)
+        son_entry.pack(side="left")
         ttk.Label(sof, text="V").pack(side="left")
         self.son_hint = ttk.Label(b, text="", foreground=GREY, wraplength=740)
         self.son_hint.grid(row=12, column=0, columnspan=6, sticky="w", padx=(22, 0))
@@ -534,14 +561,23 @@ class App(ttk.Frame):
         self.pa_warn.grid(row=pr + 2, column=0, columnspan=7, sticky="w")
         # What each build-dependent option shows; a build without the option shows none of it
         # (owner, 2026-12-18: options a build lacks are not shown at all, not greyed out)
+        # The warm-rows choice and the fourth step have their own rules ("warm", "step4"); a build
+        # without the charge derate hides them with the rest of it.
+        derate_rbs = [rb for rb in self.derate_btns if rb is not self.derate_rb["warm"]]
         self.option_widgets = {
-            "derate": [derate_head] + self.derate_btns + [steps, derate_sep],
+            "derate": [derate_head] + derate_rbs + [steps, derate_sep],
+            "warm": [self.derate_rb["warm"]],
+            "step4": step4,
+            "son": [sof, self.son_hint],
             "sw": [self.row_lbl["sw"]] + self.level_entries["sw"] + [self.sw_hint],
             "swl": [self.row_lbl["swl"], self.row_entry["swl"]],
             "pa": [pa_sep, paf, self.pa_warn],
         }
         self.option_inputs = {
-            "derate": self.derate_btns + self.step_entries,
+            "derate": derate_rbs + [e for e in self.step_entries if e not in step4_inputs],
+            "warm": [self.derate_rb["warm"]],
+            "step4": step4_inputs,
+            "son": [son_check, son_entry],
             "sw": [self.row_lbl["sw"]] + self.level_entries["sw"],
             "swl": [self.row_lbl["swl"], self.row_entry["swl"]],
             "pa": [self.pa_check] + self.pa_entries,
@@ -693,10 +729,10 @@ class App(ttk.Frame):
         if on("unlock"):
             f += ["code", "thr_cap", "ulim", "gap"]
         if m["DERATE_OK"] and on("derate") == "steps":
-            f += ["t1", "p1", "t2", "p2", "t3", "p3"]
+            f += ["t1", "p1", "t2", "p2", "t3", "p3"] + (["t4", "p4"] if m.get("CHG_N") == 4 else [])
         if on("lv"):
             f += ["lv_r", "lv_s", "lv_b"]
-        if on("son"):
+        if m["SON"] and on("son"):
             f.append("son_v")
         f += [flag + "_v" for flag in ("amps", "spd") if on(flag)]
         for flag, base, _, _ in LEVEL_ROWS:
@@ -719,8 +755,11 @@ class App(ttk.Frame):
         num = lambda k: float(self.v[k].get().strip().replace(",", "."))
         if fine("thr_cap", "ulim") and not round(num("thr_cap") * 10) < round(num("ulim") * 10):
             out.append(("ulim", "must be above the locked throttle speed"))
-        if fine("t1", "t2", "t3") and not num("t1") > num("t2") > num("t3"):
-            out.append(("t2" if num("t1") <= num("t2") else "t3", "charge points must fall: step 1 > step 2 > step 3"))
+        ts = [k for k in ("t1", "t2", "t3", "t4") if k in used]
+        if ts and fine(*ts):
+            low = next((b for a, b in zip(ts, ts[1:]) if num(a) <= num(b)), None)
+            if low:
+                out.append((low, "charge points must fall: " + " > ".join("step %s" % k[1] for k in ts)))
         if fine("lv_r", "lv_s") and not num("lv_r") <= num("lv_s"):
             out.append(("lv_s", "must be at least the riding cut"))
         if fine("lv_s", "lv_b") and not num("lv_s") + 1.0 <= num("lv_b"):
@@ -837,11 +876,12 @@ class App(ttk.Frame):
         text = ""
         if self.key and self.v["unlock"].get():
             size = self.out_size()
-            if size > pt.LARGEST_OFFICIAL:
-                text = ("With the unlock%s this file is %d bytes, %d more than the largest official image "
+            ref = pt.MODELS[self.key]["SIZE_REF"]
+            if size > ref:
+                text = ("With the unlock%s this file is %d bytes, %d more than %s "
                         "(%d); the bootloader might refuse a file this big."
                         % (" and the start-window cap" if size != pt.stock_values(self.key)["unlock_size"] else "",
-                           size, size - pt.LARGEST_OFFICIAL, pt.LARGEST_OFFICIAL))
+                           size, size - ref, pt.MODELS[self.key]["SIZE_WHAT"], ref))
         self.size_lbl.configure(text=text)
 
     def apply_fields(self, values, exact=False):
@@ -872,11 +912,25 @@ class App(ttk.Frame):
         rl, rh, sh, bh, snl, snh = s["lv_limits"]
         rec_note = (" This build has two slightly different voltage records; your values go into both."
                     if s["lv_records_differ"] else "")
+        if s["son"] is not None:
+            moves = "The charge estimate's 0% and the switch-on check move with the riding cut."
+        else:
+            moves = "The charge estimate's 0% moves with the riding cut."
+        if s["estimate_v"] > s["lv_ride"] + 0.05:
+            moves += (" On this file the estimate already shows 0%% at %.1f V, so with a battery that sends "
+                      "no charge data the motor stops helping near %.1f V. Ticking this moves that point down "
+                      "to the riding cut." % (s["estimate_v"], s["estimate_v"]))
         self.lv_hint.configure(
             text="Stock %.1f / %.1f / %.1f V. Allowed: riding %g-%g, rest up to %g, back on from rest + 1 to %g V. "
-                 "The charge estimate's 0%% and the switch-on check move with the riding cut.%s"
-                 % (s["lv_ride"], s["lv_rest"], s["lv_back"], rl, rh, sh, bh, rec_note))
-        self.son_hint.configure(text="Stock %.1f V, allowed %g-%g V." % (s["son"], snl, snh))
+                 "%s%s" % (s["lv_ride"], s["lv_rest"], s["lv_back"], rl, rh, sh, bh, moves, rec_note))
+        if s["son"] is not None:
+            self.son_hint.configure(text="Stock %.1f V, allowed %g-%g V." % (s["son"], snl, snh))
+        steps = s["charge_steps"].split(",")
+        self.derate_rb["stock"].configure(text="Stock (%s)" % ", ".join(
+            "at %s%% -> %s%%" % tuple(st.split(":")) for st in steps))
+        self.derate_head.configure(
+            text="Charge derate (every battery; the charge comes from the battery, or from the voltage when it "
+                 "sends none):" if s["derate_steps"] == 4 else "Charge derate (battery without Bafang data):")
         self.row_lbl["swl"].configure(text="Start-window length (s, 0-5, stock %.1f; 0 = no window)"
                                             % (s["start_s"] or 0))
         self.sw_hint.configure(
@@ -1058,12 +1112,13 @@ class App(ttk.Frame):
         if m["DERATE_OK"]:
             d = self.v["derate"].get()
             if d == "steps":
-                o += ["--charge-steps", "%s:%s,%s:%s,%s:%s" % tuple(n(k) for k in ("t1", "p1", "t2", "p2", "t3", "p3"))]
-            elif d in ("warm", "off"):
+                o += ["--charge-steps", ",".join("%s:%s" % (n("t" + i), n("p" + i))
+                                                 for i in "1234"[:m.get("CHG_N", 3)])]
+            elif d == "off" or (d == "warm" and m["DERATE_WARM"] is not None):
                 o += ["--battery-derate", d]
         if self.v["lv"].get():
             o += ["--low-voltage-cut", "%s,%s,%s" % (n("lv_r"), n("lv_s"), n("lv_b"))]
-        if self.v["son"].get():
+        if m["SON"] and self.v["son"].get():
             o += ["--switch-on-empty", n("son_v")]
         for flag, val, opt in (("amps", "amps_v", "--current-amps"), ("spd", "spd_v", "--speed-cap-kmh")):
             if self.v[flag].get():
@@ -1094,12 +1149,12 @@ class App(ttk.Frame):
                     "hotter and weaker past its best point, can push voltage up at high revs, and can run "
                     "rough.\n\nWrite the file with this change?", icon="warning", default="no"):
                 return False
-        size = self.out_size(opts)
-        if size > pt.LARGEST_OFFICIAL:
+        size, ref = self.out_size(opts), pt.MODELS[self.key]["SIZE_REF"]
+        if size > ref:
             if not messagebox.askyesno(
-                    APP_TITLE, "With these options the file is %d bytes, %d more than the largest official image; "
+                    APP_TITLE, "With these options the file is %d bytes, %d more than %s; "
                     "the bootloader might refuse a file this big.\n\nWrite it anyway?"
-                    % (size, size - pt.LARGEST_OFFICIAL), icon="warning", default="no"):
+                    % (size, size - ref, pt.MODELS[self.key]["SIZE_WHAT"]), icon="warning", default="no"):
                 return False
         return True
 

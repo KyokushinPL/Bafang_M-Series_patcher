@@ -1,14 +1,17 @@
 """Unicorn emulators for the battery, charge-derate and per-level assist code of
-all six supported builds. Each function runs the image's own code.
+all seven supported builds. Each function runs the image's own code.
 
 Ported from the M600-46.7-only m600-toolkit emulators. Per-build function
 addresses were found by signature search against 46.7 and by following the BL
 calls between them; the M500 48/43 V builds keep two object pointers 4 bytes
 further on (CAN +0x80 instead of +0x7C, sensor list +0x20/+0x24 instead of
 +0x1C/+0x20), and M500 36 V keeps the PAS config pointer at +0x98 instead of
-+0x9C. The test suite (tests/run_all.py, kept in the private experimental repo)
-checks every emulator against the stock values stored in each image before it
-trusts it for patched images.
++0x9C. M600 46.2.yy (new bootloader) has the M500 48 V object layout, keeps the
+voltage config pointer at +0x50 (not +0x3C), reads the charge for its rewritten
+derate from the battery object's +0x3C (not +0x2C), and its switch-on function
+no longer checks the voltage. The test suite (tests/run_all.py, kept in the private
+experimental repo) checks every emulator against the stock values stored in each
+image before it trusts it for patched images.
 
 Load this file by path (importlib), never by putting its folder on sys.path.
 """
@@ -34,10 +37,14 @@ _LBL_M600 = dict(steps=((0x75F8, 0x7630, 0x7698, 0x76FC), (0x7780, 0x77BC, 0x781
 _LBL_M500 = dict(steps=((0x766A, 0x76A4, 0x7710, 0x7774), (0x7800, 0x783A, 0x789A, 0x78F8),
                         (0x797E, 0x79B8, 0x7A18, 0x7A82)),
                  start=0x608A, mid=0x60D4, end=0x6134, check=0x75A0, stubs=(0x5E9A, 0x6F3E, 0x6F76, 0x586A))
+_LBL_M600N = dict(steps=((0x7636, 0x7676, 0x76E4, 0x7748), (0x77D4, 0x780E, 0x786E, 0x78CC),
+                         (0x7952, 0x798C, 0x79EC, 0x7A56)),
+                  start=0x605E, mid=0x60A8, end=0x6108, check=0x756C, stubs=(0x5E66, 0x6F7C, 0x6FB4, 0x583E))
 _M600 = dict(vcut=0x95EA, vback=0x9632, soc_tab=0x6164, son=0x572E, est=0x6286, est2=0x645E,
              derate=0x151F6, pas=0x13CA2, tq=0x13C20, band=0x13BE8, thrcap=0xAADE, state=0x94E0,
              can_sub=0x7C, can_vobj=0x1C, can_iobj=0x20, pas_cfg=0x9C,
-             post=0x14444, post_end=0x145DC, effort=0x200001C8, outer=(0x1430E, 0x14600), label=_LBL_M600)
+             post=0x14444, post_end=0x145DC, effort=0x200001C8, outer=(0x1430E, 0x14600), label=_LBL_M600,
+             vcfg=0x3C, soc_at=0x2C)
 _M500 = dict(_M600, vcut=0x96EA, vback=0x9732, soc_tab=0x6198, son=0x5730, est=0x62BC, est2=0x6496,
              derate=0x154AE, pas=0x13F5A, tq=0x13ED8, band=0x13EA0, thrcap=0xAE46, state=0x95E0,
              can_sub=0x80, can_vobj=0x20, can_iobj=0x24, post=0x146FC, post_end=0x14894,
@@ -49,6 +56,10 @@ SITES = {
                  post=0x14630, post_end=0x147C8, outer=(0x144FA, 0x147EC)),
     "m536": dict(_M600, derate=0x15316, pas=0x13E46, tq=0x13DC4, band=0x13D8C, pas_cfg=0x98,
                  post=0x14584, post_end=0x146F6, effort=0x200001C4, outer=(0x144A0, 0x1471A)),
+    "m600n": dict(_M500, vcut=0x96BE, vback=0x9706, soc_tab=0x616C, son=0x5730, est=0x6290, est2=0x6472,
+                  derate=0x1526A, pas=0x13D1E, tq=0x13C9C, band=0x13C64, thrcap=0xADD6, state=0x95B4,
+                  post=0x144C0, post_end=0x14658, effort=0x20000228, outer=(0x1438A, 0x1467C),
+                  label=_LBL_M600N, vcfg=0x50, soc_at=0x3C, son_sets=False),
 }
 
 
@@ -84,7 +95,7 @@ class Battery:
 
     def setup(self, counts, mode):
         mu, s = self.mu, self.s
-        mu.mem_write(VOBJ + 0x3C, struct.pack("<I", self.m["VOLT_CFG"]))
+        mu.mem_write(VOBJ + s["vcfg"], struct.pack("<I", self.m["VOLT_CFG"]))
         mu.mem_write(VOBJ + 0x10, bytes([0, mode]))           # record 0, mode (0 rest, 1 riding)
         mu.mem_write(VOBJ + 0x18, struct.pack("<i", counts))  # measured voltage
         mu.mem_write(CAN + s["can_sub"], struct.pack("<I", SUB))
@@ -132,6 +143,8 @@ class ChargeSim:
         mu.mem_write(self.ICFG + 4, struct.pack("<i", 4096))
         mu.mem_write(SUB + 0x1FA, b"\x01")                    # set at boot
         _call(mu, s["son"], CAN)
+        if not s.get("son_sets", True):      # no switch-on estimate: the first loops after power-up set it
+            self.run(volts, 0, 30)
 
     def est(self):
         return self.b.mu.mem_read(SUB + 0x2D4 + 0x16, 1)[0]
@@ -145,13 +158,14 @@ class ChargeSim:
             if mu.mem_read(SUB + 0x1F9, 1)[0] == 0:           # no Bafang battery frame
                 _call(mu, s["est"], CAN)
             _call(mu, s["est2"], CAN, 20)
-            out, raw = mu.mem_read(VOBJ + 0x10 + 0x1C, 1)[0], mu.mem_read(SUB + 0x2D4 + 0x18, 1)[0]
+            out, raw = mu.mem_read(VOBJ + s["soc_at"], 1)[0], mu.mem_read(SUB + 0x2D4 + 0x18, 1)[0]
         return out, raw
 
 
 # ---------------------------------------------------------------- charge derate
 def derate(img, key, soc, temp=0, cap=0, demand=4096):
-    """Output of the charge-derate stage for a demand of `demand` (of 4096)."""
+    """Output of the charge-derate stage for a demand of `demand` (of 4096). M600 46.2.yy reads
+    the charge only (temperature and capacity are fetched but not used)."""
     fn = SITES[key]["derate"]
     if fn is None:
         raise ValueError("no charge-derate emulation for " + key)
@@ -159,7 +173,7 @@ def derate(img, key, soc, temp=0, cap=0, demand=4096):
     this, vobj, scr = 0x20001000, 0x20002000, 0x20003000
     mu.mem_write(this + 0x24 + 0xC, struct.pack("<I", vobj))
     mu.mem_write(this + 0x64, struct.pack("<I", scr))
-    mu.mem_write(vobj + 0x2C, bytes([soc]))
+    mu.mem_write(vobj + SITES[key]["soc_at"], bytes([soc]))
     mu.mem_write(vobj + 0x28 + 0x10, struct.pack("<h", temp))
     mu.mem_write(vobj + 0x10 + 0x18, struct.pack("<H", cap))
     return _call(mu, fn, this, demand, count=5000)

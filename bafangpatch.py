@@ -11,19 +11,26 @@ You put the new file on the bike yourself, for example with BESST. Always keep
 the original file, so you can go back to it.
 
 WHICH FILES WORK
-Only these six original Bafang files, or a copy of one where only the names that
-BESST shows were changed:
+Only these seven original Bafang files, or a copy of one where only the names
+that BESST shows were changed:
 
   Motor   Battery   Version   File name
   M600    48 V      46.7      CRX10NC4818i132046.7-28-2230-20201121.bin
   M600    43 V      45.7      CRX10NC4320i132045.7-28-2230-20200115.bin
   M600    36 V      47.7      CRX10NC3625i132047.7-28-2230-20201121.bin
+  M600    48 V      46.2.yy   (new bootloader, file name below)
   M500    48 V      15.8      CRX10NC4813i142015.8-28-2230-20210805.bin
   M500    43 V      43.9      CRX10NC4315i142043.9-20-1652-20220408.bin
   M500    36 V      17.7      CRX10NC3617i142017.7-28-2230-20200911.bin
 
-Any other file is refused: other versions, files for the new bootloader (2023
-and later), M510 motors, display firmware, and files where this tool already
+The 46.2.yy file is
+  CRX10NC4818i132046_2_yy_28_2230_boot3_0_93_20220927190208_1.bin
+It is for M600 controllers with the new bootloader (sold from about 2023). Only
+use it on a controller that already runs a new-bootloader version (BESST shows
+the version, for example 46.2). The other files are for the older controllers.
+
+Any other file is refused: other versions (also the factory 46.2 that BESST Pro
+can tune), M510 motors, display firmware, and files where this tool already
 changed more than the names (open the original file instead).
 
 HOW TO USE THE APP
@@ -51,8 +58,10 @@ WHAT YOU CAN CHANGE
 Some settings are not there on every motor. On the M500 43 V the charge derate
 cannot be changed (the tool does not support it yet), and there is no phase
 advance. The M500 48 V and 36 V have no start window (no start-window cap and no
-start-window length). The app does not show a setting it cannot change on the
-opened motor.
+start-window length). The M600 46.2.yy has no phase advance and no switch-on
+check, and its charge derate works differently: four steps that count for every
+battery, and no "warm rows" choice. The app does not show a setting it cannot
+change on the opened motor.
 
 BE CAREFUL
 Tested on one bike (an M600 controller with version 46.7): the throttle, removing
@@ -70,6 +79,10 @@ Run it with -h to see every option.
 #   software type 0x82; the bootloader answers the update announce with these, so
 #   they must not change. file[4:16] = 0 on this (pre boot3.0) format; no checksum is
 #   stored in the image or sent over CAN. Flash address = file offset + 0x4FE0.
+# - Boot3.0 format (M600 46.2.yy, header 0x93 0x69 0x82 0x00 0x40): same flash map, plus a
+#   CRC16-XMODEM over file[0x20:] stored big-endian at file[0x10:0x12] and no length field.
+#   The output's CRC is always rewritten (no options: the same CRC, so the same bytes); the
+#   label-only check ignores those two bytes as well as the label.
 # - The input file picks the build by its size, header and current-sense table. Every
 #   byte outside the identification label (software id, hardware id, hardware id +
 #   rating; 3 x 64 bytes at LABEL) must equal stock, and every patch checks the
@@ -80,7 +93,8 @@ Run it with -h to see every option.
 #   18 / 22 characters; the model is 14 on M500 48 and 43 V), and its last frame copies
 #   "text length - 16" bytes, so a text of another length could crash the reply. A new
 #   text is therefore plain ASCII up to that length, padded with spaces. The serial
-#   number and customer number are not in the file.
+#   number and customer number are not in the file. M600 46.2.yy sends its software
+#   version with the text's own length (strlen); we still pad to the stock 23 characters.
 import argparse
 import os
 import re
@@ -103,6 +117,9 @@ PA_MOVS_ORIG = bytes.fromhex("0f20")                    # movs r0,#0xf
 PA_RSBS_ORIG = bytes.fromhex("d0f10f00")                # rsbs.w r0,r0,#0xf
 UNLOCK_MAGIC = b"ULK3"
 LARGEST_OFFICIAL = 74994          # largest official image of this format (M500 15.8)
+LARGEST_BOOT3 = 92114             # largest official boot3.0 image (M510 03.2, another bootloader:
+                                  # not a size reference for the M600 boot-93 file)
+CRC_AT = 0x10                     # boot3.0: CRC16-XMODEM of file[0x20:], big-endian
 LABEL_LEN = 0xC0                  # identification label: three 64-byte zero-padded strings
 LABEL_FIELD = 0x40                # each of the three texts sits in its own 64-byte field
 # The label texts in image order: option, words, and the BESST read (CAN 0x60xx) that sends it.
@@ -110,7 +127,7 @@ LABEL_TEXTS = (("--label-sw", "software version", 0x6001),
                ("--label-hw", "hardware version", 0x6000),
                ("--label-model", "model", 0x6002))
 
-# Per-level stock immediates (identical across all six builds).
+# Per-level stock immediates (identical across all seven builds).
 THR_TEMPL = ("40f26660", "40f6cc00", "40f63330", "40f69950", "4ff48050")      # 40/55/70/85/100%
 PAS_MAX_TEMPL = ("40f29954", "40f6cc04", "40f62844", "40f61464", "4ff48054")  # 35/55/76/88/100%
 # The outer assist function (the caller of the PAS curve) keeps its own copies of the same
@@ -156,6 +173,19 @@ CHG_TEMPL = ((0x15398, "1538", "subs"), (0x1539A, "0a28", "cmp"), (0x1539E, "40f
              (0x153C0, "0b28", "cmp"), (0x153CA, "40f2cc40", "movw"))
 DERATE_WARM_TEMPL = (0x15232, 0x15362, 0x15480)
 DERATE_SKIP_TEMPL = 0x15218
+CHG_STOCK_3 = "30:74,20:37,10:30"
+# M600 46.2.yy rewrote the charge derate (0x1526A): one table for every battery, by charge only
+# (no temperature or capacity rows). Four steps (charge 21-40 %: 75 %, 11-20: 37 %, 6-10: 30 %,
+# 1-5: 20 %), then 0 % gives no power. The first cap is a cmp.w/mov.w #0xC00 pair (10 bytes),
+# rewritten as the movw/cmp/blt/movs pattern of the other three; step 3's "subs r0,r0,#6" (3-bit
+# immediate) becomes "subs r0,#n" (8-bit). "off" jumps from the start to the 0 % check.
+CHG_SITES_M600N = ((0x1528C, "1538", "subs"), (0x1528E, "1428", "cmp"), (0x15292, "b4f5406f1edb4ff44064", "cap"),
+                   (0x152A0, "0b38", "subs"), (0x152A2, "0a28", "cmp"), (0x152A6, "40f2eb50", "movw"),
+                   (0x152B4, "801f", "subs"), (0x152B6, "0528", "cmp"), (0x152BA, "40f2cc40", "movw"),
+                   (0x152C8, "0628", "cmp"), (0x152CC, "40f23330", "movw"))
+CHG_STOCK_4 = "40:75,20:37,10:30,5:20"
+CAP0_ORIG_M600N = bytes.fromhex("b4f5406f1edb4ff44064")  # cmp.w r4,#0xC00; blt; mov.w r4,#0xC00
+CAP_TAIL_M600N = bytes.fromhex("84421ddb0400")          # cmp r4,r0; blt 0x152D6; movs r4,r0
 
 # Voltage classes: (ride_lo, ride_hi, rest_hi, back_hi, son_lo, son_hi), stock riding V.
 V48 = ((36.0, 42.0, 45.0, 50.0, 36.0, 50.0), 40.0)
@@ -166,6 +196,9 @@ V36 = ((27.5, 32.0, 34.6, 38.5, 27.5, 38.5), 30.4)
 # movs r0,#N that sets the reply's fixed length, and N (= the stock text's length).
 LABEL_SEND_M600 = ((0x760A, 20), (0x7792, 18), (0x790C, 22))     # also M500 36 V
 LABEL_SEND_M500 = ((0x767E, 20), (0x7814, 18), (0x7992, 14))     # M500 48 V and 43 V
+# M600 46.2.yy: the software reply sends strlen(text), so it has no length site (None); the
+# text is still padded to the stock 23 characters. The model reply is the M500 kind (14).
+LABEL_SEND_M600N = ((None, 23), (0x77E8, 18), (0x7966, 14))
 
 # ---- embedded unlock blobs (unlock/build.sh m600|m500|m500-36|m500-43) ----
 UNLOCK_BLOB_M600 = bytes.fromhex(
@@ -244,6 +277,25 @@ UNLOCK_BLOB_M500_43 = bytes.fromhex(
 UNLOCK_SYMS_M500_43 = {'CFG': 94956, 'hook_level': 94968, 'thr_active': 94986, 'fb_limit': 95022,
                        'seq_feed': 95052, 'speed_limit_get': 95286, 'thr_taper': 95338,
                        'thr_allowed': 95374, 'lv3': 95416, 'lv5': 95420, 'lv9': 95426}
+UNLOCK_BLOB_M600N = bytes.fromhex(
+    "554c4b333200101ede03f0f001b5e17a00f026f8bde8014048f2171c604710b5"
+    "4af629618847040009d0d9f8080049f62b21884700f0b5f8002808bf00242000"
+    "10bd054b1b7813b1044a128900e042890a235a4370470000d0260020fc700100"
+    "80b501f00f01032911d0092908d005291cd147f2cc234ff0060cc0f201030ce0"
+    "47f2d2234ff00a0cc0f2010305e047f2c8234ff0040cc0f20103c0b2002100bf"
+    "5a5c824203d001318c45f9d1ff2142f2d160c2f20000437899420bd147f2fc02"
+    "c0f201028178d27991420cd281780131817080bd0022ff298270417018bfff2b"
+    "04d1027080bd0021017080bdcb1a591c01d0012bf5d147f2fc0cc0f2010c9cf8"
+    "06e0b0f8051002784900012b08bf01310f2a9abf027801321022724512d34ff0"
+    "ff3303fa0ef36fea030ebcf80ac001ea0e03634506d110f8012c82f0010200f8"
+    "012c0022a0f80510cbe742f2d062c2f20002b0f84a001178002947f2fc01c0f2"
+    "010102d00831088870471279002a08bf704731f8042f904288bf0888704710b5"
+    "42f2d064c2f200042378b3fa83f35b09237145f21523c0f20103984700212171"
+    "10bd42f2d061c2f20001097809b101207047014647f2fc00c0f20100808800f1"
+    "140200208a42c8bf01207047000c0203000b0d15170300010b0c0d0215161703")
+UNLOCK_SYMS_M600N = {'CFG': 94460, 'hook_level': 94472, 'thr_active': 94490, 'fb_limit': 94526,
+                     'seq_feed': 94556, 'speed_limit_get': 94790, 'thr_taper': 94842, 'thr_allowed': 94878,
+                     'lv3': 94920, 'lv5': 94924, 'lv9': 94930}
 
 
 def _m(**k):
@@ -261,14 +313,22 @@ def _m(**k):
     k["PAS_EFF_SITES"] = tuple((a + 0x36 * i, bytes.fromhex(PAS_EFF_TEMPL[i])) for i in range(5))
     k["PAS_CAP_SITES"] = tuple((a + 6 + 0x36 * i, bytes.fromhex(PAS_CAP_TEMPL[i])) for i in range(4))
     k["PAS_L5_CAP"] = a + 0xDE
-    if k.get("DERATE_OK"):
+    if k.get("DERATE_OK") and "DSHIFT" in k:      # the 46.7 layout, shifted per build
         s = k["DSHIFT"]
         k["DERATE_WARM"] = tuple(a + s for a in DERATE_WARM_TEMPL)
-        k["DERATE_SKIP"] = DERATE_SKIP_TEMPL + s
+        k["DERATE_SKIP"] = (DERATE_SKIP_TEMPL + s, DERATE_SKIP_ORIG, DERATE_SKIP_NEW)
         k["CHG_STEP_SITES"] = tuple((a + s, bytes.fromhex(h), kind) for a, h, kind in CHG_TEMPL)
+        k["CHG_STOCK"] = CHG_STOCK_3
+    if "CHG_STEP_SITES" in k:
+        k["CHG_N"] = len(k["CHG_STOCK"].split(","))
     k["VLIM"], k["V_RIDE_STOCK"] = k.pop("VCLASS")
-    for name in ("START_CAP", "START_WIN", "START_IDLE"):
+    for name in ("START_CAP", "START_WIN", "START_IDLE", "DERATE_WARM", "SON", "SON_IMM"):
         k.setdefault(name, None)
+    k.setdefault("SON_NOTE", "")
+    k.setdefault("WARM_NOTE", "")
+    k.setdefault("BOOT3", False)
+    k.setdefault("SIZE_REF", LARGEST_OFFICIAL)
+    k.setdefault("SIZE_WHAT", "the largest official image")
     return k
 
 
@@ -332,6 +392,31 @@ MODELS = {
     PA_MOVS=0x11754, PA_RSBS=0x1175E,
     START_CAP=0x143C0, START_WIN=0x143AE, START_IDLE=0x14360,
     UNLOCK_BASE=0x1721C, UNLOCK_BLOB=UNLOCK_BLOB_M600, UNLOCK_SYMS=UNLOCK_SYMS_M600, VARS_RAM=0x20002524),
+
+ "m600n": _m(NAME="M600 48 V (46.2.yy, new bootloader)",
+    STOCK_FILE="CRX10NC4818i132046_2_yy_28_2230_boot3_0_93_20220927190208_1.bin",
+    SIZE=74010, HEADER=bytes.fromhex("93698200"), BOOT3=True,
+    # size note: the only boot-93 M600 image we have is this one; the boot-93 limit is unknown
+    SIZE_REF=74010, SIZE_WHAT="the official 46.2.yy file (the only new-bootloader M600 file we have)",
+    SHA="97361fabbe32190e900fe16731be1944bf462c19d71f1b053e9f55f4907246e4",
+    LABEL=0x16C20, CODE_SHA="72f8556683ef30208ccde34ea81c99601e83279c77dc2524396b5448796967d9",
+    LABEL_SEND=LABEL_SEND_M600N, LABEL_STOCK=("CRX10NC4818i132046.2.yy", "CR X10N.500.FC 3.2", "CR X10N.500.FC"),
+    CUR_STRUCT=0x16D60, CUR_ORIG=bytes.fromhex("00008813013e000081000000ea010000"),
+    CUR_SCALE=15873, CUR_STOCK=19.0, CUR_MAX=26.0,
+    CUR_NOTE="25.5 A is the highest official M600 build (36 V)",
+    VOLT_CFG=0x16A48, VOLT_REC_ORIG=((1739, 1905, 1656, 1905), (1739, 1905, 1656, 1905)),
+    SOC_CFG=0x16914, SOC_ORIG=(1747, 1768, 975, -415), VCLASS=V48,
+    SON_NOTE="this build has no switch-on charge check (the value is stored, but no code reads it)",
+    SPEED_GETTER=0x9A32, THR_AT=0xAE02, PAS_CFG=0x164BC,
+    PAS_MAX=(0x13E74, 0x13F78, 0x1407C, 0x14182, 0x14288), PAS_LIMIT=0x14538,
+    HOOK_LEVEL=(0x8210, bytes.fromhex("fff781ff")), HOOK_THR_ACTIVE=(0x14E52, bytes.fromhex("f5f7e9ff")),
+    HOOK_THR_TAPER=(0x14EA6, bytes.fromhex("00f0b5f9")), HOOK_FB=(0x6CE0, bytes.fromhex(FB18)),
+    DERATE_OK=True, DERATE_SKIP=(0x1528A, bytes.fromhex("687d"), bytes.fromhex("24e0")),
+    WARM_NOTE="this build's charge derate has no temperature rows (one table for every battery)",
+    CHG_STEP_SITES=tuple((a, bytes.fromhex(h), kind) for a, h, kind in CHG_SITES_M600N), CHG_STOCK=CHG_STOCK_4,
+    PA_OK=False, PA_NOTE="this build has no phase-advance stage",
+    START_CAP=0x1443C, START_WIN=0x1442A, START_IDLE=0x143DC,
+    UNLOCK_BASE=0x170FC, UNLOCK_BLOB=UNLOCK_BLOB_M600N, UNLOCK_SYMS=UNLOCK_SYMS_M600N, VARS_RAM=0x200026D0),
 
  "m500": _m(NAME="M500 48 V (15.8)", STOCK_FILE="CRX10NC4813i142015.8-28-2230-20210805.bin",
     SIZE=74994, HEADER=bytes.fromhex("88458200"),
@@ -406,7 +491,7 @@ def counts_to_volts(c):
     return c * VOLT_SCALE / 4096 / 100
 
 
-# Inputs recognised by their exact sha256 beyond the six official files. Each one
+# Inputs recognised by their exact sha256 beyond the seven official files. Each one
 # must still pass the label-only check below (same code as its stock build).
 KNOWN_INPUTS = {
     "86d4ecd24c87ce4e8ea80abc541114e18358ac2d4f83ce93594e2eb444fbfc6a":
@@ -422,11 +507,19 @@ def read_labels(d, key):
 
 
 def code_sha(d, key):
-    """sha256 of the image with the identification label zeroed."""
+    """sha256 of the image with the identification label zeroed (and, on a boot3.0 build, the
+    header CRC, which a label edit changes)."""
     o = MODELS[key]["LABEL"] - FLASH_BASE
     m = bytearray(d)
     m[o:o + LABEL_LEN] = bytes(LABEL_LEN)
+    if MODELS[key]["BOOT3"]:
+        m[CRC_AT:CRC_AT + 2] = bytes(2)
     return hashlib.sha256(m).hexdigest()
+
+
+def image_crc(d):
+    """The boot3.0 header CRC for image `d` (CRC16-XMODEM of everything after the header)."""
+    return crc16_xmodem(bytes(d[0x20:]))
 
 
 def label_problem(text, n):
@@ -452,7 +545,7 @@ def apply_labels(d, texts):
         if text is None:
             continue
         site, n = LABEL_SEND[i]
-        if d[off(site):off(site) + 2] != bytes([n, 0x20]):          # movs r0, #n
+        if site is not None and d[off(site):off(site) + 2] != bytes([n, 0x20]):          # movs r0, #n
             sys.exit("%s: the %s reply length at 0x%X does not match stock; refusing" % (opt, what, site))
         bad = label_problem(text, n)
         if bad:
@@ -471,7 +564,7 @@ def identify(d):
             "label"   stock code with an edited identification label
             "modified" the build is recognised but bytes outside the label differ
             "patched" the build is recognised and already carries a patch block
-            "unknown" not one of the six supported builds
+            "unknown" not one of the seven supported builds
       key, name, labels (for the first five kinds), note (custom files)."""
     d = bytes(d)
     sha = hashlib.sha256(d).hexdigest()
@@ -524,16 +617,20 @@ def stock_values(key):
     """Stock values of build `key`, for front ends (GUI fields, hints)."""
     m = MODELS[key]
     rec = m["VOLT_REC_ORIG"][0]                 # rest-cut, rest-back, ride-cut, ride-back
-    son_v = counts_to_volts(min(n for n in range(1000, 3000) if init_units(n) > m["SON_IMM"]))
+    son_v = (counts_to_volts(min(n for n in range(1000, 3000) if init_units(n) > m["SON_IMM"]))
+             if m["SON"] else None)
     return dict(
         name=m["NAME"], family=family_of(key), stock_file=m["STOCK_FILE"], size=m["SIZE"],
         current=m["CUR_STOCK"], current_max=m["CUR_MAX"], current_note=m["CUR_NOTE"],
         lv_ride=round(counts_to_volts(rec[2]), 1), lv_rest=round(counts_to_volts(rec[0]), 1),
         lv_back=round(counts_to_volts(rec[1]), 1), lv_records_differ=m["VOLT_REC_ORIG"][0] != m["VOLT_REC_ORIG"][1],
-        lv_limits=m["VLIM"], volts_class=m["V_RIDE_STOCK"], son=round(son_v, 1),
+        lv_limits=m["VLIM"], volts_class=m["V_RIDE_STOCK"], son=round(son_v, 1) if son_v else None,
+        son_note=m.get("SON_NOTE", ""), estimate_v=round(counts_to_volts(m["SOC_ORIG"][0]), 1),
         derate=m["DERATE_OK"], derate_note=m.get("DERATE_NOTE", ""),
+        derate_warm=m["DERATE_WARM"] is not None, derate_steps=m.get("CHG_N", 0),
+        boot3=m["BOOT3"], size_ref=m["SIZE_REF"],
         pa=m["PA_OK"], pa_note=m.get("PA_NOTE", ""), pa_deg=15, pa_amps=m.get("PA_AMPS"),
-        charge_steps="30:74,20:37,10:30", thr_levels="40,55,70,85,100", pas_gain="7,9,11,13,15",
+        charge_steps=m.get("CHG_STOCK", CHG_STOCK_3), thr_levels="40,55,70,85,100", pas_gain="7,9,11,13,15",
         pas_max="35,55,76,88,100", start_window=m["START_CAP"] is not None,
         start_cap="100,100,100,100,100", start_s=START_WIN_STOCK_S if m["START_WIN"] else None,
         start_note=m.get("START_NOTE", ""),
@@ -562,12 +659,14 @@ def select_model(key):
     return MODELS[key]
 
 
-# Variant families, keyed by the header's first byte (0x89 = M600, 0x88 = M500).
-FAMILIES = {"m600": [k for k, m in MODELS.items() if m["HEADER"][0] == 0x89],
-            "m500": [k for k, m in MODELS.items() if m["HEADER"][0] == 0x88]}
+# Variant families, keyed by the header's first byte (0x89 = M600, 0x93 = M600 with the new
+# bootloader, 0x88 = M500).
+FAMILY_OF_HW = {0x89: "m600", 0x93: "m600", 0x88: "m500"}
+FAMILIES = {fam: [k for k, m in MODELS.items() if FAMILY_OF_HW[m["HEADER"][0]] == fam]
+            for fam in ("m600", "m500")}
 FAMILY_NAME = {"m600": "M600", "m500": "M500"}
 # Which variants this build accepts. A single-family app narrows it via set_family();
-# left at all six, the tool is the combined patcher.
+# left at all seven, the tool is the combined patcher.
 ALLOWED = set(MODELS)
 
 
@@ -579,7 +678,7 @@ def set_family(fam):
 
 
 def family_of(key):
-    return "m600" if MODELS[key]["HEADER"][0] == 0x89 else "m500"
+    return FAMILY_OF_HW[MODELS[key]["HEADER"][0]]
 
 
 select_model("m600")       # import-time default; main() selects by the input file
@@ -650,7 +749,7 @@ def cmp_r0_imm(n):
 def load_unlock(build_dir):
     if not build_dir:
         return UNLOCK_BLOB, UNLOCK_SYMS
-    suffix = {"m600": "", "m643": "", "m636": "", "m500": "-m500",
+    suffix = {"m600": "", "m643": "", "m636": "", "m600n": "-m600n", "m500": "-m500",
               "m536": "-m500-36", "m543": "-m500-43"}[MODEL]
     with open(os.path.join(build_dir, "unlock%s.bin" % suffix), "rb") as f:
         blob = f.read()
@@ -789,8 +888,48 @@ def apply_start_window_len(d, secs):
               % (n / 100, n, START_WIN_STOCK_S, o))
 
 
+def parse_charge_steps(text, n, stock):
+    """([T1..Tn], [P1..Pn]) from "T1:P1,...,Tn:Pn" (charge % falling, power %), or exit."""
+    try:
+        steps = [tuple(float(x) for x in st.split(":")) for st in text.split(",")]
+        if len(steps) != n or any(len(st) != 2 for st in steps):
+            raise ValueError
+    except ValueError:
+        sys.exit("--charge-steps: give %d steps T1:P1,...,T%d:P%d (stock %s)" % (n, n, n, stock))
+    ts, ps = [t for t, _ in steps], [p for _, p in steps]
+    if not all(t == int(t) for t in ts):
+        sys.exit("--charge-steps: charge points must be whole percents")
+    ts = [int(t) for t in ts]
+    if not (ts[0] <= 99 and ts[-1] >= 1 and all(x > y for x, y in zip(ts, ts[1:]))):
+        sys.exit("--charge-steps: need 99 >= T1 > %s >= 1" % " > ".join("T%d" % i for i in range(2, n + 1)))
+    if not all(0 <= p <= 100 for p in ps):
+        sys.exit("--charge-steps: power caps must be 0..100")
+    return ts, ps
+
+
+def charge_step_bytes(ts, caps):
+    """New bytes for CHG_STEP_SITES, in site order. Step i caps the power at caps[i] for a charge
+    from ts[i+1] + 1 to ts[i] %: "subs r0,#(ts[i+1] + 1); cmp r0,#(ts[i] - ts[i+1])"; the last
+    step is "cmp r0,#(ts[-1] + 1)" (charge up to ts[-1], 0 % included: the 0 % stop follows).
+    On the 4-step build the stock values give the stock bytes back: its first cap stays the
+    cmp.w/mov.w pair at 75 % and its third subs keeps the 3-bit form while the value fits."""
+    n, out = len(caps), []
+    for i, cap in enumerate(caps):
+        if i < n - 1:
+            k = ts[i + 1] + 1
+            sub = struct.pack("<H", 0x1E00 | (k << 6)) if n == 4 and i == 2 and k <= 7 else bytes([k, 0x38])
+            out += [sub, bytes([ts[i] - ts[i + 1], 0x28])]
+        else:
+            out.append(bytes([ts[i] + 1, 0x28]))
+        if n == 4 and i == 0:
+            out.append(CAP0_ORIG_M600N if cap == 0xC00 else movw(0, cap) + CAP_TAIL_M600N)
+        else:
+            out.append(movw(0, cap))
+    return out
+
+
 def crc16_xmodem(data):
-    """CRC16-XMODEM, as the display image header uses (not used for controller images)."""
+    """CRC16-XMODEM: the boot3.0 controller header (and the display image header) use it."""
     crc = 0
     for b in data:
         crc ^= b << 8
@@ -807,7 +946,9 @@ def main(argv=None):
     ap.add_argument("--current-amps", type=float, help="battery current limit (A)")
     ap.add_argument("--speed-cap-kmh", type=float, help="fixed speed limit (km/h)")
     ap.add_argument("--battery-derate", choices=("warm", "off"), help="charge derate behaviour")
-    ap.add_argument("--charge-steps", metavar="T1:P1,T2:P2,T3:P3", help="no-data charge derate steps")
+    ap.add_argument("--charge-steps", metavar="T1:P1,T2:P2,...",
+                    help="charge derate steps, charge %% : power %% (3 steps for a battery without "
+                         "Bafang data; M600 46.2.yy: 4 steps for every battery)")
     ap.add_argument("--low-voltage-cut", metavar="R,S,B", help="riding,rest,back-on volts")
     ap.add_argument("--switch-on-empty", type=float, metavar="V", help="switch-on 0%% voltage")
     ap.add_argument("--throttle-level-pct", metavar="P1,..,P5")
@@ -878,9 +1019,9 @@ def main(argv=None):
         print("label: %s (%s)" % (" | ".join(info["labels"]),
                                   "kept unchanged" if texts == [None] * 3 else "in the input"))
         for i, ((opt, what, _), text) in enumerate(zip(LABEL_TEXTS, texts)):
-            o, n = off(LABEL) + LABEL_FIELD * i, LABEL_SEND[i][1]
+            (site, n), o = LABEL_SEND[i], off(LABEL) + LABEL_FIELD * i
             kept = bytes(d[o:o + LABEL_FIELD]).split(b"\0")[0]
-            if text is None and len(kept) != n:
+            if text is None and site is not None and len(kept) != n:
                 print("caution: the input's %s text is %d characters, but the firmware always sends %d, "
                       "so that BESST reply may fail or come out cut or garbled (set a new text with %s)"
                       % (what, len(kept), n, opt))
@@ -914,6 +1055,8 @@ def main(argv=None):
         sys.exit("--battery-derate / --charge-steps: %s" % DERATE_NOTE)
 
     if a.battery_derate == "warm":
+        if DERATE_WARM is None:
+            sys.exit("--battery-derate warm: %s" % WARM_NOTE)
         for addr, orig in zip(DERATE_WARM, DERATE_WARM_ORIG):
             if d[off(addr):off(addr) + 2] != orig:
                 sys.exit("derate branch at 0x%X does not match stock bytes; refusing" % addr)
@@ -922,36 +1065,22 @@ def main(argv=None):
         print("battery derate: always >=10 C rows (nop at %s)"
               % ", ".join("0x%X" % off(x) for x in DERATE_WARM))
     elif a.battery_derate == "off":
-        o = off(DERATE_SKIP)
-        if d[o:o + 2] != DERATE_SKIP_ORIG:
+        addr, orig, new = DERATE_SKIP
+        o = off(addr)
+        if d[o:o + 2] != orig:
             sys.exit("derate entry does not match stock bytes; refusing")
-        d[o:o + 2] = DERATE_SKIP_NEW
+        d[o:o + 2] = new
         print("battery derate: caps skipped, SOC 0 cut kept (file 0x%X)" % o)
 
     if a.charge_steps:
-        try:
-            (t1, p1), (t2, p2), (t3, p3) = [tuple(float(x) for x in st.split(":"))
-                                            for st in a.charge_steps.split(",")]
-        except ValueError:
-            sys.exit("--charge-steps: give T1:P1,T2:P2,T3:P3, e.g. 25:60,15:40,5:20")
-        if not all(t == int(t) for t in (t1, t2, t3)):
-            sys.exit("--charge-steps: charge points must be whole percents")
-        t1, t2, t3 = int(t1), int(t2), int(t3)
-        if not 99 >= t1 > t2 > t3 >= 1:
-            sys.exit("--charge-steps: need 99 >= T1 > T2 > T3 >= 1")
-        if not all(0 <= p <= 100 for p in (p1, p2, p3)):
-            sys.exit("--charge-steps: power caps must be 0..100")
-        caps = [int(p * 4096 / 100) for p in (p1, p2, p3)]
+        ts, ps = parse_charge_steps(a.charge_steps, CHG_N, CHG_STOCK)
         for addr, orig, _ in CHG_STEP_SITES:
             if d[off(addr):off(addr) + len(orig)] != orig:
                 sys.exit("charge step at 0x%X does not match stock bytes; refusing" % addr)
-        new = (bytes([t2 + 1, 0x38]), bytes([t1 - t2, 0x28]), movw(0, caps[0]),
-               bytes([t3 + 1, 0x38]), bytes([t2 - t3, 0x28]), movw(0, caps[1]),
-               bytes([t3 + 1, 0x28]), movw(0, caps[2]))
-        for (addr, _, _), b in zip(CHG_STEP_SITES, new):
+        for (addr, _, _), b in zip(CHG_STEP_SITES, charge_step_bytes(ts, [int(p * 4096 / 100) for p in ps])):
             d[off(addr):off(addr) + len(b)] = b
-        print("charge steps (no-data battery): %g%% from %d%%, %g%% from %d%%, %g%% from %d%%"
-              % (p1, t1, p2, t2, p3, t3))
+        print("charge steps (%s): %s" % ("every battery" if CHG_N == 4 else "no-data battery",
+                                         ", ".join("%g%% from %d%%" % (p, t) for t, p in zip(ts, ps))))
 
     if a.low_voltage_cut:
         try:
@@ -972,7 +1101,7 @@ def main(argv=None):
         of0 = struct.unpack_from("<h", d, off(SOC_OF0))[0]
         if (bp0, bp1, sl0, of0) != SOC_ORIG:
             sys.exit("charge-estimate table does not match stock; refusing")
-        if bytes(d[off(SON):off(SON) + 2]) != bytes([SON_IMM, 0x21]):
+        if SON and bytes(d[off(SON):off(SON) + 2]) != bytes([SON_IMM, 0x21]):
             sys.exit("switch-on charge check at 0x%X does not match stock; refusing" % SON)
         rc, sc, bc = (volts_to_counts(v) for v in (r_v, s_v, b_v))
         for rec in VOLT_RECS:
@@ -982,15 +1111,18 @@ def main(argv=None):
             struct.pack_into("<i", d, off(SOC_BP0), rc)
             struct.pack_into("<i", d, off(SOC_SL0), nsl)
             struct.pack_into("<h", d, off(SOC_OF0), -((rc * nsl) >> 12))
-        init_c = init_units(rc) - 1
-        d[off(SON)] = init_c
-        init_v = min(c for c in range(rc - 200, rc + 1) if init_units(c) > init_c)
-        print("low-voltage cut: riding %.2f V, rest %.2f V, back on above %.2f V; charge estimate "
-              "0%% at %.2f V; switch-on reads 0%% only below %.2f V"
-              % (counts_to_volts(rc), counts_to_volts(sc), counts_to_volts(bc),
-                 counts_to_volts(rc), counts_to_volts(init_v)))
+        msg = ("low-voltage cut: riding %.2f V, rest %.2f V, back on above %.2f V; charge estimate 0%% at %.2f V"
+               % (counts_to_volts(rc), counts_to_volts(sc), counts_to_volts(bc), counts_to_volts(rc)))
+        if SON:
+            init_c = init_units(rc) - 1
+            d[off(SON)] = init_c
+            init_v = min(c for c in range(rc - 200, rc + 1) if init_units(c) > init_c)
+            msg += "; switch-on reads 0%% only below %.2f V" % counts_to_volts(init_v)
+        print(msg)
 
     if a.switch_on_empty is not None:
+        if not SON:
+            sys.exit("--switch-on-empty: %s" % SON_NOTE)
         v = a.switch_on_empty
         if not snl <= v <= snh:
             sys.exit("--switch-on-empty: need %g <= V <= %g (this is a %g V build)"
@@ -1066,13 +1198,18 @@ def main(argv=None):
     if texts != [None] * 3:
         apply_labels(d, texts)
 
+    if BOOT3:                         # new-bootloader header: the CRC of everything after it
+        was = struct.unpack_from(">H", d, CRC_AT)[0]
+        crc = image_crc(d)
+        struct.pack_into(">H", d, CRC_AT, crc)
+        print("new-bootloader header: CRC16 0x%04X at file 0x%X (input 0x%04X)" % (crc, CRC_AT, was))
+
     with open(a.out, "wb") as f:
         f.write(d)
     print("wrote", a.out)
-    if len(d) > LARGEST_OFFICIAL:
-        print("note: %d bytes is %d more than the largest official image of this format (%d B); "
-              "the bootloader might refuse a file this big"
-              % (len(d), len(d) - LARGEST_OFFICIAL, LARGEST_OFFICIAL))
+    if len(d) > SIZE_REF:
+        print("note: %d bytes is %d more than %s (%d B); the bootloader might refuse a file this big"
+              % (len(d), len(d) - SIZE_REF, SIZE_WHAT, SIZE_REF))
 
 
 if __name__ == "__main__":
