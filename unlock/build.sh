@@ -4,9 +4,10 @@
 #   sh build.sh m500     M500 CRX10NC4813i142015.8 -> unlock-m500.bin, .sym, .lst
 #   sh build.sh m600n    M600 CRX10NC4818i132046.2.yy (new bootloader) -> unlock-m600n.bin, .sym, .lst
 #   sh build.sh m510     M510 CRX10NC4814i101003.2 (FC 1.0) -> unlock-m510.bin, .sym, .lst; also
-#                        m510-43 (43 V 02.1.0), m510e (Rev_E 48 V 03.0, June); boot-91 controllers
-#                        (forum files, never committed): m510n (48 V 03.6), m510n-43 (43 V 04.3),
-#                        m510n-36 (36 V 19.4)
+#                        m510-43 (43 V 02.1.0), m510e (Rev_E 48 V 03.0, June); forum files, never
+#                        committed: m510-36 (boot 90, 36 V 16.1), and the boot-91 controllers
+#                        m510n (48 V 03.6), m510n-43 (43 V 04.3), m510n-36 (36 V 19.4); the 5-level
+#                        Rev_E (boot 89) builds m510e-43 (43 V 05.0) and m510e-36 (36 V 01.0, forum file)
 set -e
 cd "$(dirname "$0")"
 case "${1:-m600}" in
@@ -17,11 +18,14 @@ case "${1:-m600}" in
   m600n) SUF="-m600n"; BASE=0x170FC; DEFS="-DVARS_ADDR=0x200026D0 -DTAPER_FN=0x15215 -DLEVEL_MAPPER=0x8117 -DTHR_ACTIVE_FN=0xae29 -DSPEED_GET_FN=0x9a2b" ;;
   m510) SUF="-m510"; BASE=0x1B7B4; DEFS="-DVARS_ADDR=0x20002394 -DTAPER_FN=0x192D1 -DLEVEL_MAPPER=0x64F9 -DTHR_ACTIVE_FN=0xfc7f -DSPEED_GET_FN=0xcccf -DRIDE_REG=r8" ;;
   m510-43) SUF="-m510-43"; BASE=0x1B7B0; DEFS="-DVARS_ADDR=0x20002394 -DTAPER_FN=0x192CD -DLEVEL_MAPPER=0x64F9 -DTHR_ACTIVE_FN=0xfc7f -DSPEED_GET_FN=0xcccf -DRIDE_REG=r8" ;;
+  m510-36) SUF="-m510-36"; BASE=0x1ACC8; DEFS="-DVARS_ADDR=0x2000238C -DTAPER_FN=0x18765 -DLEVEL_MAPPER=0x64F9 -DTHR_ACTIVE_FN=0xfab7 -DSPEED_GET_FN=0xcccf -DRIDE_REG=r8" ;;
   m510e) SUF="-m510e"; BASE=0x1A888; DEFS="-DVARS_ADDR=0x20002388 -DTAPER_FN=0x18745 -DLEVEL_MAPPER=0x64F9 -DTHR_ACTIVE_FN=0xfaaf -DSPEED_GET_FN=0xccc7 -DRIDE_REG=r8" ;;
+  m510e-43) SUF="-m510e-43"; BASE=0x18D3C; DEFS="-DVARS_ADDR=0x20002364 -DTAPER_FN=0x168D9 -DLEVEL_MAPPER=0x8B29 -DTHR_ACTIVE_FN=0xe64b -DSPEED_GET_FN=0xb2cb -DRIDE_REG=r8" ;;
+  m510e-36) SUF="-m510e-36"; BASE=0x19578; DEFS="-DVARS_ADDR=0x20002370 -DTAPER_FN=0x1758D -DLEVEL_MAPPER=0x8D4D -DTHR_ACTIVE_FN=0xf0cb -DSPEED_GET_FN=0xbd4f -DRIDE_REG=r8" ;;
   m510n) SUF="-m510n"; BASE=0x1BC58; DEFS="-DVARS_ADDR=0x2000252C -DTAPER_FN=0x19085 -DLEVEL_MAPPER=0x65B5 -DTHR_ACTIVE_FN=0x1044b -DSPEED_GET_FN=0xd643 -DRIDE_REG=r9" ;;
   m510n-43) SUF="-m510n-43"; BASE=0x1B958; DEFS="-DVARS_ADDR=0x2000252C -DTAPER_FN=0x19215 -DLEVEL_MAPPER=0x64F9 -DTHR_ACTIVE_FN=0xfab3 -DSPEED_GET_FN=0xcccb -DRIDE_REG=r8" ;;
   m510n-36) SUF="-m510n-36"; BASE=0x1B818; DEFS="-DVARS_ADDR=0x20002528 -DTAPER_FN=0x19195 -DLEVEL_MAPPER=0x65B5 -DTHR_ACTIVE_FN=0x10433 -DSPEED_GET_FN=0xd63f -DRIDE_REG=r9" ;;
-  *) echo "usage: build.sh [m600|m500|m500-36|m500-43|m600n|m510|m510-43|m510e|m510n|m510n-43|m510n-36]"; exit 1 ;;
+  *) echo "usage: build.sh [m600|m500|m500-36|m500-43|m600n|m510|m510-43|m510-36|m510e|m510e-43|m510e-36|m510n|m510n-43|m510n-36]"; exit 1 ;;
 esac
 CF="--target=thumbv7em-none-eabi -mcpu=cortex-m4 -mthumb -mfloat-abi=soft -Os -fomit-frame-pointer -ffreestanding -fno-builtin -nostdlib -ffunction-sections -fno-unwind-tables -fno-asynchronous-unwind-tables -Wall -Wextra"
 clang $CF $DEFS -c unlock.c -o unlock$SUF.o

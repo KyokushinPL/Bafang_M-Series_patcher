@@ -9,9 +9,9 @@ further on (CAN +0x80 instead of +0x7C, sensor list +0x20/+0x24 instead of
 +0x9C. M600 46.2.yy (new bootloader) has the M500 48 V object layout, keeps the
 voltage config pointer at +0x50 (not +0x3C), reads the charge for its rewritten
 derate from the battery object's +0x3C (not +0x2C), and its switch-on function
-no longer checks the voltage. On the three M510 (FC 1.0) builds only the label
-replies and the speed taper (the level speed % fix) are emulated: the patcher
-changes nothing else there. The test suite (tests/run_all.py, kept in the private
+no longer checks the voltage. On the M510 (FC 1.0) builds only the label
+replies, the speed taper (the level speed % fix; on the 5-level 05.0 and 01.0 a taper with no
+level speed %) and the assist run-on tables are emulated: the patcher changes nothing else there. The test suite (tests/run_all.py, kept in the private
 experimental repo) checks every emulator against the stock values stored in each
 image before it trusts it for patched images.
 
@@ -42,12 +42,21 @@ _LBL_M500 = dict(steps=((0x766A, 0x76A4, 0x7710, 0x7774), (0x7800, 0x783A, 0x789
 _LBL_M600N = dict(steps=((0x7636, 0x7676, 0x76E4, 0x7748), (0x77D4, 0x780E, 0x786E, 0x78CC),
                          (0x7952, 0x798C, 0x79EC, 0x7A56)),
                   start=0x605E, mid=0x60A8, end=0x6108, check=0x756C, stubs=(0x5E66, 0x6F7C, 0x6FB4, 0x583E))
-# M510 (FC 1.0): the same steps at the same addresses on all four builds (memcpy and strlen differ
+# M510 (FC 1.0): the same steps at the same addresses on 03.2, 02.1.0, 16.1 and 03.0 June (memcpy and strlen differ
 # but run from the image); CAN object +0x80 as on M500 48 V.
 _LBL_M510 = dict(steps=((0xB602, 0xB642, 0xB6A2, 0xB700), (0xB786, 0xB7C0, 0xB830, 0xB898),
                         (0xB91E, 0xB958, 0xB9B8, 0xBA22)),
                  start=0x9CA6, mid=0x9CF0, end=0x9DB0, check=0xB47E, stubs=(0xADC0, 0x9ACA, 0xADF8, 0x9418))
 # M510 boot 91 (forum files, never in the repo): the same steps, moved.
+# M510 Rev_E 5-level builds (05.0, 01.0): the same steps, moved; frame builders shared by both.
+_LBL_M510E_43 = dict(steps=((0x7A26, 0x7A66, 0x7AC6, 0x7B24),
+                            (0x7BAA, 0x7BE4, 0x7C54, 0x7CBC),
+                            (0x7D42, 0x7D7C, 0x7DDC, 0x7E46)),
+                     start=0x615A, mid=0x61A4, end=0x6264, check=0x78A2, stubs=(0x71E0, 0x5F7E, 0x7218, 0x58CC))
+_LBL_M510E_36 = dict(steps=((0x7A4A, 0x7A8A, 0x7AEA, 0x7B48),
+                            (0x7BCE, 0x7C08, 0x7C78, 0x7CE0),
+                            (0x7D66, 0x7DA0, 0x7E00, 0x7E6A)),
+                     start=0x615A, mid=0x61A4, end=0x6264, check=0x78C6, stubs=(0x7204, 0x5F7E, 0x723C, 0x58CC))
 _LBL_M510N_43 = dict(steps=((0xB60A, 0xB64A, 0xB6AA, 0xB708), (0xB78E, 0xB7C8, 0xB828, 0xB886),
                             (0xB90C, 0xB946, 0xB9A6, 0xBA10)),
                      start=0x9D06, mid=0x9D50, end=0x9E10, check=0xB486, stubs=(0xADC4, 0x9B1E, 0xADFC, 0x9472))
@@ -80,7 +89,12 @@ SITES = {
     # M510: speed taper (this, demand), the function the throttle and pedal paths call
     "m510": dict(label=_LBL_M510, can_sub=0x80, taper=0x192D0),
     "m510_43": dict(label=_LBL_M510, can_sub=0x80, taper=0x192CC),
+    "m510_36": dict(label=_LBL_M510, can_sub=0x80, taper=0x18764),     # boot 90, 36 V 16.1 (forum file)
     "m510e": dict(label=_LBL_M510, can_sub=0x80, taper=0x18744),
+    # 5-level Rev_E builds: a taper with no level speed %; its struct sits at this+0x28 / +0x2C
+    # (9-level M510: +0x30), speed object at struct+8, floor pointer at struct+0x3C
+    "m510e_43": dict(label=_LBL_M510E_43, can_sub=0x80, taper=0x168D8, t_off=0x28),
+    "m510e_36": dict(label=_LBL_M510E_36, can_sub=0x80, taper=0x1758C, t_off=0x2C),     # forum file
     "m510n_43": dict(label=_LBL_M510N_43, can_sub=0x80, taper=0x19214),
     # 03.6 and 19.4: Bafang rewrote the taper (the level speed % is already handled right)
     "m510n": dict(label=_LBL_M510N, can_sub=0x84, taper=0x19084),
@@ -104,6 +118,10 @@ RUNON = {
     "m510": dict(_RN_B, edge_fn=0x1725C, ramp_fn=0x17E64), "m510_43": dict(_RN_B, edge_fn=0x17258, ramp_fn=0x17E60),
     "m510n_43": dict(_RN_B, edge_fn=0x17164, ramp_fn=0x17D6C),
     "m510e": dict(_RN_C, edge_fn=0x170A0, ramp_fn=0x17330, stub=0xED20),
+    # 5-level Rev_E builds: the 03.0 June code with the PAS config pointer at obj+0xB8
+    "m510e_43": dict(_RN_C, cfg=0xB8, edge_fn=0x15620, ramp_fn=0x158B0, stub=0xB150),
+    "m510e_36": dict(_RN_C, cfg=0xB8, edge_fn=0x16224, ramp_fn=0x164B4, stub=0xBBD4),
+    "m510_36": dict(_RN_C, edge_fn=0x170B8, ramp_fn=0x17348, stub=0xED28),   # the 03.0 June code, moved
     "m510n": dict(_RN_C, edge_fn=0x17982, ramp_fn=0x17C42, stub=0xF6A6),     # edges banded by speed (+0x84)
     "m510n_36": dict(_RN_C, edge_fn=0x17AF8, ramp_fn=0x17D88, stub=0xF6A4),
 }
@@ -443,11 +461,14 @@ def m510_taper(img, key, level, pct, speed, limit=250, demand=4096, floor=0):
     The limit is the speed object's +0x4A (0.1 km/h), scaled by the level's speed % (byte
     0x70 + level - 1 of the block at [this+0x70]); the speed comes from the object's method at
     +0x20; the level is bits 6-9 of the word at [[this+0x34]+0x1C]; [this+0x6C]+8 is the floor
-    used just above the limit. `pct` is one value for every level or a list of nine."""
+    used just above the limit. `pct` is one value for every level or a list of nine. The offsets
+    are for the 9-level builds (struct at this+0x30); the 5-level builds (t_off) read only the
+    speed object and the floor, and no level speed %."""
     s = SITES[key]
     mu = _uc(img)
     this, spd, lvobj, flo, par, stub = 0x20001000, 0x20001100, 0x20001200, 0x20001280, 0x20001300, 0x20001400
-    for at, v in ((0x38, spd), (0x34, lvobj), (0x6C, flo), (0x70, par)):
+    o = s.get("t_off", 0x30)
+    for at, v in ((o + 8, spd), (o + 4, lvobj), (o + 0x3C, flo), (o + 0x40, par)):
         mu.mem_write(this + at, struct.pack("<I", v))
     mu.mem_write(spd + 0x4A, struct.pack("<H", limit))
     mu.mem_write(spd + 0x20, struct.pack("<I", stub | 1))

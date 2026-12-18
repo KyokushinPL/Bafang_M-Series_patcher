@@ -6,7 +6,7 @@
 
 **Use in accordance with your local law**
 
-One application that patches the controller firmware of all thirteen supported Bafang
+One application that patches the controller firmware of all sixteen supported Bafang
 M500, M600 and M510 builds. Open a firmware file, pick options, press Generate. The
 window and the command line run the same engine, so every check and refusal is the
 same in both.
@@ -28,7 +28,7 @@ same in both.
   icon (drawn by `pixel/make_art.py`), the two fonts it uses and its background music
   (composed by `pixel/make_music.py`), with a switch back to the classic look.
 - `bafangpatch.py` — the patch engine and command line. One `MODELS` table holds every
-  address for all thirteen builds. Standard library only.
+  address for all sixteen builds. Standard library only.
 - `emu/emulators.py` — runs the firmware's own battery, derate, pedal-assist and
   throttle code in Unicorn; `docs/img/make_charts.py` uses it for the charts.
 - `unlock/` — C source of the key-code unlock blob, its build script and the built
@@ -52,7 +52,10 @@ same in both.
 | m536 | M500 36 V (17.7) | CRX10NC3617i142017.7-28-2230-20200911.bin | 74,414 | 125441fb... |
 | m510 | M510 48 V (03.2, FC 1.0) | CRX10NC4814i101003.2-28-2230-boot3.0-20220523131321.bin | 92,114 | ecbebc10... |
 | m510_43 | M510 43 V (02.1.0, FC 1.0) | CRX10NC4316i101002.1.0-28-2230-boot3.0-20220721112544.bin | 92,110 | 03fafc43... |
+| m510_36 | M510 36 V (16.1, FC 1.0) | CRX10NC3619i101016.1-28-2230-boot3.0-20220507172930.bin | 89,318 | 8d9f7d6e... |
 | m510e | M510 48 V (03.0, FC 1.0 Rev_E) | CRX10NC4814i101003.0-28-2230-boot3.0-20220628153910.bin | 88,230 | a8d6638b... |
+| m510e_43 | M510 43 V (05.0, FC 1.0 Rev_E, 5 levels) | CRX10NC4318i101005.0-28-2230-boot3.0-20220124140846.bin | 81,242 | a91042c9... |
+| m510e_36 | M510 36 V (01.0, FC 1.0 Rev_E, 5 levels) | CRX10NC3619i101001.0-28-2230-boot3.0-20220120144405.bin | 83,350 | aa9450e2... |
 | m510n | M510 48 V (03.6, FC 1.0 boot 91) | CRX10NC4814i101003.6-28-2230-boot3.0-91-20221109142919.bin | 93,302 | 1cfacff8... |
 | m510n_43 | M510 43 V (04.3, FC 1.0 boot 91) | CRX10NC4316i101004.3-29-2265-boot3.0-91-20220713142030.bin | 92,534 | 9d46e54a... |
 | m510n_36 | M510 36 V (19.4, FC 1.1 boot 91) | CRX10NC3619i101019.4-28-2230-boot3.0-91-20220813173135.bin | 92,214 | 49fb8d6f... |
@@ -60,10 +63,10 @@ same in both.
 The stock files are in the public
 [Bafang_M500_M600](https://github.com/OpenSourceEBike/Bafang_M500_M600) repo under
 `Firmwares/Official/Motor` (M600: the "old bootloader" folder, and m600n in the "new
-bootloader (2023+)" folder; M510: the `m510/Rev_I` and `m510/Rev_E` folders). The three
-boot-91 M510 files (m510n, m510n_43, m510n_36) are not in that repo: they were shared on
-the emtbforums M510 firmware thread, and you bring your own copy (the patcher checks its
-sha256). Other new-bootloader M600 images (such as the factory 46.2 that BESST Pro tunes,
+bootloader (2023+)" folder; M510: the `m510/Rev_I` and `m510/Rev_E` folders). Five M510
+files are not in that repo: the 36 V 16.1 (m510_36), the 36 V 01.0 (m510e_36) and the three
+boot-91 files (m510n, m510n_43, m510n_36). They were shared on M510 forums, and you bring your own copy (the
+patcher checks its sha256). Other new-bootloader M600 images (such as the factory 46.2 that BESST Pro tunes,
 46.3, 46.4), other M510 versions (such as 03.1cs, 03.5) and the M510 FC 2.x controllers
 are not supported.
 
@@ -72,12 +75,12 @@ Its file carries a CRC16 in the header; the patcher writes a new one into every 
 (with no options it is the same CRC, so the same file). Use it only on a controller that
 already runs a new-bootloader version; the other M600 files are for the older controllers.
 
-The six M510 files are for the M510 FC 1.0 controllers (new bootloader), one per
+The nine M510 files are for the M510 FC 1.0 controllers (new bootloader), one per
 bootloader and voltage as for the M500 and M600. Put a file only on a controller that runs
-the same kind of version: m510e (03.0) on the older Rev_E controllers (boot 89), m510 and
-m510_43 on Rev_I controllers (boot 90), and m510n, m510n_43 and m510n_36 on the newest ones
-(boot 91; 19.4 shows "FC 1.1"). No 36 V file exists for boot 89 or 90, and the only boot-89
-43 V file is a 5-level one, so those are not covered. On the M510, BESST and the
+the same kind of version: m510e (03.0), m510e_43 (05.0) and m510e_36 (01.0) on the older
+Rev_E controllers (boot 89), m510, m510_43 and m510_36 on Rev_I controllers (boot 90), and
+m510n, m510n_43 and m510n_36 on the newest ones (boot 91; 19.4 shows "FC 1.1"). 05.0 and
+01.0 are 5-level files (a 9-level display steps through their five levels in pairs). On the M510, BESST and the
 official app already set the power and speed of each level, the start, the acceleration
 and the speed limit, so the patcher changes only four things there: the **key-code
 unlock**, the **level speed % fix**, **stop assist sooner** and the **label texts**.
@@ -87,7 +90,8 @@ unlock**, the **level speed % fix**, **stop assist sooner** and the **label text
   fix makes such a level help up to that % of the speed limit, the same way Bafang's own
   fix in 03.6 and 19.4 works (above 100 % the limit rises, as there; every M510 file
   resets such a value to 100 % at the next switch-on). The unlock always includes it.
-  03.6 and 19.4 already have Bafang's own fix, so the patcher doesn't offer it there.
+  03.6 and 19.4 already have Bafang's own fix, and 05.0 and 01.0 have no level speed %,
+  so the patcher doesn't offer it there.
 - **Unlock on M510.** Locked, the assist stops at the speed limit set in BESST or the
   app and the throttle only works up to 4 km/h; unlocked, the limit is your unlocked
   limit and the throttle works up to it. The per-level speed % keeps scaling whichever
@@ -95,7 +99,7 @@ unlock**, the **level speed % fix**, **stop assist sooner** and the **label text
   for the locked bike to stop at the BESST limit.
 
 **Stop assist sooner** (every build, off by default). When you ease off but keep turning
-the cranks, the stock files fade the assist out over 2 s (M510 03.0: 0.5 s, 03.6: 3 s)
+the cranks, the stock files fade the assist out over 2 s (M510 03.0, 16.1, 05.0 and 01.0: 0.5 s, 03.6: 3 s)
 and stop it after up to 1.5 turns (03.6: 1.7 turns, and it keeps about 5 % assist while
 the cranks turn). With this option the assist fades out in 0.5 s and stops after half a
 crank turn, and 03.6 loses its 5 % floor. The assist always stops at once when the cranks
@@ -105,7 +109,10 @@ stop. It doesn't touch the official app's acceleration setting.
 |---|---|---|
 | m510 | unlock, level speed % fix, stop assist sooner, labels | 92,596 (482 over the official 03.2 file) |
 | m510_43 | unlock, level speed % fix, stop assist sooner, labels | 92,592 (478 over the official 03.2 file) |
+| m510_36 | unlock, level speed % fix, stop assist sooner, labels | 89,800 |
 | m510e | unlock, level speed % fix, stop assist sooner, labels | 88,712 (482 over the official 03.0 file) |
+| m510e_43 | unlock, stop assist sooner, labels | 81,724 |
+| m510e_36 | unlock, stop assist sooner, labels | 83,832 |
 | m510n | unlock, stop assist sooner, labels | 93,784 (482 over the official 03.6 file) |
 | m510n_43 | unlock, level speed % fix, stop assist sooner, labels | 93,016 |
 | m510n_36 | unlock, stop assist sooner, labels | 92,696 |
@@ -262,8 +269,8 @@ writes `pixel/music.wav` again (needs numpy); the app itself only loads the file
 ## Rebuilding the unlock blob
 
 See `unlock/README.md`. Needs clang and ld.lld
-(`sh unlock/build.sh m600|m500|m500-43|m500-36|m600n|m510|m510-43|m510e|m510n|m510n-43|m510n-36`);
-the eleven blobs rebuild byte-identical to the copies embedded in `bafangpatch.py`.
+(`sh unlock/build.sh m600|m500|m500-43|m500-36|m600n|m510|m510-43|m510-36|m510e|m510e-43|m510e-36|m510n|m510n-43|m510n-36`);
+the fourteen blobs rebuild byte-identical to the copies embedded in `bafangpatch.py`.
 
 ## Ground rules
 
