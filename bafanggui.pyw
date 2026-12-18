@@ -265,6 +265,8 @@ def code_problem(text):
         return "use only + and -"
     if not 4 <= len(code) <= 16:
         return "%d presses: need 4 to 16" % len(code)
+    if "d" not in code:
+        return "needs at least one - (only + could unlock a press early)"
     lv = lo = hi = 0
     for c in code:
         lv += 1 if c == "u" else -1
@@ -737,13 +739,17 @@ class App(ttk.Frame):
         self.update_summary()
 
     def update_spdfix(self):
-        """The unlock always carries the M510 level speed % fix: with the unlock ticked its tick is set
-        and can't be cleared; unticking the unlock frees it (it stays ticked)."""
+        """The unlock always carries the M510 level speed % fix (options() adds it). With the unlock
+        ticked the tick box shows ticked and can't be changed; the rider's own choice (v["spdfix"])
+        is left as it was, so unticking the unlock gives it back."""
+        if not hasattr(self, "_spdfix_on"):
+            self._spdfix_on = tk.BooleanVar(self, value=True)
         if not self.key or not option_available(self.key, "spdfix"):
+            self.spdfix_check.configure(variable=self.v["spdfix"])    # state: as _set_enabled left it
             return
-        if self.v["unlock"].get():
-            self.v["spdfix"].set(True)
-        self.spdfix_check.configure(state="disabled" if self.v["unlock"].get() else "normal")
+        on = bool(self.v["unlock"].get())
+        self.spdfix_check.configure(variable=self._spdfix_on if on else self.v["spdfix"],
+                                    state="disabled" if on else "normal")
 
     # ---------- field checks ----------
     def rules(self):
