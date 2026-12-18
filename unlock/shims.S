@@ -19,6 +19,11 @@
 #ifndef SPEED_GET_FN
 #define SPEED_GET_FN 0x9953             /* M600 46.7; M500 15.8: 0x9a53 */
 #endif
+@ Register that holds the ride struct at the throttle-active call: r9 on M600/M500,
+@ r8 on M510 (this + 0x30 there).
+#ifndef RIDE_REG
+#define RIDE_REG r9
+#endif
 
 @ Replaces "bl 0x8098" at 0x8192 in the 0x6300 handler.
 @ In: r0 = level code (frame byte 1), r4 = CAN frame (data at +0xB).
@@ -34,7 +39,7 @@ hook_level:
         bx      r12
 
 @ Replaces "bl 0xab30" at 0x14DE0 in the ride state machine.
-@ In: r0 = throttle object, r9 = ride struct (+8 = speed object).
+@ In: r0 = throttle object, RIDE_REG = ride struct (+8 = speed object).
 @ Out: throttle value, or 0 when the throttle must be ignored.
         .global thr_active
         .thumb_func
@@ -44,7 +49,7 @@ thr_active:
         blx     r1
         movs    r4, r0
         beq     1f
-        ldr     r0, [r9, #8]            @ speed object
+        ldr     r0, [RIDE_REG, #8]      @ speed object
         ldr     r1, =SPEED_GET_FN       @ get speed (0.1 km/h)
         blx     r1
         bl      thr_allowed

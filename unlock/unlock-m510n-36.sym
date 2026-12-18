@@ -1,0 +1,12 @@
+0001b818 T CFG
+0001b824 T hook_level
+0001b836 T thr_active
+0001b858 T fb_limit
+0001b878 T seq_feed
+0001b962 T speed_limit_get
+0001b996 T thr_taper
+0001b9ba T thr_allowed
+0001b9e4 t lv3
+0001b9e8 t lv5
+0001b9ee t lv9
+20002528 a VARS
