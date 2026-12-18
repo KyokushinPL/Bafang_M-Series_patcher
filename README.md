@@ -6,7 +6,7 @@
 
 **Use in accordance with your local law**
 
-One application that patches the controller firmware of all sixteen supported Bafang
+One application that patches the controller firmware of all nineteen supported Bafang
 M500, M600 and M510 builds. Open a firmware file, pick options, press Generate. The
 window and the command line run the same engine, so every check and refusal is the
 same in both.
@@ -28,7 +28,7 @@ same in both.
   icon (drawn by `pixel/make_art.py`), the two fonts it uses and its background music
   (composed by `pixel/make_music.py`), with a switch back to the classic look.
 - `bafangpatch.py` — the patch engine and command line. One `MODELS` table holds every
-  address for all sixteen builds. Standard library only.
+  address for all nineteen builds. Standard library only.
 - `emu/emulators.py` — runs the firmware's own battery, derate, pedal-assist and
   throttle code in Unicorn; `docs/img/make_charts.py` uses it for the charts.
 - `unlock/` — C source of the key-code unlock blob, its build script and the built
@@ -47,9 +47,12 @@ same in both.
 | m643 | M600 43 V (45.7) | CRX10NC4320i132045.7-28-2230-20200115.bin | 74,298 | ae6abf85... |
 | m636 | M600 36 V (47.7) | CRX10NC3625i132047.7-28-2230-20201121.bin | 74,298 | 978838a9... |
 | m600n | M600 48 V (46.2.yy, new bootloader) | CRX10NC4818i132046_2_yy_28_2230_boot3_0_93_20220927190208_1.bin | 74,010 | 97361fab... |
+| m643n | M600 43 V (45.4, new bootloader) | CRX10NC4320i132045.4-20230313.bin | 76,270 | 408879aa... |
 | m500 | M500 48 V (15.8) | CRX10NC4813i142015.8-28-2230-20210805.bin | 74,994 | d343d6b6... |
 | m543 | M500 43 V (43.9) | CRX10NC4315i142043.9-20-1652-20220408.bin | 74,506 | 2f43cef6... |
 | m536 | M500 36 V (17.7) | CRX10NC3617i142017.7-28-2230-20200911.bin | 74,414 | 125441fb... |
+| m500n | M500 48 V (71.2, Rev. B new bootloader) | CRX10NC4813i142071.2-B boot3.0.bin | 75,850 | 2cc60a59... |
+| m536n | M500 36 V (55.2-B, Rev. B new bootloader) | CRX10NC3618i142055.2-B_700W peak_720Wh Batt.bin | 75,902 | 7c0d92bc... |
 | m510 | M510 48 V (03.2, FC 1.0) | CRX10NC4814i101003.2-28-2230-boot3.0-20220523131321.bin | 92,114 | ecbebc10... |
 | m510_43 | M510 43 V (02.1.0, FC 1.0) | CRX10NC4316i101002.1.0-28-2230-boot3.0-20220721112544.bin | 92,110 | 03fafc43... |
 | m510_36 | M510 36 V (16.1, FC 1.0) | CRX10NC3619i101016.1-28-2230-boot3.0-20220507172930.bin | 89,318 | 8d9f7d6e... |
@@ -65,15 +68,27 @@ The stock files are in the public
 `Firmwares/Official/Motor` (M600: the "old bootloader" folder, and m600n in the "new
 bootloader (2023+)" folder; M510: the `m510/Rev_I` and `m510/Rev_E` folders). Five M510
 files are not in that repo: the 36 V 16.1 (m510_36), the 36 V 01.0 (m510e_36) and the three
-boot-91 files (m510n, m510n_43, m510n_36). They were shared on M510 forums, and you bring your own copy (the
-patcher checks its sha256). Other new-bootloader M600 images (such as the factory 46.2 that BESST Pro tunes,
-46.3, 46.4), other M510 versions (such as 03.1cs, 03.5) and the M510 FC 2.x controllers
-are not supported.
+boot-91 files (m510n, m510n_43, m510n_36). They were shared on M510 forums, and you bring your
+own copy (the patcher checks its sha256). The same goes for the M600 45.4 and the two M500
+Rev. B files (m643n, m500n, m536n): they come from forum firmware packs. Other new-bootloader
+M600 images (such as the factory 46.2 that BESST Pro tunes, 46.3, 46.4), the other M500 Rev. B
+files (48 V 55.2, the 36 V 55.2 "A" and "C" versions for other battery sizes, and the "55.9"
+files, which are 55.2 converted to the old format), other M510 versions (such as 03.1cs, 03.5)
+and the M510 FC 2.x controllers are not supported.
 
-m600n is for M600 controllers with the new bootloader (boot3.0, header `93 69 82 00 40`).
-Its file carries a CRC16 in the header; the patcher writes a new one into every output
-(with no options it is the same CRC, so the same file). Use it only on a controller that
-already runs a new-bootloader version; the other M600 files are for the older controllers.
+m600n and m643n are for M600 controllers with the new bootloader (boot3.0, header
+`93 69 82 00 40`). Their files carry a CRC16 in the header; the patcher writes a new one
+into every output (with no options it is the same CRC, so the same file). Use them only on
+a controller that already runs a new-bootloader version; the other M600 files are for the
+older controllers.
+
+m500n and m536n are for the newer M500 controllers called Rev. B (boot 92, header
+`92 69 82 00 40`, the same CRC; BESST shows "FC 4.2" in the hardware version). Use them
+only on a controller that already runs a Rev. B version. Their code is the M600 46.2.yy
+code base with **nine assist levels**: the per-level options (throttle cap, assist gain,
+assist max, start-window cap) take nine values there. A 5-level display uses levels 2, 4,
+6, 8 and 9, a 3-level display levels 3, 5 and 9. The 36 V file is the "B" version, made
+for the 720 Wh battery.
 
 The nine M510 files are for the M510 FC 1.0 controllers (new bootloader), one per
 bootloader and voltage as for the M500 and M600. Put a file only on a controller that runs
@@ -124,17 +139,21 @@ Per M500 and M600 build:
 | m600 | 18.0 / 26 | 40.0 / 42.0 / 46.0 | 44.0 | yes | yes (3.0 s) | yes (15 deg at 18 A) | 74,780 |
 | m643 | 20.0 / 26 | 36.0 / 38.0 / 42.0 | 41.0 | yes | yes (3.0 s) | yes (15 deg at 20 A) | 74,780 |
 | m636 | 25.5 / 26 | 30.4 / 32.4 / 35.4 | 33.8 | yes | yes (3.0 s) | yes (15 deg at 25 A) | 74,780 |
-| m600n | 19.0 / 26 | 39.8 / 41.8 / 45.8 (charge estimate 0 % at 42.0 V) | no (no such check) | yes (4 steps for every battery; no warm rows) | yes (3.0 s) | no (no such stage) | 74,492 (482 over the official 46.2.yy file) |
+| m600n | 19.0 / 26 | 39.8 / 41.8 / 45.8 (charge estimate 0 % at 42.0 V) | no (no such check) | yes (4 steps for every battery; no warm rows) | yes (3.0 s) | no (no such stage) | 74,492 |
+| m643n | 20.0 / 26 | 36.0 / 37.0 / 41.0 | 41.0 | yes | yes (3.0 s) | no (no such stage) | 76,752 (418 over the official 46.3 file) |
 | m500 | 13.0 / 20 | 40.0 / 42.0 / 46.0 | 44.0 | yes | no (no window) | yes (15 deg at 10 A) | 75,476 (482 over the largest official image) |
 | m543 | 15.0 / 20 | 36.0 / 38.0 / 42.0 | 41.0 | no (restructured, not supported yet) | yes (3.0 s) | no (no such stage) | 74,988 |
 | m536 | 18.5 / 20 | 30.8 / 32.8 / 35.8 | 33.8 | yes | no (no window) | yes (15 deg at 17 A) | 74,896 |
+| m500n | 13.0 / 20 | 39.8 / 41.8 / 45.8 (charge estimate 0 % at 40.0 V) | no (no such check) | yes (3 steps for every battery; no warm rows) | yes (3.0 s; each level keeps its max there) | no (no such stage) | 76,332 (430 over the official 36 V 55.2 file) |
+| m536n | 18.5 / 20 | 29.8 / 31.8 / 34.8 (charge estimate 0 % at 32.0 V) | no (no such check) | yes (3 steps for every battery; no warm rows) | yes (3.0 s; each level keeps its max there) | no (no such stage) | 76,384 (482 over the official 36 V 55.2 file) |
 
 The app shows only the options the opened build has; a "no" above means the option
 is not shown at all for that build. So M500 43 V has no charge-derate or
-phase-advance controls, M500 48 V and 36 V have no start-window rows, and M600 46.2.yy
+phase-advance controls, M500 48 V and 36 V have no start-window rows, M600 46.2.yy
 has no switch-on, warm-rows or phase-advance controls (its charge derate has a fourth
-step instead). Every other option, stop assist sooner included, is on all seven M500 and
-M600 builds. On the M510 the battery tab is not shown and the power tab only has stop
+step instead), M600 45.4 has no phase-advance controls, and M500 Rev. B has no switch-on,
+warm-rows or phase-advance controls (its per-level rows have nine fields). Every other
+option, stop assist sooner included, is on all ten M500 and M600 builds. On the M510 the battery tab is not shown and the power tab only has stop
 assist sooner.
 
 On m600n the charge derate counts for every battery: above 40 % full power, 21-40 %
@@ -143,6 +162,12 @@ gets its charge from the voltage, and stock that estimate reaches 0 % at 42.0 V,
 assist stops near 42 V although the riding cut is 39.8 V. **Low-voltage cut** moves the
 estimate's 0 % to the riding cut you set; **Charge derate** sets the four steps or turns
 the steps off (0 % still stops).
+
+On m500n and m536n the charge derate also counts for every battery, with three steps:
+above 15 % full power, 11-15 % 60 %, 6-10 % 50 %, 1-5 % 30 %, 0 % none. Their start
+window (the first seconds after you start or resume pedalling) already holds each level
+to its assist max, so the start-window cap can only make a start gentler there, and
+ticking it doesn't copy the max row.
 
 ## Which files are accepted
 
@@ -177,14 +202,15 @@ file onto the exe.
    - **Labels** sets the three texts BESST shows: software version, hardware version
      and model. Each row is off and shows the opened file's text; the caption shows
      the stock text. The firmware always sends each text at its stock length (20, 18
-     and 22 characters; the model is 14 on M500 48/43 V and M600 46.2.yy, whose software
-     version is 23), so a field takes up to that
+     and 22 characters; the model is 14 on M500 48/43 V, M500 Rev. B and the
+     new-bootloader M600 files; the software version is 23 on M600 46.2.yy and 22 on
+     M500 Rev. B), so a field takes up to that
      many plain ASCII characters and shorter text is padded with spaces. Nothing else
      in the firmware uses these texts.
    - Each field takes only what fits it: digits, with one decimal comma or dot where
      the value takes decimals, + and - in the unlock code, plain ASCII in the label
      texts. The per-level settings (throttle cap, assist gain, assist max, start-window
-     cap) have one field per level, L1 to L5, each showing its stock value. A key that would go past the field's maximum, its decimals or a text's
+     cap) have one field per level, L1 to L5 (L1 to L9 on M500 Rev. B), each showing its stock value. A key that would go past the field's maximum, its decimals or a text's
      length does nothing. A ticked value below its minimum, or one that breaks a rule
      between fields (such as the at-rest cut below the riding cut), turns red.
    - **All stock** clears everything.
@@ -192,8 +218,9 @@ file onto the exe.
      option's on/off and the values of the options that are on, with the build they
      were made for. **Import settings...** loads such a file back over the opened
      build's stock values, so an option the file leaves out is off. A file saved for
-     another build asks first; options that build doesn't have stay off, and values
-     outside its limits turn red. A file the app can't read, or one with an option
+     another build asks first; options that build doesn't have stay off (so do charge
+     steps that count for other batteries there, and per-level rows with another number
+     of levels), and values outside its limits turn red. A file the app can't read, or one with an option
      turned on but its values missing, changes nothing, and the app says why. Both
      buttons work once a firmware is open (the build sets the limits).
    - **Classic look** switches the window to the plain system look, and **Pixel look**
@@ -206,8 +233,8 @@ file onto the exe.
      (it doesn't touch any Windows volume), and changing it starts the loop again. Mute
      and the step are remembered with the look. The classic look is silent.
 3. **Generate...** asks where to save, then writes the file. Phase advance asks for an
-   extra confirmation; so does the unlock on M500 48 V, M600 46.2.yy and the M510 03.2,
-   02.1.0, 03.0 and 03.6 files (the file grows past the largest official image we have for
+   extra confirmation; so does the unlock on M500 48 V, M600 45.4, M500 Rev. B and the
+   M510 03.2, 02.1.0, 03.0 and 03.6 files (the file grows past the largest official image we have for
    that bootloader). Before anything else, Generate checks every ticked value
    against the engine's own limits: if any is refused, it lists them all, opens the tab
    of the first one and writes nothing. The engine checks everything again. The log
@@ -237,12 +264,13 @@ python3 bafangpatch.py IN.bin OUT-patched.bin --unlock --unlock-code CODE --curr
 Options: `--unlock` (with `--unlock-code`, `--throttle-cap-kmh`, `--unlock-limit-kmh`,
 `--unlock-gap-s`, `--no-unlock-display`), `--level-speed-fix` (M510 only; always on with
 `--unlock` there), `--charge-steps` (3 steps, 4 on m600n),
-`--battery-derate warm|off` (warm not on m600n),
+`--battery-derate warm|off` (warm not on m600n, m500n, m536n),
 `--low-voltage-cut R,S,B`, `--switch-on-empty V`, `--current-amps`, `--speed-cap-kmh`,
-`--throttle-level-pct`, `--pas-level-gain`, `--pas-level-max-pct`,
+`--throttle-level-pct`, `--pas-level-gain`, `--pas-level-max-pct` (five values, nine on
+m500n and m536n),
 `--start-window-max-pct M1,..,M5` and `--start-window-s S` (the ~3 s start window after
-you start or resume pedalling: a cap per level, and its length 0-5 s, 0 = none; M600
-builds and M500 43 V only), `--stop-assist-sooner` (every build), `--phase-advance-deg`,
+you start or resume pedalling: a cap per level, nine values on m500n and m536n, and its
+length 0-5 s, 0 = none; M600 builds, M500 43 V and M500 Rev. B only), `--stop-assist-sooner` (every build), `--phase-advance-deg`,
 `--phase-advance-amps`,
 `--label-sw TEXT`, `--label-hw TEXT` and `--label-model TEXT` (the texts BESST shows: up
 to the stock text's length, shorter is padded with spaces; write `--label-sw=TEXT` when
@@ -269,8 +297,8 @@ writes `pixel/music.wav` again (needs numpy); the app itself only loads the file
 ## Rebuilding the unlock blob
 
 See `unlock/README.md`. Needs clang and ld.lld
-(`sh unlock/build.sh m600|m500|m500-43|m500-36|m600n|m510|m510-43|m510-36|m510e|m510e-43|m510e-36|m510n|m510n-43|m510n-36`);
-the fourteen blobs rebuild byte-identical to the copies embedded in `bafangpatch.py`.
+(`sh unlock/build.sh m600|m500|m500-43|m500-36|m600n|m643n|m500n|m536n|m510|m510-43|m510-36|m510e|m510e-43|m510e-36|m510n|m510n-43|m510n-36`);
+the seventeen blobs rebuild byte-identical to the copies embedded in `bafangpatch.py`.
 
 ## Ground rules
 
