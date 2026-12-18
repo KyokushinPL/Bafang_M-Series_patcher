@@ -47,9 +47,10 @@ WHAT YOU CAN CHANGE
 - Labels: the software version, hardware version and model names that BESST
   shows. A new name can be as long as the original name, but not longer.
 
-Some motors do not have every setting. The M500 43 V has no charge derate and no
-phase advance. The M500 48 V and 36 V have no start window. The app does not show
-a setting that the opened motor does not have.
+Some settings are not there on every motor. On the M500 43 V the charge derate
+cannot be changed (the tool does not support it yet), and there is no phase
+advance. The M500 48 V and 36 V have no start window. The app does not show a
+setting it cannot change on the opened motor.
 
 BE CAREFUL
 Tested on one bike (an M600 controller with version 46.7): the throttle, removing
