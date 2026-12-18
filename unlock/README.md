@@ -20,7 +20,18 @@ sh build.sh m600      # M600 48/43/36 V (same addresses)
 sh build.sh m500      # M500 48 V
 sh build.sh m500-36   # M500 36 V
 sh build.sh m500-43   # M500 43 V
+sh build.sh m600n     # M600 48 V 46.2.yy (new bootloader)
+sh build.sh m510      # M510 48 V 03.2
+sh build.sh m510-43   # M510 43 V 02.1.0
+sh build.sh m510e     # M510 48 V 03.0 (Rev_E)
+sh build.sh m510n     # M510 48 V 03.6 (boot 91, forum file)
+sh build.sh m510n-43  # M510 43 V 04.3 (boot 91, forum file)
+sh build.sh m510n-36  # M510 36 V 19.4 (boot 91, forum file)
 ```
+
+On the M510 the hook that reads the ride state uses another register (`RIDE_REG=r8`,
+set by `build.sh`), and `bafangpatch.py --unlock` also writes the level speed % fix
+(the per-level speed % keeps scaling the active limit).
 
 Patch a file with the unlock:
 
