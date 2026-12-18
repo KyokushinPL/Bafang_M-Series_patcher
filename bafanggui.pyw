@@ -426,7 +426,8 @@ class App(ttk.Frame):
         # Battery
         b = ttk.Frame(self.nb, padding=10)
         self.nb.add(b, text=self.TABS[1])
-        ttk.Label(b, text="Charge derate (battery without Bafang data):").grid(row=0, column=0, columnspan=6, sticky="w")
+        derate_head = ttk.Label(b, text="Charge derate (battery without Bafang data):")
+        derate_head.grid(row=0, column=0, columnspan=6, sticky="w")
         self.derate_btns = []
         rb = ttk.Radiobutton(b, text="Custom steps (charge % -> power %; charge 99 to 1, falling; power 0-100):",
                              value="steps", variable=self.v["derate"])
@@ -453,9 +454,8 @@ class App(ttk.Frame):
             rb = ttk.Radiobutton(b, text=text, value=val, variable=self.v["derate"])
             rb.grid(row=3 + r, column=0, columnspan=6, sticky="w")
             self.derate_btns.append(rb)
-        self.derate_note = ttk.Label(b, text="", foreground=AMBER, wraplength=760)
-        self.derate_note.grid(row=6, column=0, columnspan=6, sticky="w")
-        ttk.Separator(b).grid(row=7, column=0, columnspan=6, sticky="ew", pady=6)
+        derate_sep = ttk.Separator(b)
+        derate_sep.grid(row=7, column=0, columnspan=6, sticky="ew", pady=6)
         self._check(b, "lv", "Low-voltage cut").grid(row=8, column=0, columnspan=6, sticky="w")
         lvf = ttk.Frame(b)
         lvf.grid(row=9, column=0, columnspan=6, sticky="w", padx=(22, 0))
@@ -514,7 +514,8 @@ class App(ttk.Frame):
 
         # Phase advance: risky, drawn in red with its own warning and a confirm on Generate
         pr = 10
-        ttk.Separator(a).grid(row=pr, column=0, columnspan=7, sticky="ew", pady=6)
+        pa_sep = ttk.Separator(a)
+        pa_sep.grid(row=pr, column=0, columnspan=7, sticky="ew", pady=6)
         paf = ttk.Frame(a)                   # one line across all columns: tick, then the values
         paf.grid(row=pr + 1, column=0, columnspan=7, sticky="w")
         self.pa_check = tk.Checkbutton(paf, text="RISKY CHANGE - motor phase advance", variable=self.v["pa"],
@@ -531,6 +532,20 @@ class App(ttk.Frame):
         self.pa_amps_hint.pack(side="left")
         self.pa_warn = tk.Label(a, fg=RED, justify="left", wraplength=780, text=self.PA_RISK)
         self.pa_warn.grid(row=pr + 2, column=0, columnspan=7, sticky="w")
+        # What each build-dependent option shows; a build without the option shows none of it
+        # (owner, 2026-12-18: options a build lacks are not shown at all, not greyed out)
+        self.option_widgets = {
+            "derate": [derate_head] + self.derate_btns + [steps, derate_sep],
+            "sw": [self.row_lbl["sw"]] + self.level_entries["sw"] + [self.sw_hint],
+            "swl": [self.row_lbl["swl"], self.row_entry["swl"]],
+            "pa": [pa_sep, paf, self.pa_warn],
+        }
+        self.option_inputs = {
+            "derate": self.derate_btns + self.step_entries,
+            "sw": [self.row_lbl["sw"]] + self.level_entries["sw"],
+            "swl": [self.row_lbl["swl"], self.row_entry["swl"]],
+            "pa": [self.pa_check] + self.pa_entries,
+        }
 
         # Label texts (what BESST shows)
         lt = ttk.Frame(self.nb, padding=10)
@@ -623,16 +638,14 @@ class App(ttk.Frame):
         st = "normal" if on else "disabled"
         for w in self._inputs + self.derate_btns + [self.stock_btn, self.import_btn, self.export_btn]:
             w.configure(state=st)
-        if on:
-            m = pt.MODELS[self.key]
-            if not m["DERATE_OK"]:
-                for w in self.derate_btns + self.step_entries:
-                    w.configure(state="disabled")
-            if not m["PA_OK"]:
-                for w in [self.pa_check] + self.pa_entries:
-                    w.configure(state="disabled")
-            if m["START_CAP"] is None:
-                for w in [self.row_lbl["sw"], self.row_lbl["swl"], self.row_entry["swl"]] + self.level_entries["sw"]:
+        # Without a file every option shows (all disabled); with one, only what its build has.
+        # A hidden option's inputs are disabled too.
+        for opt, widgets in self.option_widgets.items():
+            shown = not on or option_available(self.key, opt)
+            for w in widgets:
+                w.grid() if shown else w.grid_remove()
+            if not shown:
+                for w in self.option_inputs[opt]:
                     w.configure(state="disabled")
         self.update_summary()
 
@@ -870,19 +883,12 @@ class App(ttk.Frame):
             text="Start window: the first seconds after you start or resume pedalling. Stock ignores the level "
                  "max there, so a hard push on L1 or L2 gets more than its max. The cap holds each level to the "
                  "% you set (ticking it copies the max row; lower is gentler). Length 0 goes straight to normal "
-                 "riding, as on M500 48 V." if s["start_window"] else
-                 "Start window: not available on this build: " + s["start_note"] + ".")
-        self.derate_note.configure(text="" if s["derate"] else "Not available on this build: " + s["derate_note"])
+                 "riding, as on M500 48 V.")
         for (flag, _, _), what, text in zip(LABEL_ROWS, ("Software version", "Hardware version", "Model"),
                                             s["labels"]):
             self.row_lbl[flag].configure(text="%s (stock %s)" % (what, text))
         self.update_label_hints()
-        if s["pa"]:
-            self.pa_amps_hint.configure(text="A (1-60; stock 15 deg at %.1f A)" % s["pa_amps"])
-            self.pa_warn.configure(text=self.PA_RISK)
-        else:
-            self.pa_amps_hint.configure(text="A")
-            self.pa_warn.configure(text="Not available on this build: " + s["pa_note"])
+        self.pa_amps_hint.configure(text="A (1-60; stock 15 deg at %.1f A)" % s["pa_amps"] if s["pa"] else "A")
 
     def show_help(self):
         w = tk.Toplevel(self.root)
