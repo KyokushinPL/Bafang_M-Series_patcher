@@ -1,42 +1,86 @@
 #!/usr/bin/env python3
-"""Patch tool for Bafang M500 / M600 motor firmware.
+"""Bafang M500 / M600 firmware patcher
 
-Six official builds are supported (all found by our own reversing; the repo's
-hex/offset data is not used). The input file picks the build by a fingerprint of
-its size, header and current-sense table. Accepted inputs: the official stock file,
-or a copy of it whose identification label (three 64-byte text strings) was edited,
-such as the owner's custom M600 48 V file. Every other byte must equal stock; any
-other change is refused. Every patch also checks the original bytes at its site
-first and refuses on any mismatch. The label changes only with the --label-*
-options. Nothing here has been tested on a bike.
+WHAT IT DOES
+This tool changes settings in the firmware file of a Bafang M500 or M600 motor
+controller. You open the original file, pick what to change and save a new file.
+The original file is never changed. If you change nothing, the new file is an
+exact copy of the original.
 
-  key    model / voltage   stock file                                  size
-  m600   M600 48 V         CRX10NC4818i132046.7-28-2230-20201121.bin   74298
-  m643   M600 43 V         CRX10NC4320i132045.7-28-2230-20200115.bin   74298
-  m636   M600 36 V         CRX10NC3625i132047.7-28-2230-20201121.bin   74298
-  m500   M500 48 V         CRX10NC4813i142015.8-28-2230-20210805.bin   74994
-  m543   M500 43 V         CRX10NC4315i142043.9-20-1652-20220408.bin   74506
-  m536   M500 36 V         CRX10NC3617i142017.7-28-2230-20200911.bin   74414
+You put the new file on the bike yourself, for example with BESST. Always keep
+the original file, so you can go back to it.
 
-With no options the output is byte-for-byte the input, so each field defaults to
-the loaded build's stock value. Run with -h for the full option list.
+WHICH FILES WORK
+Only these six original Bafang files, or a copy of one where only the names that
+BESST shows were changed:
 
-Image format: file[0:3] = hardware id (0x89 M600, 0x88 M500), factory 0x45,
-software type 0x82; the bootloader answers the update announce with these, so
-they must not change. file[4:16] = 0 on this (pre boot3.0) format; no checksum
-is stored in the image or sent over CAN. Flash address = file offset + 0x4FE0.
-The identification label (software id, hardware id, hardware id + rating) sits at
-LABEL in each build, 3 x 64 bytes.
+  Motor   Battery   Version   File name
+  M600    48 V      46.7      CRX10NC4818i132046.7-28-2230-20201121.bin
+  M600    43 V      45.7      CRX10NC4320i132045.7-28-2230-20200115.bin
+  M600    36 V      47.7      CRX10NC3625i132047.7-28-2230-20201121.bin
+  M500    48 V      15.8      CRX10NC4813i142015.8-28-2230-20210805.bin
+  M500    43 V      43.9      CRX10NC4315i142043.9-20-1652-20220408.bin
+  M500    36 V      17.7      CRX10NC3617i142017.7-28-2230-20200911.bin
 
-Label texts (--label-sw, --label-hw, --label-model): BESST reads them over CAN as
-software version (0x6001), hardware version (0x6000) and model (0x6002); nothing
-else in the firmware uses them. Each reply has a fixed length set in the code, equal
-to the stock text's length (20 / 18 / 22 characters; the model is 14 on M500 48 and
-43 V), and its last frame copies "text length - 16" bytes, so a text of another
-length could crash the reply. A new text may therefore have up to that many plain
-ASCII characters; shorter text is padded with spaces. Write --label-sw=TEXT when
-the text starts with "-". The serial number and customer number are not in the file.
+Any other file is refused: other versions, files for the new bootloader (2023
+and later), M510 motors, display firmware, and files where this tool already
+changed more than the names (open the original file instead).
+
+HOW TO USE THE APP
+1. Click "Open firmware..." and pick your original file. The app shows which
+   motor it is and fills every field with that file's own values.
+2. Tick each setting you want to change and type the new value. Each field shows
+   the allowed range. A value that is not allowed turns red.
+3. Click "Generate..." and choose where to save the new file.
+
+WHAT YOU CAN CHANGE
+- Key-code unlock: the bike always starts with the normal speed limit. A secret
+  code of + and - presses on the display removes the speed limit and turns the
+  throttle on. The same code locks it again.
+- Battery: "Charge derate" (how much power you get as the battery gets empty),
+  "Low-voltage cut" (the battery voltage where the assist stops) and "Switch-on"
+  (the lowest battery voltage that still gives assist when you switch on).
+- Power and assist: the battery current limit, a fixed speed limit, the throttle
+  power for each level, the assist strength and the assist maximum for each
+  level, the "start window" (the first seconds after you start pedalling: a
+  power cap for each level and its length), and motor phase advance (risky:
+  leave it off unless you know you need it).
+- Labels: the software version, hardware version and model names that BESST
+  shows. A new name can be as long as the original name, but not longer.
+
+Some settings are not there on every motor. On the M500 43 V the charge derate
+cannot be changed (the tool does not support it yet), and there is no phase
+advance. The M500 48 V and 36 V have no start window (no start-window cap and no
+start-window length). The app does not show a setting it cannot change on the
+opened motor.
+
+BE CAREFUL
+Tested on one bike (an M600 controller with version 46.7): the throttle, removing
+the speed limit and the key-code unlock work. Change one thing at a time. Wrong
+settings can damage the motor or the controller and can cause a crash. You use
+this tool at your own risk. Follow your local law.
+
+COMMAND LINE
+  python3 bafangpatch.py ORIGINAL.bin NEW.bin [options]
+Run it with -h to see every option.
 """
+
+# Developer notes (not shown in the Help):
+# - Image format: file[0:3] = hardware id (0x89 M600, 0x88 M500), factory 0x45,
+#   software type 0x82; the bootloader answers the update announce with these, so
+#   they must not change. file[4:16] = 0 on this (pre boot3.0) format; no checksum is
+#   stored in the image or sent over CAN. Flash address = file offset + 0x4FE0.
+# - The input file picks the build by its size, header and current-sense table. Every
+#   byte outside the identification label (software id, hardware id, hardware id +
+#   rating; 3 x 64 bytes at LABEL) must equal stock, and every patch checks the
+#   original bytes at its site first.
+# - Label texts: BESST reads them over CAN as software version (0x6001), hardware
+#   version (0x6000) and model (0x6002); nothing else in the firmware uses them. Each
+#   reply has a fixed length set in the code, equal to the stock text's length (20 /
+#   18 / 22 characters; the model is 14 on M500 48 and 43 V), and its last frame copies
+#   "text length - 16" bytes, so a text of another length could crash the reply. A new
+#   text is therefore plain ASCII up to that length, padded with spaces. The serial
+#   number and customer number are not in the file.
 import argparse
 import os
 import re
@@ -788,10 +832,10 @@ def main(argv=None):
     ap.add_argument("--unlock-gap-s", type=float, default=3.0)
     ap.add_argument("--no-unlock-display", action="store_true")
     ap.add_argument("--unlock-build", metavar="DIR")
-    for opt, what, can in LABEL_TEXTS:
+    for opt, what, _ in LABEL_TEXTS:
         ap.add_argument(opt, metavar="TEXT",
-                        help="%s text BESST shows (CAN 0x%04X): plain ASCII, up to the stock text's "
-                             "length; shorter is padded with spaces" % (what, can))
+                        help="the %s name BESST shows: plain characters (no accents), up to the "
+                             "original name's length; a shorter name is filled with spaces" % what)
     ap.add_argument("--family", choices=("m600", "m500"),
                     help="accept only this motor family (the per-model apps set it)")
     a = ap.parse_args(argv)

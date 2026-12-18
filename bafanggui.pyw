@@ -892,11 +892,14 @@ class App(ttk.Frame):
 
     def show_help(self):
         w = tk.Toplevel(self.root)
-        w.title("bafangpatch help")
+        w.title("Help")
         t = tk.Text(w, width=90, height=40, wrap="none", font=("Consolas", 9))
+        sb = ttk.Scrollbar(w, command=t.yview)          # the text is longer than the window
+        t.configure(yscrollcommand=sb.set)
         t.insert("1.0", pt.__doc__ or "")
         t.configure(state="disabled")
-        t.pack(fill="both", expand=True)
+        sb.pack(side="right", fill="y")
+        t.pack(side="left", fill="both", expand=True)
 
     # ---------- actions ----------
     def open_file(self):
