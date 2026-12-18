@@ -202,7 +202,7 @@ def ground_tile():
 
 
 def title(font_path):
-    """BAFANG M500 / M600 over FIRMWARE PATCHER: gold gradient, dark outline and drop shadow."""
+    """BAFANG M500 / M600 / M510 over FIRMWARE PATCHER: gold gradient, dark outline and drop shadow."""
     a = Art(272, 34)
 
     def text(xy, s, size, colors, outline):     # draws on the current `a`
@@ -228,11 +228,11 @@ def title(font_path):
             a.put(x, y, colors[min(len(colors) - 1, int(t * len(colors)))])
 
     gold = ["#fff6c8", "#ffe28a", "#ffc65c", "#ff9b4a", "#ff7148", "#e8505a"]
-    text((1, 1), "BAFANG M500 / M600", 8, ["#ffd36b"], False)
+    text((1, 1), "BAFANG M500 / M600 / M510", 8, ["#ffd36b"], False)
     text((1, 14), "FIRMWARE PATCHER", 16, gold, True)
     a.save("title")
-    a = Art(286, 13)                        # one line, for the slim header on small screens
-    text((2, 2), "BAFANG M500 / M600 FIRMWARE PATCHER", 8, gold[1:5], True)
+    a = Art(342, 13)                        # one line, for the slim header on small screens
+    text((2, 2), "BAFANG M500 / M600 / M510 FIRMWARE PATCHER", 8, gold[1:5], True)
     a.save("title_small")
 
 
