@@ -8,7 +8,9 @@ or a copy of it whose identification label (three 64-byte text strings) was edit
 such as the owner's custom M600 48 V file. Every other byte must equal stock; any
 other change is refused. Every patch also checks the original bytes at its site
 first and refuses on any mismatch. The label changes only with the --label-*
-options. Nothing here has been tested on a bike.
+options. Only a few features have been tried, on one bike (an M600 controller with
+46.7: throttle, speed-limit removal and the key-code unlock); keep the stock file
+for backup.
 
   key    model / voltage   stock file                                  size
   m600   M600 48 V         CRX10NC4818i132046.7-28-2230-20201121.bin   74298
@@ -17,6 +19,10 @@ options. Nothing here has been tested on a bike.
   m500   M500 48 V         CRX10NC4813i142015.8-28-2230-20210805.bin   74994
   m543   M500 43 V         CRX10NC4315i142043.9-20-1652-20220408.bin   74506
   m536   M500 36 V         CRX10NC3617i142017.7-28-2230-20200911.bin   74414
+
+Not every build has every option: M500 43 V (m543) has no charge derate and no
+phase advance; M500 48 V and 36 V (m500, m536) have no start window. The app does
+not show an option the opened build lacks, and the command line refuses it.
 
 With no options the output is byte-for-byte the input, so each field defaults to
 the loaded build's stock value. Run with -h for the full option list.
