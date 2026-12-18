@@ -11,7 +11,7 @@ You put the new file on the bike yourself, for example with BESST. Always keep
 the original file, so you can go back to it.
 
 WHICH FILES WORK
-Only these thirteen original Bafang files, or a copy of one where only the names
+Only these sixteen original Bafang files, or a copy of one where only the names
 that BESST shows were changed:
 
   Motor   Battery   Version   File name
@@ -24,7 +24,10 @@ that BESST shows were changed:
   M500    36 V      17.7      CRX10NC3617i142017.7-28-2230-20200911.bin
   M510    48 V      03.2      (file names of the M510 files below)
   M510    43 V      02.1.0
+  M510    36 V      16.1
   M510    48 V      03.0
+  M510    43 V      05.0      (5 levels)
+  M510    36 V      01.0      (5 levels)
   M510    48 V      03.6
   M510    43 V      04.3
   M510    36 V      19.4
@@ -39,17 +42,20 @@ controllers.
 The M510 files are
   CRX10NC4814i101003.2-28-2230-boot3.0-20220523131321.bin
   CRX10NC4316i101002.1.0-28-2230-boot3.0-20220721112544.bin
+  CRX10NC3619i101016.1-28-2230-boot3.0-20220507172930.bin
   CRX10NC4814i101003.0-28-2230-boot3.0-20220628153910.bin
+  CRX10NC4318i101005.0-28-2230-boot3.0-20220124140846.bin
+  CRX10NC3619i101001.0-28-2230-boot3.0-20220120144405.bin
   CRX10NC4814i101003.6-28-2230-boot3.0-91-20221109142919.bin
   CRX10NC4316i101004.3-29-2265-boot3.0-91-20220713142030.bin
   CRX10NC3619i101019.4-28-2230-boot3.0-91-20220813173135.bin
 They are for the M510 controllers called FC 1.0 (BESST shows "FC 1.0" or
 "FC 1.1" in the hardware version). There are three kinds of these controllers,
-and a file only goes on its own kind: 03.0 is for the older "Rev_E" controllers,
-03.2 and 02.1.0 are for "Rev_I" controllers, and 03.6, 04.3 and 19.4 (the names
-with "91") are for the newest ones. Put a file only on a controller that already
-runs a version of the same kind. The tool checks that you opened exactly one of
-these files.
+and a file only goes on its own kind: 03.0, 05.0 and 01.0 are for the older
+"Rev_E" controllers, 03.2, 02.1.0 and 16.1 are for "Rev_I" controllers, and
+03.6, 04.3 and 19.4 (the names with "91") are for the newest ones. Put a file
+only on a controller that already runs a version of the same kind. The tool
+checks that you opened exactly one of these files.
 
 Any other file is refused: other versions (also the factory 46.2 that BESST Pro
 can tune, other M510 versions such as 03.1 or 03.5, and the M510 FC 2.x
@@ -97,8 +103,9 @@ power tab only has "Stop assist sooner".
 - Level speed % fix: in the original M510 files, a level whose speed % (set in
   BESST) is below 100 stops helping altogether. With the fix, that level helps
   up to that % of the speed limit, the same way as Bafang's own fix. The unlock
-  always includes this fix. Bafang already fixed this in 03.6 and 19.4, so
-  there the fix is not offered.
+  always includes this fix. Bafang already fixed this in 03.6 and 19.4, and
+  the 05.0 and 01.0 files (5 assist levels) have no level speed %, so there
+  the fix is not offered.
 
 HOW THE UNLOCK WORKS
 - Locked: the bike is locked every time you switch it on. The assist stops at
@@ -405,6 +412,25 @@ UNLOCK_SYMS_M510_43 = {'CFG': 112560, 'hook_level': 112572, 'thr_active': 112590
                        'fb_limit': 112626, 'seq_feed': 112656, 'speed_limit_get': 112890,
                        'thr_taper': 112942, 'thr_allowed': 112978, 'lv3': 113020, 'lv5': 113024,
                        'lv9': 113030}
+UNLOCK_BLOB_M510_36 = bytes.fromhex(
+    "554c4b333200101ede03f0f001b5e17a00f026f8bde8014046f2f94c604710b5"
+    "4ff6b7218847040009d0d8f808004cf6cf41884700f0b5f8002808bf00242000"
+    "10bd054b1b7813b1044a128900e042890a235a43704700008c230020c8ac0100"
+    "80b501f00f01032911d0092908d005291cd14af698634ff0060cc0f201030ce0"
+    "4af69e634ff00a0cc0f2010305e04af694634ff0040cc0f20103c0b2002100bf"
+    "5a5c824203d001318c45f9d1ff2142f28d30c2f20000437899420bd14af6c842"
+    "c0f201028178d27991420cd281780131817080bd0022ff298270417018bfff2b"
+    "04d1027080bd0021017080bdcb1a591c01d0012bf5d14af6c84cc0f2010c9cf8"
+    "06e0b0f8051002784900012b08bf01310f2a9abf027801321022724512d34ff0"
+    "ff3303fa0ef36fea030ebcf80ac001ea0e03634506d110f8012c82f0010200f8"
+    "012c0022a0f80510cbe742f28c32c2f20002b0f84a00117800294af6c841c0f2"
+    "010102d00831088870471279002a08bf704731f8042f904288bf0888704710b5"
+    "42f28c34c2f200042378b3fa83f35b09237148f26573c0f20103984700212171"
+    "10bd42f28c31c2f20001097809b10120704701464af6c840c0f20100808800f1"
+    "140200208a42c8bf01207047000c0203000b0d15170300010b0c0d0215161703")
+UNLOCK_SYMS_M510_36 = {'CFG': 109768, 'hook_level': 109780, 'thr_active': 109798, 'fb_limit': 109834,
+                       'seq_feed': 109864, 'speed_limit_get': 110098, 'thr_taper': 110150,
+                       'thr_allowed': 110186, 'lv3': 110228, 'lv5': 110232, 'lv9': 110238}
 UNLOCK_BLOB_M510E = bytes.fromhex(
     "554c4b333200101ede03f0f001b5e17a00f026f8bde8014046f2f94c604710b5"
     "4ff6af218847040009d0d8f808004cf6c741884700f0b5f8002808bf00242000"
@@ -424,6 +450,45 @@ UNLOCK_BLOB_M510E = bytes.fromhex(
 UNLOCK_SYMS_M510E = {'CFG': 108680, 'hook_level': 108692, 'thr_active': 108710, 'fb_limit': 108746,
                      'seq_feed': 108776, 'speed_limit_get': 109010, 'thr_taper': 109062,
                      'thr_allowed': 109098, 'lv3': 109140, 'lv5': 109144, 'lv9': 109150}
+
+UNLOCK_BLOB_M510E_43 = bytes.fromhex(
+    "554c4b333200101ede03f0f001b5e17a00f026f8bde8014048f6293c604710b5"
+    "4ef24b618847040009d0d8f808004bf2cb21884700f0b5f8002808bf00242000"
+    "10bd054b1b7813b1044a128900e042890a235a4370470000642300203c8d0100"
+    "80b501f00f01032911d0092908d005291cd148f60c734ff0060cc0f201030ce0"
+    "48f612734ff00a0cc0f2010305e048f608734ff0040cc0f20103c0b2002100bf"
+    "5a5c824203d001318c45f9d1ff2142f26530c2f20000437899420bd148f63c52"
+    "c0f201028178d27991420cd281780131817080bd0022ff298270417018bfff2b"
+    "04d1027080bd0021017080bdcb1a591c01d0012bf5d148f63c5cc0f2010c9cf8"
+    "06e0b0f8051002784900012b08bf01310f2a9abf027801321022724512d34ff0"
+    "ff3303fa0ef36fea030ebcf80ac001ea0e03634506d110f8012c82f0010200f8"
+    "012c0022a0f80510cbe742f26432c2f20002b0f84a001178002948f63c51c0f2"
+    "010102d00831088870471279002a08bf704731f8042f904288bf0888704710b5"
+    "42f26434c2f200042378b3fa83f35b09237146f6d903c0f20103984700212171"
+    "10bd42f26431c2f20001097809b101207047014648f63c50c0f20100808800f1"
+    "140200208a42c8bf01207047000c0203000b0d15170300010b0c0d0215161703")
+UNLOCK_SYMS_M510E_43 = {'CFG': 101692, 'hook_level': 101704, 'thr_active': 101722, 'fb_limit': 101758,
+                        'seq_feed': 101788, 'speed_limit_get': 102022, 'thr_taper': 102074,
+                        'thr_allowed': 102110, 'lv3': 102152, 'lv5': 102156, 'lv9': 102162}
+UNLOCK_BLOB_M510E_36 = bytes.fromhex(
+    "554c4b333200101ede03f0f001b5e17a00f026f8bde8014048f64d5c604710b5"
+    "4ff2cb018847040009d0d8f808004bf64f51884700f0b5f8002808bf00242000"
+    "10bd054b1b7813b1044a128900e042890a235a43704700007023002078950100"
+    "80b501f00f01032911d0092908d005291cd149f248734ff0060cc0f201030ce0"
+    "49f24e734ff00a0cc0f2010305e049f244734ff0040cc0f20103c0b2002100bf"
+    "5a5c824203d001318c45f9d1ff2142f27130c2f20000437899420bd149f27852"
+    "c0f201028178d27991420cd281780131817080bd0022ff298270417018bfff2b"
+    "04d1027080bd0021017080bdcb1a591c01d0012bf5d149f2785cc0f2010c9cf8"
+    "06e0b0f8051002784900012b08bf01310f2a9abf027801321022724512d34ff0"
+    "ff3303fa0ef36fea030ebcf80ac001ea0e03634506d110f8012c82f0010200f8"
+    "012c0022a0f80510cbe742f27032c2f20002b0f84a001178002949f27851c0f2"
+    "010102d00831088870471279002a08bf704731f8042f904288bf0888704710b5"
+    "42f27034c2f200042378b3fa83f35b09237147f28d53c0f20103984700212171"
+    "10bd42f27031c2f20001097809b101207047014649f27850c0f20100808800f1"
+    "140200208a42c8bf01207047000c0203000b0d15170300010b0c0d0215161703")
+UNLOCK_SYMS_M510E_36 = {'CFG': 103800, 'hook_level': 103812, 'thr_active': 103830, 'fb_limit': 103866,
+                        'seq_feed': 103896, 'speed_limit_get': 104130, 'thr_taper': 104182,
+                        'thr_allowed': 104218, 'lv3': 104260, 'lv5': 104264, 'lv9': 104270}
 
 UNLOCK_BLOB_M510N = bytes.fromhex(
     "554c4b333200101ede03f0f001b5e17a00f026f8bde8014046f2b55c604710b5"
@@ -486,6 +551,7 @@ UNLOCK_SYMS_M510N_36 = {'CFG': 112664, 'hook_level': 112676, 'thr_active': 11269
 # The options an M510 build takes (main() refuses the rest there).
 M510_ONLY = ("unlock", "level_speed_fix", "stop_sooner", "labels")
 M510_ONLY_FIXED = ("unlock", "stop_sooner", "labels")      # 03.6 and 19.4: Bafang fixed the level speed % there
+M510_ONLY_5 = M510_ONLY_FIXED     # the 5-level builds (01.0, 05.0) have no level speed % at all
 ONLY_NOTE = ("on M510 this tool changes only the key-code unlock, the level speed % fix, stop assist "
              "sooner and the names BESST shows; the official app sets the rest")
 
@@ -502,6 +568,7 @@ def _m(**k):
     k.setdefault("ONLY", None)
     k.setdefault("SPD_PCT_AT", None)
     k.setdefault("FORUM", False)      # True: the stock file is only on the forum (never in a repo)
+    k.setdefault("LEVELS", 9)         # assist levels the firmware maps the display to (M510 01.0 / 05.0: 5)
     if k["ONLY"]:                     # a build with only the options in ONLY (M510)
         for name in _NOT_ON_ONLY:
             k.setdefault(name, None)
@@ -723,6 +790,23 @@ MODELS = {
     HOOK_THR_TAPER=(0x18F36, bytes.fromhex("00f0c9f9")), HOOK_FB=(0xA928, bytes.fromhex(FB18)),
     UNLOCK_BASE=0x1B7B0, UNLOCK_BLOB=UNLOCK_BLOB_M510_43, UNLOCK_SYMS=UNLOCK_SYMS_M510_43, VARS_RAM=0x20002394),
 
+ # Boot 90, 36 V: 16.1 is a forum file (never in this repo; the owner supplies their own). Its
+ # unlock functions are 03.2's, its speed taper and run-on code those of 03.1cs / 03.0 June: the
+ # same level switch with the integer fault (fixed like 03.2), and the 48-pulse run-on tables.
+ "m510_36": _m(NAME="M510 36 V (16.1, FC 1.0)", FAMILY="m510", ONLY=M510_ONLY,
+    STOCK_FILE="CRX10NC3619i101016.1-28-2230-boot3.0-20220507172930.bin", FORUM=True,
+    SIZE=89318, HEADER=bytes.fromhex("90698200"), BOOT3=True,
+    SIZE_REF=92114, SIZE_WHAT="the largest official file for this controller (M510 03.2)",
+    SHA="8d9f7d6eecf498f71ff5de55a129292cf533e2936aecff732b8f933229ba4a32",
+    LABEL=0x1A7EC, CODE_SHA="2b33136b5ef7f06922cb323e29795386c2cd36cfc373739158a557ca2635f2ea",
+    LABEL_SEND=((None, 20),) + LABEL_SEND_M510,
+    LABEL_STOCK=("CRX10NC3619i101016.1", "CR X10N.510.FC 1.0", "CR X10N.510.FC"),
+    CUR_STRUCT=0x1A92C, CUR_ORIG=bytes.fromhex("00008813013e000081000000ea010000"), VCLASS=V36,
+    SPEED_GETTER=0xCCD6, SPD_PCT_AT=0x18764 + 0x38,
+    HOOK_LEVEL=(0x66AA, bytes.fromhex("fff725ff")), HOOK_THR_ACTIVE=(0x18366, bytes.fromhex("f7f7a6fb")),
+    HOOK_THR_TAPER=(0x183B6, bytes.fromhex("00f0d5f9")), HOOK_FB=(0xA928, bytes.fromhex(FB18)),
+    UNLOCK_BASE=0x1ACC8, UNLOCK_BLOB=UNLOCK_BLOB_M510_36, UNLOCK_SYMS=UNLOCK_SYMS_M510_36, VARS_RAM=0x2000238C),
+
  "m510e": _m(NAME="M510 48 V (03.0, FC 1.0 Rev_E)", FAMILY="m510", ONLY=M510_ONLY,
     STOCK_FILE="CRX10NC4814i101003.0-28-2230-boot3.0-20220628153910.bin",
     SIZE=88230, HEADER=bytes.fromhex("89458200"), BOOT3=True,
@@ -736,6 +820,39 @@ MODELS = {
     HOOK_LEVEL=(0x66AA, bytes.fromhex("fff725ff")), HOOK_THR_ACTIVE=(0x1835E, bytes.fromhex("f7f7a6fb")),
     HOOK_THR_TAPER=(0x183AE, bytes.fromhex("00f0c9f9")), HOOK_FB=(0xA928, bytes.fromhex(FB18)),
     UNLOCK_BASE=0x1A888, UNLOCK_BLOB=UNLOCK_BLOB_M510E, UNLOCK_SYMS=UNLOCK_SYMS_M510E, VARS_RAM=0x20002388),
+
+ # Boot 89, 43 V and 36 V: only 5-level builds exist (05.0 official, 01.0 a forum file). Their own
+ # level mapper (display codes -> levels 1-5, walk 6) sits behind the same 0x6300 call, and every
+ # other hook has the 9-level shape; the speed taper reads no level speed % (nothing to fix) and
+ # takes a third argument (mode, r2), passed on by the unlock's throttle wrapper as on M600.
+ # The 43 V 06.0 is 05.0's code at 20 A (a "test" file): 05.0 is the one supported.
+ "m510e_43": _m(NAME="M510 43 V (05.0, FC 1.0 Rev_E, 5 levels)", FAMILY="m510", ONLY=M510_ONLY_5, LEVELS=5,
+    STOCK_FILE="CRX10NC4318i101005.0-28-2230-boot3.0-20220124140846.bin",
+    SIZE=81242, HEADER=bytes.fromhex("89458200"), BOOT3=True,
+    SIZE_REF=88230, SIZE_WHAT="the largest official file for this controller (M510 Rev_E 03.0, June 2022)",
+    SHA="a91042c924576a1c4ecd2b5a9f3ac66dde1ec9c89564e7587c5c8ee5c5a7af02",
+    LABEL=0x18860, CODE_SHA="6dae8d3a406da97f4e21fb4f1d8ae624c6460f3d0cdbd687d76e7ee05785b534",
+    LABEL_SEND=((None, 20), (0x7BBE, 18), (0x7D56, 14)),
+    LABEL_STOCK=("CRX10NC4318i101005.0", "CR X10N.510.FC 1.0", "CR X10N.510.FC"),
+    CUR_STRUCT=0x189A0, CUR_ORIG=bytes.fromhex("00008813013e000081000000d0010000"), VCLASS=V43,
+    SPEED_GETTER=0xB2D2,
+    HOOK_LEVEL=(0x8CB0, bytes.fromhex("fff73aff")), HOOK_THR_ACTIVE=(0x164F2, bytes.fromhex("f8f7aaf8")),
+    HOOK_THR_TAPER=(0x16544, bytes.fromhex("00f0c8f9")), HOOK_FB=(0x6DCC, bytes.fromhex(FB18)),
+    UNLOCK_BASE=0x18D3C, UNLOCK_BLOB=UNLOCK_BLOB_M510E_43, UNLOCK_SYMS=UNLOCK_SYMS_M510E_43, VARS_RAM=0x20002364),
+
+ "m510e_36": _m(NAME="M510 36 V (01.0, FC 1.0 Rev_E, 5 levels)", FAMILY="m510", ONLY=M510_ONLY_5, LEVELS=5,
+    STOCK_FILE="CRX10NC3619i101001.0-28-2230-boot3.0-20220120144405.bin", FORUM=True,
+    SIZE=83350, HEADER=bytes.fromhex("89458200"), BOOT3=True,
+    SIZE_REF=88230, SIZE_WHAT="the largest official file for this controller (M510 Rev_E 03.0, June 2022)",
+    SHA="aa9450e209975fd1cf45abf12bdd320d22530e010a797f5bbf9d0f9e9f393187",
+    LABEL=0x1909C, CODE_SHA="910bcf68dd80aa7992c05b596427c40a8dcc9e470c03d6c696ac7dccb721bef9",
+    LABEL_SEND=((None, 20), (0x7BE2, 18), (0x7D7A, 14)),
+    LABEL_STOCK=("CRX10NC3619i101001.0", "CR X10N.510.FC 1.0", "CR X10N.510.FC"),
+    CUR_STRUCT=0x191DC, CUR_ORIG=bytes.fromhex("00008813013e000081000000ea010000"), VCLASS=V36,
+    SPEED_GETTER=0xBD56,
+    HOOK_LEVEL=(0x8ED4, bytes.fromhex("fff73aff")), HOOK_THR_ACTIVE=(0x171BE, bytes.fromhex("f7f784ff")),
+    HOOK_THR_TAPER=(0x17210, bytes.fromhex("00f0bcf9")), HOOK_FB=(0x6DCC, bytes.fromhex(FB18)),
+    UNLOCK_BASE=0x19578, UNLOCK_BLOB=UNLOCK_BLOB_M510E_36, UNLOCK_SYMS=UNLOCK_SYMS_M510E_36, VARS_RAM=0x20002370),
 
  # M510 boot 91 (newer FC 1.0 / 1.1 controllers). These files are only on the forum, never in
  # this repo: the owner supplies their own. 04.3 is the 03.2 code; 03.6 and 19.4 have a rewritten
@@ -798,8 +915,10 @@ RUNON_SITES = {
     "m600n": (0x164BC, 32, 2000, _E32), "m500": (0x168D4, 32, 2000, _E32),
     "m543": (0x166EC, 32, 2000, (32, 32, 32, 32, 32, 48, 48, 48)), "m536": (0x16690, 32, 2000, _E32),
     "m510": (0x1ABD8, 32, 2000, (48,) * 8), "m510_43": (0x1ABD4, 32, 2000, (48,) * 8),
+    "m510_36": (0x19F8C, 48, 500, (48,) * 8),
     "m510n_43": (0x1AD78, 32, 2000, _E32),
     "m510e": (0x19AE0, 48, 500, (48,) * 8), "m510n": (0x1AF14, 48, 3000, (80,) * 8),
+    "m510e_43": (0x17FAC, 48, 500, (48,) * 8), "m510e_36": (0x187E0, 48, 500, (48,) * 8),
     "m510n_36": (0x1AAD8, 48, 2000, (48,) * 8),
 }
 SOONER_MS = 500
@@ -1090,7 +1209,8 @@ def load_unlock(build_dir):
         return UNLOCK_BLOB, UNLOCK_SYMS
     suffix = {"m600": "", "m643": "", "m636": "", "m600n": "-m600n", "m500": "-m500",
               "m536": "-m500-36", "m543": "-m500-43", "m510": "-m510", "m510_43": "-m510-43",
-              "m510e": "-m510e", "m510n": "-m510n", "m510n_43": "-m510n-43", "m510n_36": "-m510n-36"}[MODEL]
+              "m510_36": "-m510-36", "m510e": "-m510e", "m510e_43": "-m510e-43", "m510e_36": "-m510e-36",
+              "m510n": "-m510n", "m510n_43": "-m510n-43", "m510n_36": "-m510n-36"}[MODEL]
     with open(os.path.join(build_dir, "unlock%s.bin" % suffix), "rb") as f:
         blob = f.read()
     syms = {}
@@ -1411,7 +1531,9 @@ def main(argv=None):
         if given:
             sys.exit("%s: not available, %s" % (", ".join(given), ONLY_NOTE))
     if a.level_speed_fix and not SPD_PCT_AT:
-        sys.exit("--level-speed-fix: Bafang already fixed the level speed % in this build" if family_of(MODEL) == "m510"
+        sys.exit("--level-speed-fix: this 5-level build has no level speed %, so there is nothing to fix"
+                 if LEVELS == 5 else
+                 "--level-speed-fix: Bafang already fixed the level speed % in this build" if family_of(MODEL) == "m510"
                  else "--level-speed-fix: only the M510 builds have this fault")
     print("model: %s  [%s]" % (NAME, {
         "stock": "official stock file",

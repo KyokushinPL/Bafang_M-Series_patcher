@@ -1,8 +1,8 @@
-"""Bafang M500 / M600 / M510 firmware patcher: one window for all thirteen supported builds.
+"""Bafang M500 / M600 / M510 firmware patcher: one window for all sixteen supported builds.
 
 Open a firmware (the file picks the build), pick options, press Generate. The
 window calls the same bafangpatch.main() as the command line, so every check and
-refusal is the same. Accepted inputs: the thirteen official stock files and copies of
+refusal is the same. Accepted inputs: the sixteen official stock files and copies of
 them whose identification label was edited (such as the owner's custom M600 48 V
 file). On M510 only the unlock, the level speed % fix (where the build has the fault) and
 the labels are offered. Export settings saves the options to a settings file (JSON); Import settings
@@ -132,8 +132,8 @@ class SettingsError(ValueError):
 
 
 # What an M510 build offers (bafangpatch refuses the rest there): the unlock with its display
-# choice, the level speed % fix (not on 03.6 and 19.4: Bafang fixed it there), stop assist
-# sooner and the three label texts.
+# choice, the level speed % fix (not on 03.6 and 19.4, where Bafang fixed it, nor on the 5-level
+# 05.0 and 01.0, which have no level speed %), stop assist sooner and the three label texts.
 M510_OPTIONS = {"unlock", "fb", "spdfix", "sooner", "lab_sw", "lab_hw", "lab_md"}
 
 
@@ -416,9 +416,9 @@ class App(ttk.Frame):
     def _build(self):
         self._inputs = []
         self.entries = {}                # field -> its entry
-        warn = ("Accepts the thirteen official controller images (M600 48/43/36 V, M600 48 V 46.2.yy for the new "
-                "bootloader, M500 48/43/36 V, M510 FC 1.0: 48 V 03.2, 03.0 and 03.6, 43 V 02.1.0 and 04.3, "
-                "36 V 19.4) and copies "
+        warn = ("Accepts the sixteen official controller images (M600 48/43/36 V, M600 48 V 46.2.yy for the new "
+                "bootloader, M500 48/43/36 V, M510 FC 1.0: 48 V 03.2, 03.0 and 03.6, 43 V 02.1.0, 04.3 and 05.0, "
+                "36 V 16.1, 19.4 and 01.0) and copies "
                 "of them with an edited identification label. Keep the stock file for backup.")
         ttk.Label(self, text=warn, foreground=RED, wraplength=820).grid(
             row=0, column=0, columnspan=2, sticky="w", pady=(0, 8))
