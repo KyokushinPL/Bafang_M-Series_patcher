@@ -57,14 +57,19 @@ The stock files are in the public
 
 Per build:
 
-| Key | Stock current / max (A) | Low-voltage cut riding / rest / back on (V) | Switch-on (V) | Charge derate | Phase advance | Size with unlock |
-|---|---|---|---|---|---|---|
-| m600 | 18.0 / 26 | 40.0 / 42.0 / 46.0 | 44.0 | yes | yes (15 deg at 18 A) | 74,780 |
-| m643 | 20.0 / 26 | 36.0 / 38.0 / 42.0 | 41.0 | yes | yes (15 deg at 20 A) | 74,780 |
-| m636 | 25.5 / 26 | 30.4 / 32.4 / 35.4 | 33.8 | yes | yes (15 deg at 25 A) | 74,780 |
-| m500 | 13.0 / 20 | 40.0 / 42.0 / 46.0 | 44.0 | yes | yes (15 deg at 10 A) | 75,476 (482 over the largest official image) |
-| m543 | 15.0 / 20 | 36.0 / 38.0 / 42.0 | 41.0 | no (restructured, not supported yet) | no (no such stage) | 74,988 |
-| m536 | 18.5 / 20 | 30.8 / 32.8 / 35.8 | 33.8 | yes | yes (15 deg at 17 A) | 74,896 |
+| Key | Stock current / max (A) | Low-voltage cut riding / rest / back on (V) | Switch-on (V) | Charge derate | Start window | Phase advance | Size with unlock |
+|---|---|---|---|---|---|---|---|
+| m600 | 18.0 / 26 | 40.0 / 42.0 / 46.0 | 44.0 | yes | yes (3.0 s) | yes (15 deg at 18 A) | 74,780 |
+| m643 | 20.0 / 26 | 36.0 / 38.0 / 42.0 | 41.0 | yes | yes (3.0 s) | yes (15 deg at 20 A) | 74,780 |
+| m636 | 25.5 / 26 | 30.4 / 32.4 / 35.4 | 33.8 | yes | yes (3.0 s) | yes (15 deg at 25 A) | 74,780 |
+| m500 | 13.0 / 20 | 40.0 / 42.0 / 46.0 | 44.0 | yes | no (no window) | yes (15 deg at 10 A) | 75,476 (482 over the largest official image) |
+| m543 | 15.0 / 20 | 36.0 / 38.0 / 42.0 | 41.0 | no (restructured, not supported yet) | yes (3.0 s) | no (no such stage) | 74,988 |
+| m536 | 18.5 / 20 | 30.8 / 32.8 / 35.8 | 33.8 | yes | no (no window) | yes (15 deg at 17 A) | 74,896 |
+
+The app shows only the options the opened build has; a "no" above means the option
+is not shown at all for that build. So M500 43 V has no charge-derate or
+phase-advance controls, and M500 48 V and 36 V have no start-window rows. Every other
+option is on all six builds.
 
 ## Which files are accepted
 
@@ -87,7 +92,8 @@ Run `BafangPatcher.exe` (no install, no Python needed). You can also drop a firm
 file onto the exe.
 
 1. **Open firmware...** and pick a stock file (or your label-edited copy). The status
-   line says which build it is; the fields switch to that build's stock values.
+   line says which build it is; the fields switch to that build's stock values, and
+   options the build doesn't have are not shown (see [Supported firmware](#supported-firmware)).
 2. Set options on the four tabs: **Key-code unlock**, **Battery**, **Power and
    assist**, **Labels**. A tab with a change shows `*`, and the line above the buttons
    lists every change Generate will write.
