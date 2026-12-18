@@ -23,8 +23,8 @@ BESST shows were changed:
   M500    36 V      17.7      CRX10NC3617i142017.7-28-2230-20200911.bin
 
 Any other file is refused: other versions, files for the new bootloader (2023
-and later), M510 motors, display firmware, and files this tool already changed
-(open the original file instead).
+and later), M510 motors, display firmware, and files where this tool already
+changed more than the names (open the original file instead).
 
 HOW TO USE THE APP
 1. Click "Open firmware..." and pick your original file. The app shows which
@@ -42,15 +42,17 @@ WHAT YOU CAN CHANGE
   (the lowest battery voltage that still gives assist when you switch on).
 - Power and assist: the battery current limit, a fixed speed limit, the throttle
   power for each level, the assist strength and the assist maximum for each
-  level, the "start window" (the first seconds after you start pedalling), and
-  motor phase advance (risky: leave it off unless you know you need it).
+  level, the "start window" (the first seconds after you start pedalling: a
+  power cap for each level and its length), and motor phase advance (risky:
+  leave it off unless you know you need it).
 - Labels: the software version, hardware version and model names that BESST
   shows. A new name can be as long as the original name, but not longer.
 
 Some settings are not there on every motor. On the M500 43 V the charge derate
 cannot be changed (the tool does not support it yet), and there is no phase
-advance. The M500 48 V and 36 V have no start window. The app does not show a
-setting it cannot change on the opened motor.
+advance. The M500 48 V and 36 V have no start window (no start-window cap and no
+start-window length). The app does not show a setting it cannot change on the
+opened motor.
 
 BE CAREFUL
 Tested on one bike (an M600 controller with version 46.7): the throttle, removing
