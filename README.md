@@ -13,8 +13,8 @@ same in both.
 
 > **Tested on the owner's bike** (M500 motor with an M600 controller, firmware 46.7):
 > a patched file flashes; with the key-code unlock, unlocking turns the throttle on
-> and removes the speed limit, the code locks it again, and every power-up starts
-> locked with the stock limits. The Windows app has been run on a real PC too.
+> and raises the speed limit to the unlocked limit, the code locks it again, and every
+> power-up starts locked with the stock limits. The Windows app has been run on a real PC too.
 > Keep the stock file for backup and change one option at a time.
 
 ![The patcher window with a stock M600 48 V file open, on the Power and assist tab](docs/img/app_screenshot.png)
