@@ -11,17 +11,20 @@ You put the new file on the bike yourself, for example with BESST. Always keep
 the original file, so you can go back to it.
 
 WHICH FILES WORK
-Only these sixteen original Bafang files, or a copy of one where only the names
+Only these nineteen original Bafang files, or a copy of one where only the names
 that BESST shows were changed:
 
   Motor   Battery   Version   File name
   M600    48 V      46.7      CRX10NC4818i132046.7-28-2230-20201121.bin
   M600    43 V      45.7      CRX10NC4320i132045.7-28-2230-20200115.bin
   M600    36 V      47.7      CRX10NC3625i132047.7-28-2230-20201121.bin
-  M600    48 V      46.2.yy   (new bootloader, file name below)
+  M600    48 V      46.2.yy   (new bootloader, file names below)
+  M600    43 V      45.4      (new bootloader)
   M500    48 V      15.8      CRX10NC4813i142015.8-28-2230-20210805.bin
   M500    43 V      43.9      CRX10NC4315i142043.9-20-1652-20220408.bin
   M500    36 V      17.7      CRX10NC3617i142017.7-28-2230-20200911.bin
+  M500    48 V      71.2      (Rev. B, file names below)
+  M500    36 V      55.2-B    (Rev. B)
   M510    48 V      03.2      (file names of the M510 files below)
   M510    43 V      02.1.0
   M510    36 V      16.1
@@ -32,12 +35,24 @@ that BESST shows were changed:
   M510    43 V      04.3
   M510    36 V      19.4
 
-The 46.2.yy file is
+The 46.2.yy and 45.4 files are
   CRX10NC4818i132046_2_yy_28_2230_boot3_0_93_20220927190208_1.bin
-It is for M600 controllers with the new bootloader (sold from about 2023). Only
-use it on a controller that already runs a new-bootloader version (BESST shows
-the version, for example 46.2). The other M600 files are for the older
-controllers.
+  CRX10NC4320i132045.4-20230313.bin
+They are for M600 controllers with the new bootloader (sold from about 2023).
+Only use one on a controller that already runs a new-bootloader version (BESST
+shows the version, for example 46.2 or 45.4). The other M600 files are for the
+older controllers.
+
+The M500 Rev. B files are
+  CRX10NC4813i142071.2-B boot3.0.bin
+  CRX10NC3618i142055.2-B_700W peak_720Wh Batt.bin
+They are for the newer M500 controllers called Rev. B (BESST shows "FC 4.2" in
+the hardware version). Only use one on a controller that already runs a Rev. B
+version. The other M500 files are for the older controllers. The 36 V file is the
+"B" version, made for the 720 Wh battery; the "A" (630 Wh) and "C" (900 Wh)
+versions are not supported yet.
+These motors have 9 assist levels: a display with 5 levels uses levels 2, 4, 6,
+8 and 9, and one with 3 levels uses 3, 5 and 9.
 
 The M510 files are
   CRX10NC4814i101003.2-28-2230-boot3.0-20220523131321.bin
@@ -92,8 +107,12 @@ cannot be changed (the tool does not support it yet), and there is no phase
 advance. The M500 48 V and 36 V have no start window (no start-window cap and no
 start-window length). The M600 46.2.yy has no phase advance and no switch-on
 check, and its charge derate works differently: four steps that count for every
-battery, and no "warm rows" choice. The app does not show a setting it cannot
-change on the opened motor.
+battery, and no "warm rows" choice. The M600 45.4 has no phase advance. The M500
+Rev. B has no phase advance and no switch-on check, its charge derate has three
+steps that count for every battery and no "warm rows" choice, and its settings
+for each level take nine values. Its start window already keeps each level's
+assist maximum, so the start-window cap can only make a start gentler there.
+The app does not show a setting it cannot change on the opened motor.
 
 On the M510, BESST and the official app already set most things: the power and
 speed of each level, the start, the acceleration and the speed limit. So for the
@@ -140,7 +159,8 @@ Run it with -h to see every option.
 #   software type 0x82; the bootloader answers the update announce with these, so
 #   they must not change. file[4:16] = 0 on this (pre boot3.0) format; no checksum is
 #   stored in the image or sent over CAN. Flash address = file offset + 0x4FE0.
-# - Boot3.0 format (M600 46.2.yy, header 0x93 0x69 0x82 0x00 0x40): same flash map, plus a
+# - Boot3.0 format (M600 46.2.yy and 45.4, header 0x93 0x69 0x82 0x00 0x40; M500 Rev. B
+#   0x92 0x69 0x82 0x00 0x40): same flash map, plus a
 #   CRC16-XMODEM over file[0x20:] stored big-endian at file[0x10:0x12] and no length field.
 #   The output's CRC is always rewritten (no options: the same CRC, so the same bytes); the
 #   label-only check ignores those two bytes as well as the label.
@@ -154,8 +174,8 @@ Run it with -h to see every option.
 #   18 / 22 characters; the model is 14 on M500 48 and 43 V), and its last frame copies
 #   "text length - 16" bytes, so a text of another length could crash the reply. A new
 #   text is therefore plain ASCII up to that length, padded with spaces. The serial
-#   number and customer number are not in the file. M600 46.2.yy sends its software
-#   version with the text's own length (strlen); we still pad to the stock 23 characters.
+#   number and customer number are not in the file. M600 46.2.yy, 45.4 and M500 Rev. B send
+#   their software version with the text's own length (strlen); we still pad to the stock length.
 import argparse
 import binascii
 import os
@@ -179,6 +199,12 @@ PA_MOVS_ORIG = bytes.fromhex("0f20")                    # movs r0,#0xf
 PA_RSBS_ORIG = bytes.fromhex("d0f10f00")                # rsbs.w r0,r0,#0xf
 UNLOCK_MAGIC = b"ULK3"
 LARGEST_OFFICIAL = 74994          # largest official image of this format (M500 15.8)
+# New-bootloader M600 (boot 93) and M500 Rev. B (boot 92): the largest official file we know for
+# each bootloader: 46.3 of 2022-10-26 (CRX10NC4818i132046.3-28-2230-boot3.0-93-20221026184223.bin,
+# sha256 ad16fdc8..., forum pack; the 74,646-byte "46.3" customs are third-party) and the 36 V
+# 55.2 Rev. B files.
+SIZE_REF_B93, SIZE_WHAT_B93 = 76334, "the largest official new-bootloader M600 file we know (46.3)"
+SIZE_REF_B92, SIZE_WHAT_B92 = 75902, "the largest official M500 Rev. B file we know (36 V 55.2)"
 CRC_AT = 0x10                     # boot3.0: CRC16-XMODEM of file[0x20:], big-endian
 LABEL_LEN = 0xC0                  # identification label: three 64-byte zero-padded strings
 LABEL_FIELD = 0x40                # each of the three texts sits in its own 64-byte field
@@ -187,7 +213,7 @@ LABEL_TEXTS = (("--label-sw", "software version", 0x6001),
                ("--label-hw", "hardware version", 0x6000),
                ("--label-model", "model", 0x6002))
 
-# Per-level stock immediates (identical across all seven builds).
+# Per-level stock immediates (the same in every 5-level M500 / M600 build; Rev. B: *_REVB).
 THR_TEMPL = ("40f26660", "40f6cc00", "40f63330", "40f69950", "4ff48050")      # 40/55/70/85/100%
 PAS_MAX_TEMPL = ("40f29954", "40f6cc04", "40f62844", "40f61464", "4ff48054")  # 35/55/76/88/100%
 # The outer assist function (the caller of the PAS curve) keeps its own copies of the same
@@ -203,7 +229,9 @@ PAS_L5_CAP_TAIL = bytes.fromhex("b168814200dbb06000bf")           # ldr r1,[r6,#
 # same 14 bytes as the L5 cap (PAS_L5_CAP_ORIG) at START_CAP. M500 48 V and 36 V go straight to
 # normal riding and have no start window. --start-window-max-pct replaces those 14 bytes with a
 # call to this routine, appended to the image after a "SWC1" marker, and a per-level table
-# (levels 0-5; level 0 and 6+ keep the stock 4096). Registers as at the site: r4 = assist state
+# (levels 0-5, 0-9 on a 9-level build; level 0 and above the top level keep the stock 4096).
+# M500 Rev. B caps each level in its window as in normal riding, then at 4096 (START_CAP), so
+# there the table only lowers the window further. Registers as at the site: r4 = assist state
 # (level byte at +0), r6 = output block (curve value at +8).
 # --start-window-s sets the window's length: the call count in the compare at START_WIN (the
 # window's last call already hands over to normal riding, so N calls = N x 10 ms). 0 s changes
@@ -212,8 +240,8 @@ PAS_L5_CAP_TAIL = bytes.fromhex("b168814200dbb06000bf")           # ldr r1,[r6,#
 START_MAGIC = b"SWC1"
 START_CAP_CODE = bytes.fromhex(
     "2178"          # ldrb   r1, [r4]                 assist level
-    "0529"          # cmp    r1, #5
-    "03d8"          # bhi    full                     level 6+: stock cap
+    "0529"          # cmp    r1, #5                   (#9 on a 9-level build: see start_cap_code)
+    "03d8"          # bhi    full                     level 6+ (walk): stock cap
     "05a2"          # adr    r2, table
     "32f81110"      # ldrh.w r1, [r2, r1, lsl #1]
     "01e0"          # b      cap
@@ -222,8 +250,17 @@ START_CAP_CODE = bytes.fromhex(
     "8842"          # cmp    r0, r1
     "00dd"          # ble    done
     "b160"          # str    r1, [r6, #8]
-    "7047")         # done:  bx lr                    (table: 6 x u16 follows)
-START_BLOCK_LEN = len(START_MAGIC) + len(START_CAP_CODE) + 12
+    "7047")         # done:  bx lr                    (table: levels + 1 x u16 follows)
+
+
+def start_cap_code(levels):
+    """The start-window cap routine for a build with `levels` assist levels (5 or 9)."""
+    return START_CAP_CODE[:2] + bytes([levels, 0x29]) + START_CAP_CODE[4:]
+
+
+def start_block_len(levels=5):
+    return len(START_MAGIC) + len(START_CAP_CODE) + 2 * (levels + 1)
+
 START_WIN_ORIG = bytes.fromhex("b0f5967f")        # cmp.w r0, #0x12c: 300 calls = 3.0 s
 START_IDLE_ORIG = bytes.fromhex("012084f86c00")   # movs r0, #1; strb.w r0, [r4, #0x6c]: idle -> window
 START_WIN_STOCK_S, START_WIN_MAX_S = 3.0, 5.0
@@ -241,11 +278,43 @@ CHG_STOCK_3 = "30:74,20:37,10:30"
 # immediate) becomes "subs r0,#n" (8-bit). "off" jumps from the start to the 0 % check.
 CHG_SITES_M600N = ((0x1528C, "1538", "subs"), (0x1528E, "1428", "cmp"), (0x15292, "b4f5406f1edb4ff44064", "cap"),
                    (0x152A0, "0b38", "subs"), (0x152A2, "0a28", "cmp"), (0x152A6, "40f2eb50", "movw"),
-                   (0x152B4, "801f", "subs"), (0x152B6, "0528", "cmp"), (0x152BA, "40f2cc40", "movw"),
+                   (0x152B4, "801f", "subs3"), (0x152B6, "0528", "cmp"), (0x152BA, "40f2cc40", "movw"),
                    (0x152C8, "0628", "cmp"), (0x152CC, "40f23330", "movw"))
 CHG_STOCK_4 = "40:75,20:37,10:30,5:20"
 CAP0_ORIG_M600N = bytes.fromhex("b4f5406f1edb4ff44064")  # cmp.w r4,#0xC00; blt; mov.w r4,#0xC00
 CAP_TAIL_M600N = bytes.fromhex("84421ddb0400")          # cmp r4,r0; blt 0x152D6; movs r4,r0
+# M500 Rev. B (boot 92) has the 46.2.yy kind of charge derate with three steps (charge 11-15 %:
+# 60 %, 6-10: 50 %, 1-5: 30 %): step 2 keeps the 3-bit subs and its cap is the cmp.w/mov.w pair
+# (#0x800). Sites relative to the "off" jump (the derate's first ldrb), same on both builds.
+CHG_SITES_REVB = ((2, "0b38", "subs"), (4, "0528", "cmp"), (8, "40f69910", "movw"),
+                  (0x16, "801f", "subs3"), (0x18, "0528", "cmp"), (0x1C, "b4f5006f0adb4ff40064", "cap"),
+                  (0x2A, "0628", "cmp"), (0x2E, "40f2cc40", "movw"))
+CHG_STOCK_REVB = "15:60,10:50,5:30"
+CHG_CAP_REVB = (bytes.fromhex("b4f5006f0adb4ff40064"), bytes.fromhex("844209db0400"), 0x800)
+
+# M500 Rev. B (boot 92): nine assist levels (the 9-level display's 1-9; a 5-level display uses
+# levels 2, 4, 6, 8 and 9, a 3-level one 3, 5 and 9; walk is level 10). The throttle caps are the
+# 5-level switch with nine cases (level 6 a mov.w). The PAS curve is the 5-level curve with the
+# rows of levels 1-4 used twice: levels 1-2, 3-4, 5-6 and 7-8 share a gain byte and the torque
+# points, each level has its own full-load value. --pas-level-gain therefore rewrites each level's
+# "ldrb.w r1,[r6,#0x114+]" (the gain load) as "mov.w r1,#gain". The outer function has no effort
+# boost and no low-cadence blend: it caps each level (movw r0 / cmp / blt / str, 14 bytes apart;
+# level 9 the cmp.w/mov.w pair of PAS_L5_CAP_ORIG), once in normal riding and once more in the
+# start window (state 1), whose last cap (4096) is START_CAP.
+THR_TEMPL_REVB = ("40f2cc40", "40f26660", "40f23370", "40f6cc00", "40f66620",
+                  "4ff44060", "40f6cc40", "40f66660", "4ff48050")                # 30/40/45/55/65/75/80/90/100 %
+PAS_MAX_TEMPL_REVB48 = ("4ff48064", "40f2cc44", "40f26664", "40f23374", "40f69914",
+                        "40f63334", "40f6cc44", "40f66664", "4ff48054")          # 25/30/40/45/60/70/80/90/100 %
+PAS_MAX_TEMPL_REVB36 = ("4ff48064", "40f2cc44", "40f26664", "40f23374", "40f66624",
+                        "4ff44064", "40f6cc44", "40f66664", "4ff48054")          # 25/30/40/45/65/75/80/90/100 %
+PAS_CAP_TEMPL_REVB = ("40f23330", "40f2a340", "40f29950", "40f20a70",
+                      "40f69910", "40f6ae30", "40f6cc40", "40f61460")            # 20/29/35/44/60/73/80/88 %
+GAIN_TEMPL_REVB = tuple("96f8%02x11" % (0x14 + i // 2) for i in range(9))       # ldrb.w r1,[r6,#0x114 + pair]
+
+
+def mov_w_r1(imm8):
+    """mov.w r1, #imm8 (4 bytes, flags kept): replaces a gain load with the gain itself."""
+    return bytes([0x4F, 0xF0, imm8, 0x01])
 
 # Voltage classes: (ride_lo, ride_hi, rest_hi, back_hi, son_lo, son_hi), stock riding V.
 V48 = ((36.0, 42.0, 45.0, 50.0, 36.0, 50.0), 40.0)
@@ -259,6 +328,10 @@ LABEL_SEND_M500 = ((0x767E, 20), (0x7814, 18), (0x7992, 14))     # M500 48 V and
 # M600 46.2.yy: the software reply sends strlen(text), so it has no length site (None); the
 # text is still padded to the stock 23 characters. The model reply is the M500 kind (14).
 LABEL_SEND_M600N = ((None, 23), (0x77E8, 18), (0x7966, 14))
+# M600 43 V 45.4 (boot 93) and M500 Rev. B (boot 92) send strlen(text) for the software name too.
+LABEL_SEND_M643N = ((None, 20), (0x795E, 18), (0x7ADC, 14))
+LABEL_SEND_M500N = ((None, 22), (0x79E8, 18), (0x7B66, 14))
+LABEL_SEND_M536N = ((None, 22), (0x79EC, 18), (0x7B6A, 14))
 
 # M510 (FC 1.0): the software reply sends strlen(text) (no length site); hardware 18, model 14.
 LABEL_SEND_M510 = ((0xB79A, 18), (0xB932, 14))
@@ -276,7 +349,7 @@ LABEL_SEND_M510 = ((0xB79A, 18), (0xB932, 14))
 SPD_PCT_ORIG = bytes.fromhex("01280dd053d303281ad011d3052827d01ed3072834d02bd3092841d038d346e0")
 SPD_PCT_NEW = bytes.fromhex("411e082953d8494491f8700018fb00f8642198fbf1f84ae000bf00bf00bf00bf")
 
-# ---- embedded unlock blobs (unlock/build.sh m600|m500|m500-36|m500-43) ----
+# ---- embedded unlock blobs (unlock/build.sh: one per target, see there) ----
 UNLOCK_BLOB_M600 = bytes.fromhex(
     "554c4b333200101ede03f0f001b5e17a00f026f8bde8014048f2990c604710b5"
     "4af631318847040009d0d9f8080049f65311884700f0b5f8002808bf00242000"
@@ -548,6 +621,66 @@ UNLOCK_SYMS_M510N_36 = {'CFG': 112664, 'hook_level': 112676, 'thr_active': 11269
                         'seq_feed': 112760, 'speed_limit_get': 112994, 'thr_taper': 113046,
                         'thr_allowed': 113082, 'lv3': 113124, 'lv5': 113128, 'lv9': 113134}
 
+UNLOCK_BLOB_M643N = bytes.fromhex(
+    "554c4b333200101ede03f0f001b5e17a00f026f8bde8014048f28f2c604710b5"
+    "4df2e9018847040009d0d9f8080049f6af61884700f0b5f8002808bf00242000"
+    "10bd054b1b7813b1044a128900e042890a235a4370470000a0280020d0790100"
+    "80b501f00f01032911d0092908d005291cd147f6a0334ff0060cc0f201030ce0"
+    "47f6a6334ff00a0cc0f2010305e047f69c334ff0040cc0f20103c0b2002100bf"
+    "5a5c824203d001318c45f9d1ff2142f6a100c2f20000437899420bd147f6d012"
+    "c0f201028178d27991420cd281780131817080bd0022ff298270417018bfff2b"
+    "04d1027080bd0021017080bdcb1a591c01d0012bf5d147f6d01cc0f2010c9cf8"
+    "06e0b0f8051002784900012b08bf01310f2a9abf027801321022724512d34ff0"
+    "ff3303fa0ef36fea030ebcf80ac001ea0e03634506d110f8012c82f0010200f8"
+    "012c0022a0f80510cbe742f6a002c2f20002b0f84a001178002947f6d011c0f2"
+    "010102d00831088870471279002a08bf704731f8042f904288bf0888704710b5"
+    "42f6a004c2f200042378b3fa83f35b09237145f22173c0f20103984700212171"
+    "10bd42f6a001c2f20001097809b101207047014647f6d010c0f20100808800f1"
+    "140200208a42c8bf01207047000c0203000b0d15170300010b0c0d0215161703")
+UNLOCK_SYMS_M643N = {'CFG': 96720, 'hook_level': 96732, 'thr_active': 96750, 'fb_limit': 96786,
+                     'seq_feed': 96816, 'speed_limit_get': 97050, 'thr_taper': 97102,
+                     'thr_allowed': 97138, 'lv3': 97180, 'lv5': 97184, 'lv9': 97190}
+
+UNLOCK_BLOB_M500N = bytes.fromhex(
+    "554c4b333200101ede03f0f001b5e17a00f026f8bde8014048f27f3c604710b5"
+    "4bf239118847040009d0d9f8080049f61751884700f0b5f8002808bf00242000"
+    "10bd054b1b7813b1044a128900e042890a235a4370470000602500202c780100"
+    "80b501f00f01032911d0092908d005291cd147f6fc134ff0060cc0f201030ce0"
+    "47f602234ff00a0cc0f2010305e047f6f8134ff0040cc0f20103c0b2002100bf"
+    "5a5c824203d001318c45f9d1ff2142f26150c2f20000437899420bd147f62c02"
+    "c0f201028178d27991420cd281780131817080bd0022ff298270417018bfff2b"
+    "04d1027080bd0021017080bdcb1a591c01d0012bf5d147f62c0cc0f2010c9cf8"
+    "06e0b0f8051002784900012b08bf01310f2a9abf027801321022724512d34ff0"
+    "ff3303fa0ef36fea030ebcf80ac001ea0e03634506d110f8012c82f0010200f8"
+    "012c0022a0f80510cbe742f26052c2f20002b0f84a001178002947f62c01c0f2"
+    "010102d00831088870471279002a08bf704731f8042f904288bf0888704710b5"
+    "42f26054c2f200042378b3fa83f35b09237145f6e123c0f20103984700212171"
+    "10bd42f26051c2f20001097809b101207047014647f62c00c0f20100808800f1"
+    "140200208a42c8bf01207047000c0203000b0d15170300010b0c0d0215161703")
+UNLOCK_SYMS_M500N = {'CFG': 96300, 'hook_level': 96312, 'thr_active': 96330, 'fb_limit': 96366,
+                     'seq_feed': 96396, 'speed_limit_get': 96630, 'thr_taper': 96682,
+                     'thr_allowed': 96718, 'lv3': 96760, 'lv5': 96764, 'lv9': 96770}
+
+UNLOCK_BLOB_M536N = bytes.fromhex(
+    "554c4b333200101ede03f0f001b5e17a00f026f8bde8014048f2833c604710b5"
+    "4bf23d118847040009d0d9f8080049f61b51884700f0b5f8002808bf00242000"
+    "10bd054b1b7813b1044a128900e042890a235a43704700006825002060780100"
+    "80b501f00f01032911d0092908d005291cd147f630234ff0060cc0f201030ce0"
+    "47f636234ff00a0cc0f2010305e047f62c234ff0040cc0f20103c0b2002100bf"
+    "5a5c824203d001318c45f9d1ff2142f26950c2f20000437899420bd147f66002"
+    "c0f201028178d27991420cd281780131817080bd0022ff298270417018bfff2b"
+    "04d1027080bd0021017080bdcb1a591c01d0012bf5d147f6600cc0f2010c9cf8"
+    "06e0b0f8051002784900012b08bf01310f2a9abf027801321022724512d34ff0"
+    "ff3303fa0ef36fea030ebcf80ac001ea0e03634506d110f8012c82f0010200f8"
+    "012c0022a0f80510cbe742f26852c2f20002b0f84a001178002947f66001c0f2"
+    "010102d00831088870471279002a08bf704731f8042f904288bf0888704710b5"
+    "42f26854c2f200042378b3fa83f35b09237145f61533c0f20103984700212171"
+    "10bd42f26851c2f20001097809b101207047014647f66000c0f20100808800f1"
+    "140200208a42c8bf01207047000c0203000b0d15170300010b0c0d0215161703")
+UNLOCK_SYMS_M536N = {'CFG': 96352, 'hook_level': 96364, 'thr_active': 96382, 'fb_limit': 96418,
+                     'seq_feed': 96448, 'speed_limit_get': 96682, 'thr_taper': 96734,
+                     'thr_allowed': 96770, 'lv3': 96812, 'lv5': 96816, 'lv9': 96822}
+
 # The options an M510 build takes (main() refuses the rest there).
 M510_ONLY = ("unlock", "level_speed_fix", "stop_sooner", "labels")
 M510_ONLY_FIXED = ("unlock", "stop_sooner", "labels")      # 03.6 and 19.4: Bafang fixed the level speed % there
@@ -557,9 +690,10 @@ ONLY_NOTE = ("on M510 this tool changes only the key-code unlock, the level spee
 
 # What a build with ONLY set (M510) leaves out: every site of the options it refuses.
 _NOT_ON_ONLY = ("VOLT_CFG", "VOLT_RECS", "VOLT_REC_ORIG", "SOC_CFG", "SOC_BP0", "SOC_SL0", "SOC_OF0", "SOC_ORIG",
-                "PAS_CFG", "PAS_GAIN", "THR_AT", "THR_LEVEL", "PAS_MAX", "PAS_MAX_SITES", "PAS_LIMIT",
-                "PAS_EFF_SITES", "PAS_CAP_SITES", "PAS_L5_CAP", "CUR_SCALE", "CUR_STOCK", "CUR_MAX",
-                "CHG_STEP_SITES", "CHG_STOCK", "CHG_N", "DERATE_SKIP", "PA_IFULL", "PA_AMPS", "PA_MOVS", "PA_RSBS")
+                "PAS_CFG", "PAS_GAIN", "PAS_GAIN_SITES", "THR_AT", "THR_LEVEL", "PAS_MAX", "PAS_MAX_SITES",
+                "PAS_LIMIT", "PAS_EFF_SITES", "PAS_CAP_SITES", "PAS_TOP_CAPS", "CUR_SCALE", "CUR_STOCK",
+                "CUR_MAX", "CHG_STEP_SITES", "CHG_STOCK", "CHG_N", "CHG_CAP", "DERATE_SKIP", "PA_IFULL",
+                "PA_AMPS", "PA_MOVS", "PA_RSBS")
 
 
 def _m(**k):
@@ -568,7 +702,9 @@ def _m(**k):
     k.setdefault("ONLY", None)
     k.setdefault("SPD_PCT_AT", None)
     k.setdefault("FORUM", False)      # True: the stock file is only on the forum (never in a repo)
-    k.setdefault("LEVELS", 9)         # assist levels the firmware maps the display to (M510 01.0 / 05.0: 5)
+    # assist levels the firmware maps the display to: M500 / M600 5 (M500 Rev. B 9), M510 9 (01.0 / 05.0: 5);
+    # on M500 / M600 the per-level options take one value per level
+    k.setdefault("LEVELS", 9 if k["ONLY"] else 5)
     if k["ONLY"]:                     # a build with only the options in ONLY (M510)
         for name in _NOT_ON_ONLY:
             k.setdefault(name, None)
@@ -579,14 +715,33 @@ def _m(**k):
     k["SOC_BP0"] = k["SOC_CFG"] + 0x28
     k["SOC_SL0"] = k["SOC_CFG"] + 0x58
     k["SOC_OF0"] = k["SOC_CFG"] + 0x84
-    k["PAS_GAIN"] = k["PAS_CFG"] + 0x114
+    n = k["LEVELS"]
     t = k["THR_AT"]
-    k["THR_LEVEL"] = tuple((t + 6 * i, bytes.fromhex(THR_TEMPL[i])) for i in range(5))
-    k["PAS_MAX_SITES"] = tuple((a, bytes.fromhex(PAS_MAX_TEMPL[i])) for i, a in enumerate(k["PAS_MAX"]))
-    a = k["PAS_LIMIT"]                # outer function, L1 effort-max movw; one block per level 0x36 apart
-    k["PAS_EFF_SITES"] = tuple((a + 0x36 * i, bytes.fromhex(PAS_EFF_TEMPL[i])) for i in range(5))
-    k["PAS_CAP_SITES"] = tuple((a + 6 + 0x36 * i, bytes.fromhex(PAS_CAP_TEMPL[i])) for i in range(4))
-    k["PAS_L5_CAP"] = a + 0xDE
+    thr = k.pop("THR_TEMPL", THR_TEMPL)
+    k["THR_LEVEL"] = tuple((t + 6 * i, bytes.fromhex(thr[i])) for i in range(n))
+    pmax = k.pop("PAS_MAX_TEMPL", PAS_MAX_TEMPL)
+    k["PAS_MAX_SITES"] = tuple((a, bytes.fromhex(pmax[i])) for i, a in enumerate(k["PAS_MAX"]))
+    if "GAIN_AT" in k:                # 9 levels: each level's gain load (PAS_GAIN: no shared bytes)
+        k["PAS_GAIN"] = None
+        k["PAS_GAIN_SITES"] = tuple((a, bytes.fromhex(GAIN_TEMPL_REVB[i])) for i, a in enumerate(k.pop("GAIN_AT")))
+    else:                             # 5 levels: five gain bytes in the PAS config block
+        k["PAS_GAIN"] = k["PAS_CFG"] + 0x114
+        k["PAS_GAIN_SITES"] = None
+    if "PAS_LIMIT" in k:              # 5 levels: outer function, L1 effort-max movw; blocks 0x36 apart
+        a = k["PAS_LIMIT"]
+        k["PAS_EFF_SITES"] = tuple((a + 0x36 * i, bytes.fromhex(PAS_EFF_TEMPL[i])) for i in range(5))
+        k["PAS_CAP_SITES"] = tuple((a + 6 + 0x36 * i, bytes.fromhex(PAS_CAP_TEMPL[i]), i) for i in range(4))
+        k["PAS_TOP_CAPS"] = (a + 0xDE,)
+    else:                             # 9 levels: the cap blocks (riding, start window), L1 movw of each
+        k["PAS_EFF_SITES"] = ()
+        k["PAS_CAP_SITES"] = tuple((c + 14 * i, bytes.fromhex(PAS_CAP_TEMPL_REVB[i]), i)
+                                   for c in k["PAS_CAPS"] for i in range(n - 1))
+        k["PAS_TOP_CAPS"] = tuple(c + 14 * (n - 1) for c in k["PAS_CAPS"])
+    # True: the start window caps each level as normal riding does (M500 Rev. B), so the stock
+    # window already keeps the level max; else it caps only at 4096
+    k["START_LEVEL_CAPS"] = n == 9
+    k.setdefault("CHG_CAP", (CAP0_ORIG_M600N, CAP_TAIL_M600N, 0xC00))
+    k.setdefault("CHG_EVERY", False)  # True: one charge table for every battery (else the no-data row)
     if k.get("DERATE_OK") and "DSHIFT" in k:      # the 46.7 layout, shifted per build
         s = k["DSHIFT"]
         k["DERATE_WARM"] = tuple(a + s for a in DERATE_WARM_TEMPL)
@@ -602,6 +757,11 @@ def _m(**k):
 
 def _m_defaults(k):
     k["VLIM"], k["V_RIDE_STOCK"] = k.pop("VCLASS")
+    k.setdefault("THR_STOCK", "40,55,70,85,100")      # stock per-level values, as the options take them
+    k.setdefault("GAIN_STOCK", "7,9,11,13,15")
+    k.setdefault("PMAX_STOCK", "35,55,76,88,100")     # (9 levels: the lower of curve and cap per level)
+    k.setdefault("CHG_EVERY", False)
+    k.setdefault("START_LEVEL_CAPS", False)   # the start window keeps each level's max (Rev. B)
     k.setdefault("SON_NOTE", "")
     k.setdefault("WARM_NOTE", "")
     k.setdefault("BOOT3", False)
@@ -674,8 +834,7 @@ MODELS = {
  "m600n": _m(NAME="M600 48 V (46.2.yy, new bootloader)",
     STOCK_FILE="CRX10NC4818i132046_2_yy_28_2230_boot3_0_93_20220927190208_1.bin",
     SIZE=74010, HEADER=bytes.fromhex("93698200"), BOOT3=True,
-    # size note: the only boot-93 M600 image we have is this one; the boot-93 limit is unknown
-    SIZE_REF=74010, SIZE_WHAT="the official 46.2.yy file (the only new-bootloader M600 file we have)",
+    SIZE_REF=SIZE_REF_B93, SIZE_WHAT=SIZE_WHAT_B93,
     SHA="97361fabbe32190e900fe16731be1944bf462c19d71f1b053e9f55f4907246e4",
     LABEL=0x16C20, CODE_SHA="72f8556683ef30208ccde34ea81c99601e83279c77dc2524396b5448796967d9",
     LABEL_SEND=LABEL_SEND_M600N, LABEL_STOCK=("CRX10NC4818i132046.2.yy", "CR X10N.500.FC 3.2", "CR X10N.500.FC"),
@@ -692,9 +851,32 @@ MODELS = {
     DERATE_OK=True, DERATE_SKIP=(0x1528A, bytes.fromhex("687d"), bytes.fromhex("24e0")),
     WARM_NOTE="this build's charge derate has no temperature rows (one table for every battery)",
     CHG_STEP_SITES=tuple((a, bytes.fromhex(h), kind) for a, h, kind in CHG_SITES_M600N), CHG_STOCK=CHG_STOCK_4,
+    CHG_EVERY=True,
     PA_OK=False, PA_NOTE="this build has no phase-advance stage",
     START_CAP=0x1443C, START_WIN=0x1442A, START_IDLE=0x143DC,
     UNLOCK_BASE=0x170FC, UNLOCK_BLOB=UNLOCK_BLOB_M600N, UNLOCK_SYMS=UNLOCK_SYMS_M600N, VARS_RAM=0x200026D0),
+
+ # M600 43 V 45.4 (boot 93, 2023-03; forum file, never in this repo). The newer boot-93 code line
+ # (46.3/46.4) with the 46.7 kind of charge derate (warm rows, 3 steps for a battery without data)
+ # and a switch-on check; no phase advance.
+ "m643n": _m(NAME="M600 43 V (45.4, new bootloader)", STOCK_FILE="CRX10NC4320i132045.4-20230313.bin", FORUM=True,
+    SIZE=76270, HEADER=bytes.fromhex("93698200"), BOOT3=True, SIZE_REF=SIZE_REF_B93, SIZE_WHAT=SIZE_WHAT_B93,
+    SHA="408879aa5be261ac646c67cc4f7f9daa06841721a01dcea2c06bbca808c33cd4",
+    LABEL=0x174F4, CODE_SHA="7bc9b78ac9837e72eb017044253c1c82eb80904c5de91a7f3a79b2ee1d78e8e2",
+    LABEL_SEND=LABEL_SEND_M643N, LABEL_STOCK=("CRX10NC4320i132045.4", "CR X10N.500.FC 3.2", "CR X10N.500.FC"),
+    CUR_STRUCT=0x17634, CUR_ORIG=bytes.fromhex("00008813013e00008100000004020000"),
+    CUR_SCALE=15873, CUR_STOCK=20.0, CUR_MAX=26.0,
+    CUR_NOTE="25.5 A is the highest official M600 build (36 V)",
+    VOLT_CFG=0x1731C, VOLT_REC_ORIG=((1539, 1706, 1498, 1747), (1539, 1706, 1498, 1747)),
+    SOC_CFG=0x171E8, SOC_ORIG=(1581, 1618, 553, -213), SON=0x5774, SON_IMM=39, VCLASS=V43,
+    SPEED_GETTER=0x9EB6, THR_AT=0xD0C2, PAS_CFG=0x16D8C,
+    PAS_MAX=(0x14382, 0x14486, 0x1458A, 0x14690, 0x14796), PAS_LIMIT=0x14A4C,
+    HOOK_LEVEL=(0x8388, bytes.fromhex("fff781ff")), HOOK_THR_ACTIVE=(0x15370, bytes.fromhex("f7f7bafe")),
+    HOOK_THR_TAPER=(0x153C4, bytes.fromhex("00f0acf9")), HOOK_FB=(0x6DD8, bytes.fromhex(FB18)),
+    DERATE_OK=True, DSHIFT=0x580,
+    PA_OK=False, PA_NOTE="this build has no phase-advance stage",
+    START_CAP=0x14950, START_WIN=0x1493E, START_IDLE=0x148F0,
+    UNLOCK_BASE=0x179D0, UNLOCK_BLOB=UNLOCK_BLOB_M643N, UNLOCK_SYMS=UNLOCK_SYMS_M643N, VARS_RAM=0x200028A0),
 
  "m500": _m(NAME="M500 48 V (15.8)", STOCK_FILE="CRX10NC4813i142015.8-28-2230-20210805.bin",
     SIZE=74994, HEADER=bytes.fromhex("88458200"),
@@ -754,6 +936,67 @@ MODELS = {
     PA_MOVS=0x118F8, PA_RSBS=0x11902,
     START_NOTE="this build has no start window (normal riding rules from the first moment)",
     UNLOCK_BASE=0x17290, UNLOCK_BLOB=UNLOCK_BLOB_M500_36, UNLOCK_SYMS=UNLOCK_SYMS_M500_36, VARS_RAM=0x20002510),
+
+ # M500 Rev. B (boot 92; forum files, never in this repo): the M600 46.2.yy code base with nine
+ # assist levels (see THR_TEMPL_REVB), the 46.2.yy kind of charge derate with three steps for
+ # every battery, a start window that keeps each level's cap, no switch-on check and no phase
+ # advance. 71.2 and 55.2-B differ only in RAM offsets, battery size and data tables.
+ "m500n": _m(NAME="M500 48 V (71.2, Rev. B new bootloader)", STOCK_FILE="CRX10NC4813i142071.2-B boot3.0.bin",
+    FORUM=True, SIZE=75850, HEADER=bytes.fromhex("92698200"), BOOT3=True,
+    SIZE_REF=SIZE_REF_B92, SIZE_WHAT=SIZE_WHAT_B92,
+    SHA="2cc60a59474161f73f2ad960d2a8fe9553220295a49c14b7913a6374f7e5de60",
+    LABEL=0x17350, CODE_SHA="b932d8bfa609e397ffd55fe4724363de0173a07f5791bd233f8742586a687c4c",
+    LABEL_SEND=LABEL_SEND_M500N, LABEL_STOCK=("CRX10NC4813i142071.2-B", "CR X10N.250.FC 4.2", "CR X10N.250.FC"),
+    CUR_STRUCT=0x17490, CUR_ORIG=bytes.fromhex("00008813013e0000810000004f010000"),
+    CUR_SCALE=15873, CUR_STOCK=13.0, CUR_MAX=20.0,
+    CUR_NOTE="20 A is the highest official M500 build (36 V); 48 V builds use 10-13 A",
+    VOLT_CFG=0x17178, VOLT_REC_ORIG=((1739, 1905, 1656, 1905), (1739, 1905, 1656, 1905)),
+    SOC_CFG=0x17044, SOC_ORIG=(1664, 1768, 196, -79), VCLASS=V48,
+    SON_NOTE="this build has no switch-on charge check (the value is stored, but no code reads it)",
+    SPEED_GETTER=0x9D1E, PAS_CFG=0x16BEC, LEVELS=9,
+    THR_AT=0xB0FA, THR_TEMPL=THR_TEMPL_REVB, THR_STOCK="30,40,45,55,65,75,80,90,100",
+    PAS_MAX=(0x14348, 0x1444E, 0x14552, 0x14656, 0x1475A, 0x1485E, 0x14964, 0x14A6A, 0x14B70),
+    PAS_MAX_TEMPL=PAS_MAX_TEMPL_REVB48, PMAX_STOCK="20,29,35,44,60,70,80,88,100",
+    GAIN_AT=(0x142F4, 0x143FA, 0x144FE, 0x14602, 0x14706, 0x1480A, 0x14910, 0x14A16, 0x14B1C),
+    GAIN_STOCK="6,6,9,9,11,11,13,13,15", PAS_CAPS=(0x14EA0, 0x14D3E),
+    HOOK_LEVEL=(0x8488, bytes.fromhex("fff779ff")), HOOK_THR_ACTIVE=(0x15720, bytes.fromhex("f5f70afd")),
+    HOOK_THR_TAPER=(0x15774, bytes.fromhex("00f0b4f9")), HOOK_FB=(0x6DF8, bytes.fromhex(FB18)),
+    DERATE_OK=True, DERATE_SKIP=(0x15B56, bytes.fromhex("687d"), bytes.fromhex("1ae0")),
+    WARM_NOTE="this build's charge derate has no temperature rows (one table for every battery)",
+    CHG_STEP_SITES=tuple((0x15B56 + r, bytes.fromhex(h), kind) for r, h, kind in CHG_SITES_REVB),
+    CHG_STOCK=CHG_STOCK_REVB, CHG_CAP=CHG_CAP_REVB, CHG_EVERY=True,
+    PA_OK=False, PA_NOTE="this build has no phase-advance stage",
+    START_CAP=0x14DBC, START_WIN=0x14D0A, START_IDLE=0x14CBA,
+    UNLOCK_BASE=0x1782C, UNLOCK_BLOB=UNLOCK_BLOB_M500N, UNLOCK_SYMS=UNLOCK_SYMS_M500N, VARS_RAM=0x20002560),
+
+ "m536n": _m(NAME="M500 36 V (55.2-B, Rev. B new bootloader)",
+    STOCK_FILE="CRX10NC3618i142055.2-B_700W peak_720Wh Batt.bin",
+    FORUM=True, SIZE=75902, HEADER=bytes.fromhex("92698200"), BOOT3=True,
+    SIZE_REF=SIZE_REF_B92, SIZE_WHAT=SIZE_WHAT_B92,
+    SHA="7c0d92bc6ef0ee42e51cb4bc30517c2a201f843a822db2733578f6f04c73b636",
+    LABEL=0x17384, CODE_SHA="3cd8cb59ca6273f650d4dbe53aa59909c0c7c0537b2ec5198edb5f742add77f8",
+    LABEL_SEND=LABEL_SEND_M536N, LABEL_STOCK=("CRX10NC3618i142055.2-B", "CR X10N.250.FC 4.2", "CR X10N.250.FC"),
+    CUR_STRUCT=0x174C4, CUR_ORIG=bytes.fromhex("00008813001f000002010000ba030000"),
+    CUR_SCALE=7936, CUR_STOCK=18.5, CUR_MAX=20.0,
+    CUR_NOTE="20 A is the highest official M500 build (36 V)",
+    VOLT_CFG=0x171AC, VOLT_REC_ORIG=((1323, 1448, 1240, 1448), (1323, 1448, 1240, 1448)),
+    SOC_CFG=0x17078, SOC_ORIG=(1331, 1352, 975, -316), VCLASS=V36,
+    SON_NOTE="this build has no switch-on charge check (the value is stored, but no code reads it)",
+    SPEED_GETTER=0x9D22, PAS_CFG=0x16C20, LEVELS=9,
+    THR_AT=0xB0FE, THR_TEMPL=THR_TEMPL_REVB, THR_STOCK="30,40,45,55,65,75,80,90,100",
+    PAS_MAX=(0x1437C, 0x14482, 0x14586, 0x1468A, 0x1478E, 0x14892, 0x14998, 0x14A9E, 0x14BA4),
+    PAS_MAX_TEMPL=PAS_MAX_TEMPL_REVB36, PMAX_STOCK="20,29,35,44,60,73,80,88,100",
+    GAIN_AT=(0x14328, 0x1442E, 0x14532, 0x14636, 0x1473A, 0x1483E, 0x14944, 0x14A4A, 0x14B50),
+    GAIN_STOCK="6,6,9,9,11,11,13,13,15", PAS_CAPS=(0x14ED4, 0x14D72),
+    HOOK_LEVEL=(0x848C, bytes.fromhex("fff779ff")), HOOK_THR_ACTIVE=(0x15754, bytes.fromhex("f5f7f2fc")),
+    HOOK_THR_TAPER=(0x157A8, bytes.fromhex("00f0b4f9")), HOOK_FB=(0x6DFC, bytes.fromhex(FB18)),
+    DERATE_OK=True, DERATE_SKIP=(0x15B8A, bytes.fromhex("687d"), bytes.fromhex("1ae0")),
+    WARM_NOTE="this build's charge derate has no temperature rows (one table for every battery)",
+    CHG_STEP_SITES=tuple((0x15B8A + r, bytes.fromhex(h), kind) for r, h, kind in CHG_SITES_REVB),
+    CHG_STOCK=CHG_STOCK_REVB, CHG_CAP=CHG_CAP_REVB, CHG_EVERY=True,
+    PA_OK=False, PA_NOTE="this build has no phase-advance stage",
+    START_CAP=0x14DF0, START_WIN=0x14D3E, START_IDLE=0x14CEE,
+    UNLOCK_BASE=0x17860, UNLOCK_BLOB=UNLOCK_BLOB_M536N, UNLOCK_SYMS=UNLOCK_SYMS_M536N, VARS_RAM=0x20002568),
 
  # M510 (FC 1.0, boot3.0 header). Only the unlock, the level speed % fix and the label texts:
  # the official app (BESST) already sets the level assist %, level speed %, speed limit, start
@@ -920,6 +1163,8 @@ RUNON_SITES = {
     "m510e": (0x19AE0, 48, 500, (48,) * 8), "m510n": (0x1AF14, 48, 3000, (80,) * 8),
     "m510e_43": (0x17FAC, 48, 500, (48,) * 8), "m510e_36": (0x187E0, 48, 500, (48,) * 8),
     "m510n_36": (0x1AAD8, 48, 2000, (48,) * 8),
+    "m643n": (0x16D8C, 32, 2000, _E32), "m500n": (0x16BEC, 32, 2000, (32, 32, 32, 32, 32, 48, 48, 48)),
+    "m536n": (0x16C20, 32, 2000, (32, 32, 32, 32, 32, 48, 48, 48)),
 }
 SOONER_MS = 500
 for _k, (_cfg, _ppr, _ms, _edges) in RUNON_SITES.items():
@@ -1081,11 +1326,13 @@ def stock_values(key):
         son_note=m.get("SON_NOTE", ""), estimate_v=volts(m["SOC_ORIG"] and m["SOC_ORIG"][0]),
         derate=m["DERATE_OK"], derate_note=m.get("DERATE_NOTE", ""),
         derate_warm=m["DERATE_WARM"] is not None, derate_steps=m.get("CHG_N", 0),
+        derate_every=m["CHG_EVERY"], levels=m["LEVELS"],
         boot3=m["BOOT3"], size_ref=m["SIZE_REF"],
         pa=m["PA_OK"], pa_note=m.get("PA_NOTE", ""), pa_deg=15, pa_amps=m.get("PA_AMPS"),
-        charge_steps=m.get("CHG_STOCK", CHG_STOCK_3), thr_levels="40,55,70,85,100", pas_gain="7,9,11,13,15",
-        pas_max="35,55,76,88,100", start_window=m["START_CAP"] is not None,
-        start_cap="100,100,100,100,100", start_s=START_WIN_STOCK_S if m["START_WIN"] else None,
+        charge_steps=m.get("CHG_STOCK", CHG_STOCK_3), thr_levels=m["THR_STOCK"], pas_gain=m["GAIN_STOCK"],
+        pas_max=m["PMAX_STOCK"], start_window=m["START_CAP"] is not None,
+        start_level_caps=bool(m.get("START_LEVEL_CAPS")),
+        start_cap=",".join(["100"] * m["LEVELS"]), start_s=START_WIN_STOCK_S if m["START_WIN"] else None,
         start_note=m.get("START_NOTE", ""),
         labels=list(m["LABEL_STOCK"]), label_max=[n for _, n in m["LABEL_SEND"]],
         unlock_size=off(m["UNLOCK_BASE"]) + len(m["UNLOCK_BLOB"]),
@@ -1094,10 +1341,10 @@ def stock_values(key):
 
 
 def start_cap_table(pct):
-    """Start-window cap table for levels 0-5 (of 4096, truncated like the level max), or None
-    when every level is 100 %: that is the stock cap, so nothing is written."""
+    """Start-window cap table for level 0 and each assist level (of 4096, truncated like the
+    level max), or None when every level is 100 %: that is the stock cap, so nothing is written."""
     vals = [4096] + [int(p * 4096 / 100) for p in pct]
-    return None if vals == [4096] * 6 else vals
+    return None if all(v == 4096 for v in vals) else vals
 
 
 def output_size(key, unlock=False, start_cap=False):
@@ -1105,7 +1352,7 @@ def output_size(key, unlock=False, start_cap=False):
     start_cap: a start-window cap table is written (see start_cap_table)."""
     m = MODELS[key]
     n = off(m["UNLOCK_BASE"]) + len(m["UNLOCK_BLOB"]) if unlock else m["SIZE"]
-    return n + (-n % 4) + START_BLOCK_LEN if start_cap else n
+    return n + (-n % 4) + start_block_len(m["LEVELS"]) if start_cap else n
 
 
 def select_model(key):
@@ -1115,9 +1362,9 @@ def select_model(key):
 
 
 # Variant families, keyed by the header's first byte (0x89 = M600, 0x93 = M600 with the new
-# bootloader, 0x88 = M500). An M510 build names its family (FAMILY): its Rev_E header starts
-# with 0x89 like M600.
-FAMILY_OF_HW = {0x89: "m600", 0x93: "m600", 0x88: "m500"}
+# bootloader, 0x88 = M500, 0x92 = M500 Rev. B with the new bootloader). An M510 build names its
+# family (FAMILY): its Rev_E header starts with 0x89 like M600.
+FAMILY_OF_HW = {0x89: "m600", 0x93: "m600", 0x88: "m500", 0x92: "m500"}
 
 
 def family_of(key):
@@ -1159,21 +1406,31 @@ def movw_r0(imm):
 
 
 def level_list(text, name, lo, hi, conv=float):
+    """One value per assist level of the selected build (LEVELS: 5, or 9 on M500 Rev. B)."""
+    n = LEVELS
     try:
         v = [conv(x) for x in text.split(",")]
     except ValueError:
-        sys.exit("%s: give 5 comma-separated numbers" % name)
-    if len(v) != 5 or not all(lo <= x <= hi for x in v):
-        sys.exit("%s: give 5 values (levels 1-5), each %s..%s" % (name, lo, hi))
+        sys.exit("%s: give %d comma-separated numbers" % (name, n))
+    if len(v) != n or not all(lo <= x <= hi for x in v):
+        sys.exit("%s: give %d values (levels 1-%d), each %s..%s" % (name, n, n, lo, hi))
     return v
 
 
-def patch_levels(d, sites, regs, values, what):
+def stock_levels(text):
+    """A build's stock per-level values ("40,55,70,85,100") as numbers."""
+    return [float(x) for x in text.split(",")]
+
+
+def patch_levels(d, sites, rd, values, what, keep=()):
+    """movw rd,#value at each (addr, stock bytes) site; levels in `keep` (indexes) stay stock.
+    Every site is checked first, kept ones included."""
     for (addr, orig) in sites:
         if d[off(addr):off(addr) + 4] != orig:
             sys.exit("%s at 0x%X does not match stock bytes; refusing" % (what, addr))
-    for (addr, _), rd, v in zip(sites, regs, values):
-        d[off(addr):off(addr) + 4] = movw(rd, v)
+    for i, ((addr, _), v) in enumerate(zip(sites, values)):
+        if i not in keep:
+            d[off(addr):off(addr) + 4] = movw(rd, v)
 
 
 def thumb_branch(src, dst, link=True):
@@ -1210,7 +1467,8 @@ def load_unlock(build_dir):
     suffix = {"m600": "", "m643": "", "m636": "", "m600n": "-m600n", "m500": "-m500",
               "m536": "-m500-36", "m543": "-m500-43", "m510": "-m510", "m510_43": "-m510-43",
               "m510_36": "-m510-36", "m510e": "-m510e", "m510e_43": "-m510e-43", "m510e_36": "-m510e-36",
-              "m510n": "-m510n", "m510n_43": "-m510n-43", "m510n_36": "-m510n-36"}[MODEL]
+              "m510n": "-m510n", "m510n_43": "-m510n-43", "m510n_36": "-m510n-36",
+              "m643n": "-m643n", "m500n": "-m500n", "m536n": "-m536n"}[MODEL]
     with open(os.path.join(build_dir, "unlock%s.bin" % suffix), "rb") as f:
         blob = f.read()
     syms = {}
@@ -1365,11 +1623,11 @@ def apply_start_cap(d, pct):
         return
     d += b"\xff" * (-len(d) % 4)
     base = FLASH_BASE + len(d)
-    d += START_MAGIC + START_CAP_CODE + struct.pack("<6H", *vals)
+    d += START_MAGIC + start_cap_code(LEVELS) + struct.pack("<%dH" % len(vals), *vals)
     d[o:o + len(PAS_L5_CAP_ORIG)] = thumb_branch(START_CAP, base + len(START_MAGIC)) + NOP * 5
     print("start window (first seconds of pedalling) capped per level: %s; %d bytes at flash 0x%X "
           "(file 0x%X), called from file 0x%X"
-          % (", ".join("L%d %g%%" % (i + 1, p) for i, p in enumerate(pct)), START_BLOCK_LEN, base,
+          % (", ".join("L%d %g%%" % (i + 1, p) for i, p in enumerate(pct)), start_block_len(LEVELS), base,
              off(base), o))
 
 
@@ -1413,18 +1671,23 @@ def charge_step_bytes(ts, caps):
     """New bytes for CHG_STEP_SITES, in site order. Step i caps the power at caps[i] for a charge
     from ts[i+1] + 1 to ts[i] %: "subs r0,#(ts[i+1] + 1); cmp r0,#(ts[i] - ts[i+1])"; the last
     step is "cmp r0,#(ts[-1] + 1)" (charge up to ts[-1], 0 % included: the 0 % stop follows).
-    On the 4-step build the stock values give the stock bytes back: its first cap stays the
-    cmp.w/mov.w pair at 75 % and its third subs keeps the 3-bit form while the value fits."""
-    n, out = len(caps), []
+    Site kinds: a "subs3" site (the 3-bit "subs r0,r0,#k") keeps that form while k fits; a "cap"
+    site (a cmp.w/mov.w pair, CHG_CAP) stays stock at its stock cap, otherwise it becomes the
+    movw/cmp/blt/movs pattern of the others. So the stock values give the stock bytes back."""
+    n, out, it = len(caps), [], iter(CHG_STEP_SITES)
     for i, cap in enumerate(caps):
         if i < n - 1:
             k = ts[i + 1] + 1
-            sub = struct.pack("<H", 0x1E00 | (k << 6)) if n == 4 and i == 2 and k <= 7 else bytes([k, 0x38])
-            out += [sub, bytes([ts[i] - ts[i + 1], 0x28])]
+            kind = next(it)[2]
+            out.append(struct.pack("<H", 0x1E00 | (k << 6)) if kind == "subs3" and k <= 7 else bytes([k, 0x38]))
+            next(it)
+            out.append(bytes([ts[i] - ts[i + 1], 0x28]))
         else:
+            next(it)
             out.append(bytes([ts[i] + 1, 0x28]))
-        if n == 4 and i == 0:
-            out.append(CAP0_ORIG_M600N if cap == 0xC00 else movw(0, cap) + CAP_TAIL_M600N)
+        if next(it)[2] == "cap":
+            cap_orig, tail, stock = CHG_CAP
+            out.append(cap_orig if cap == stock else movw(0, cap) + tail)
         else:
             out.append(movw(0, cap))
     return out
@@ -1449,15 +1712,17 @@ def main(argv=None):
                          "Bafang data; M600 46.2.yy: 4 steps for every battery)")
     ap.add_argument("--low-voltage-cut", metavar="R,S,B", help="riding,rest,back-on volts")
     ap.add_argument("--switch-on-empty", type=float, metavar="V", help="switch-on 0%% voltage")
-    ap.add_argument("--throttle-level-pct", metavar="P1,..,P5")
-    ap.add_argument("--pas-level-gain", metavar="G1,..,G5")
-    ap.add_argument("--pas-level-max-pct", metavar="M1,..,M5")
+    ap.add_argument("--throttle-level-pct", metavar="P1,..,P5",
+                    help="throttle power cap per level, %% (nine values on M500 Rev. B, as for the "
+                         "other per-level options)")
+    ap.add_argument("--pas-level-gain", metavar="G1,..,G5", help="assist strength per level, 1-60")
+    ap.add_argument("--pas-level-max-pct", metavar="M1,..,M5", help="assist maximum per level, %%")
     ap.add_argument("--start-window-max-pct", metavar="M1,..,M5",
                     help="cap the start window (first seconds of pedalling) per level, %% "
-                         "(stock none = 100); M600 and M500 43 V only")
+                         "(stock none = 100); not on M500 48 V 15.8 and 36 V 17.7")
     ap.add_argument("--start-window-s", type=float, metavar="S",
                     help="start window length, 0-5 s in 0.1 s steps (stock 3.0; 0 = none, as on "
-                         "M500 48 V); M600 and M500 43 V only")
+                         "M500 48 V); not on M500 48 V 15.8 and 36 V 17.7")
     ap.add_argument("--phase-advance-deg", type=int, metavar="DEG",
                     help="RISKY: motor phase-advance max angle, 0-25 (0 = off)")
     ap.add_argument("--phase-advance-amps", type=float, metavar="A",
@@ -1531,10 +1796,9 @@ def main(argv=None):
         if given:
             sys.exit("%s: not available, %s" % (", ".join(given), ONLY_NOTE))
     if a.level_speed_fix and not SPD_PCT_AT:
-        sys.exit("--level-speed-fix: this 5-level build has no level speed %, so there is nothing to fix"
-                 if LEVELS == 5 else
-                 "--level-speed-fix: Bafang already fixed the level speed % in this build" if family_of(MODEL) == "m510"
-                 else "--level-speed-fix: only the M510 builds have this fault")
+        sys.exit("--level-speed-fix: only the M510 builds have this fault" if family_of(MODEL) != "m510"
+                 else "--level-speed-fix: this 5-level build has no level speed %, so there is nothing to fix"
+                 if LEVELS == 5 else "--level-speed-fix: Bafang already fixed the level speed % in this build")
     print("model: %s  [%s]" % (NAME, {
         "stock": "official stock file",
         "custom": info["note"],
@@ -1604,7 +1868,7 @@ def main(argv=None):
                 sys.exit("charge step at 0x%X does not match stock bytes; refusing" % addr)
         for (addr, _, _), b in zip(CHG_STEP_SITES, charge_step_bytes(ts, [int(p * 4096 / 100) for p in ps])):
             d[off(addr):off(addr) + len(b)] = b
-        print("charge steps (%s): %s" % ("every battery" if CHG_N == 4 else "no-data battery",
+        print("charge steps (%s): %s" % ("every battery" if CHG_EVERY else "no-data battery",
                                          ", ".join("%g%% from %d%%" % (p, t) for t, p in zip(ts, ps))))
 
     if a.low_voltage_cut:
@@ -1663,35 +1927,48 @@ def main(argv=None):
         print("switch-on: starts at 0%% (no assist) below %.2f V (imm %d at file 0x%X)"
               % (init_thr(c), c, off(SON)))
 
+    # Per-level options: a level left at its stock value keeps its stock bytes.
     if a.throttle_level_pct:
         pct = level_list(a.throttle_level_pct, "--throttle-level-pct", 0, 100)
-        vals = [round(p * 4096 / 100) for p in pct]
-        patch_levels(d, THR_LEVEL, [0] * 5, vals, "throttle level cap")
+        keep = {i for i, (p, q) in enumerate(zip(pct, stock_levels(THR_STOCK))) if p == q}
+        patch_levels(d, THR_LEVEL, 0, [round(p * 4096 / 100) for p in pct], "throttle level cap", keep)
         print("throttle level caps: " + ", ".join("L%d %.0f%%" % (i + 1, p) for i, p in enumerate(pct)))
 
     if a.pas_level_gain:
         g = level_list(a.pas_level_gain, "--pas-level-gain", 1, 60, int)
-        o = off(PAS_GAIN)
-        if d[o:o + 5] != PAS_GAIN_ORIG:
-            sys.exit("assist gain bytes do not match stock; refusing")
-        d[o:o + 5] = bytes(g)
-        print("assist gains: %s at file 0x%X (stock 7,9,11,13,15)" % (",".join(map(str, g)), o))
+        if PAS_GAIN_SITES:            # 9 levels: each level's gain load becomes its own constant
+            for addr, orig in PAS_GAIN_SITES:
+                if d[off(addr):off(addr) + 4] != orig:
+                    sys.exit("assist gain load at 0x%X does not match stock bytes; refusing" % addr)
+            for (addr, _), v, st in zip(PAS_GAIN_SITES, g, stock_levels(GAIN_STOCK)):
+                if v != st:
+                    d[off(addr):off(addr) + 4] = mov_w_r1(v)
+            print("assist gains: %s (stock %s)" % (",".join(map(str, g)), GAIN_STOCK))
+        else:
+            o = off(PAS_GAIN)
+            if d[o:o + 5] != PAS_GAIN_ORIG:
+                sys.exit("assist gain bytes do not match stock; refusing")
+            d[o:o + 5] = bytes(g)
+            print("assist gains: %s at file 0x%X (stock %s)" % (",".join(map(str, g)), o, GAIN_STOCK))
 
     if a.pas_level_max_pct:
         pct = level_list(a.pas_level_max_pct, "--pas-level-max-pct", 0, 100)
         vals = [int(p * 4096 / 100) for p in pct]       # truncated like stock: 35 % = 1433
-        o5 = off(PAS_L5_CAP)
-        if d[o5:o5 + len(PAS_L5_CAP_ORIG)] != PAS_L5_CAP_ORIG:
-            sys.exit("assist level 5 cap at 0x%X does not match stock bytes; refusing" % PAS_L5_CAP)
-        patch_levels(d, PAS_MAX_SITES, [4] * 5, vals, "assist full-load output")
-        patch_levels(d, PAS_EFF_SITES, [0] * 5, vals, "assist high-effort output")
-        patch_levels(d, PAS_CAP_SITES, [0] * 4, vals[:4], "assist level cap")
-        if vals[4] != 4096:
-            d[o5:o5 + len(PAS_L5_CAP_ORIG)] = movw(0, vals[4]) + PAS_L5_CAP_TAIL
-        else:                                          # keep the stock mov.w #0x1000 encodings
-            for addr, orig in (PAS_MAX_SITES[4], PAS_EFF_SITES[4]):
-                d[off(addr):off(addr) + 4] = orig
-        print("assist max per level (cap, high-effort and full-load values): "
+        keep = {i for i, (p, q) in enumerate(zip(pct, stock_levels(PMAX_STOCK))) if p == q}
+        top = LEVELS - 1              # the top level's caps are cmp.w/mov.w #0x1000 pairs (PAS_TOP_CAPS)
+        for addr in PAS_TOP_CAPS:
+            if d[off(addr):off(addr) + len(PAS_L5_CAP_ORIG)] != PAS_L5_CAP_ORIG:
+                sys.exit("assist level %d cap at 0x%X does not match stock bytes; refusing" % (LEVELS, addr))
+        patch_levels(d, PAS_MAX_SITES, 4, vals, "assist full-load output", keep)
+        patch_levels(d, PAS_EFF_SITES, 0, vals, "assist high-effort output", keep)
+        patch_levels(d, [(addr, orig) for addr, orig, _ in PAS_CAP_SITES], 0,
+                     [vals[i] for _, _, i in PAS_CAP_SITES], "assist level cap",
+                     {n for n, (_, _, i) in enumerate(PAS_CAP_SITES) if i in keep})
+        if top not in keep and vals[top] < 4096:
+            for addr in PAS_TOP_CAPS:
+                d[off(addr):off(addr) + len(PAS_L5_CAP_ORIG)] = movw(0, vals[top]) + PAS_L5_CAP_TAIL
+        print("assist max per level (%s): " % ("cap and full-load values" if PAS_GAIN_SITES else
+                                               "cap, high-effort and full-load values")
               + ", ".join("L%d %.0f%%" % (i + 1, p) for i, p in enumerate(pct)))
 
     if a.phase_advance_deg is not None or a.phase_advance_amps is not None:

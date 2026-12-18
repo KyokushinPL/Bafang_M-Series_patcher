@@ -21,6 +21,9 @@ sh build.sh m500      # M500 48 V
 sh build.sh m500-36   # M500 36 V
 sh build.sh m500-43   # M500 43 V
 sh build.sh m600n     # M600 48 V 46.2.yy (new bootloader)
+sh build.sh m643n     # M600 43 V 45.4 (new bootloader, forum file)
+sh build.sh m500n     # M500 48 V 71.2 (Rev. B, forum file)
+sh build.sh m536n     # M500 36 V 55.2-B (Rev. B, forum file)
 sh build.sh m510      # M510 48 V 03.2
 sh build.sh m510-43   # M510 43 V 02.1.0
 sh build.sh m510-36   # M510 36 V 16.1 (boot 90, forum file)

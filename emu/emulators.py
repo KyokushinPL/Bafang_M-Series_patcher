@@ -1,5 +1,5 @@
 """Unicorn emulators for the battery, charge-derate and per-level assist code of
-all seven supported builds. Each function runs the image's own code.
+every supported M500 / M600 build. Each function runs the image's own code.
 
 Ported from the M600-46.7-only m600-toolkit emulators. Per-build function
 addresses were found by signature search against 46.7 and by following the BL
@@ -9,7 +9,12 @@ further on (CAN +0x80 instead of +0x7C, sensor list +0x20/+0x24 instead of
 +0x9C. M600 46.2.yy (new bootloader) has the M500 48 V object layout, keeps the
 voltage config pointer at +0x50 (not +0x3C), reads the charge for its rewritten
 derate from the battery object's +0x3C (not +0x2C), and its switch-on function
-no longer checks the voltage. On the M510 (FC 1.0) builds only the label
+no longer checks the voltage. M600 43 V 45.4 and M500 Rev. B (forum files) keep the
+estimate block of the CAN sub-object at +0x2E8 (not +0x2D4) and the charge-table
+pointer at +0x76C / +0x5CC (not +0x5B8); 45.4 also moved the derate's temperature
+and capacity fields 0x10 further on, filters rising voltages in its charge table
+(cleared before each call here) and starts its no-data estimate from a value that
+the startup code copies to RAM (set here). On the M510 (FC 1.0) builds only the label
 replies, the speed taper (the level speed % fix; on the 5-level 05.0 and 01.0 a taper with no
 level speed %) and the assist run-on tables are emulated: the patcher changes nothing else there. The test suite (tests/run_all.py, kept in the private
 experimental repo) checks every emulator against the stock values stored in each
@@ -66,6 +71,16 @@ _LBL_M510N = dict(steps=((0xBF92, 0xBFD2, 0xC032, 0xC090), (0xC116, 0xC150, 0xC1
 _LBL_M510N_36 = dict(steps=((0xBF86, 0xBFC6, 0xC026, 0xC084), (0xC10A, 0xC144, 0xC1A4, 0xC202),
                             (0xC288, 0xC2C2, 0xC322, 0xC38C)),
                      start=0xA6CE, mid=0xA718, end=0xA7D8, check=0xBE02, stubs=(0xB820, 0xA4E2, 0xB858, 0x9E32))
+# M600 43 V 45.4 (boot 93) and M500 Rev. B 71.2 / 55.2-B (boot 92): forum files, never in the repo.
+_LBL_M643N = dict(steps=((0x77AE, 0x7800, 0x7860, 0x78C4), (0x794A, 0x7984, 0x79E4, 0x7A42),
+                         (0x7AC8, 0x7B02, 0x7B62, 0x7BCC)),
+                  start=0x60AE, mid=0x60F8, end=0x6158, check=0x7688, stubs=(0x5EE2, 0x7098, 0x70D0, 0x588E))
+_LBL_M500N = dict(steps=((0x784C, 0x788C, 0x78F0, 0x794E), (0x79D4, 0x7A0E, 0x7A6E, 0x7ACC),
+                         (0x7B52, 0x7B8C, 0x7BEC, 0x7C56)),
+                  start=0x60AE, mid=0x60F8, end=0x61B8, check=0x7772, stubs=(0x5EB2, 0x70F0, 0x7128, 0x5882))
+_LBL_M536N = dict(steps=((0x7850, 0x7890, 0x78F4, 0x7952), (0x79D8, 0x7A12, 0x7A72, 0x7AD0),
+                         (0x7B56, 0x7B90, 0x7BF0, 0x7C5A)),
+                  start=0x60AE, mid=0x60F8, end=0x61B8, check=0x7776, stubs=(0x5EB2, 0x70F4, 0x712C, 0x5882))
 _M600 = dict(vcut=0x95EA, vback=0x9632, soc_tab=0x6164, son=0x572E, est=0x6286, est2=0x645E,
              derate=0x151F6, pas=0x13CA2, tq=0x13C20, band=0x13BE8, thrcap=0xAADE, state=0x94E0,
              can_sub=0x7C, can_vobj=0x1C, can_iobj=0x20, pas_cfg=0x9C,
@@ -86,6 +101,19 @@ SITES = {
                   derate=0x1526A, pas=0x13D1E, tq=0x13C9C, band=0x13C64, thrcap=0xADD6, state=0x95B4,
                   post=0x144C0, post_end=0x14658, effort=0x20000228, outer=(0x1438A, 0x1467C),
                   label=_LBL_M600N, vcfg=0x50, soc_at=0x3C, son_sets=False),
+    "m643n": dict(_M500, vcut=0x9B42, vback=0x9B8A, soc_tab=0x61BC, son=0x5754, est=0x6348, est2=0x656C,
+                  derate=0x15776, pas=0x1422C, tq=0x141AA, band=0x14172, thrcap=0xD096, state=0x9A38,
+                  post=0x149D4, post_end=0x14B6C, effort=0x20000228, outer=(0x14896, 0x14B90),
+                  label=_LBL_M643N, vcfg=0x50, soc_at=0x3C, soc_ptr=0x76C, est_at=0x2E8, temp_at=0x38, cap_at=0x28,
+                  soc_ram=(0x20000A84, 0x20000A88, 0x20000A8C, 0x2000293C), ram_init=((0x1FFFC50C, b"\x01"),)),
+    "m500n": dict(_M500, vcut=0x99AA, vback=0x99F2, soc_tab=0x621C, son=0x5774, est=0x6340, est2=0x6522,
+                  derate=0x15B36, pas=0x141DA, tq=0x14158, band=0x14120, thrcap=0xB0C2, state=0x98A0,
+                  post=0x14E40, post_end=0x14F2C, effort=0x20000228, outer=(0x14C66, 0x14F50),
+                  label=_LBL_M500N, vcfg=0x50, soc_at=0x3C, son_sets=False, soc_ptr=0x5CC, est_at=0x2E8),
+    "m536n": dict(_M500, vcut=0x99AE, vback=0x99F6, soc_tab=0x621C, son=0x5774, est=0x6340, est2=0x6522,
+                  derate=0x15B6A, pas=0x1420E, tq=0x1418C, band=0x14154, thrcap=0xB0C6, state=0x98A4,
+                  post=0x14E74, post_end=0x14F60, effort=0x20000228, outer=(0x14C9A, 0x14F84),
+                  label=_LBL_M536N, vcfg=0x50, soc_at=0x3C, son_sets=False, soc_ptr=0x5CC, est_at=0x2E8),
     # M510: speed taper (this, demand), the function the throttle and pedal paths call
     "m510": dict(label=_LBL_M510, can_sub=0x80, taper=0x192D0),
     "m510_43": dict(label=_LBL_M510, can_sub=0x80, taper=0x192CC),
@@ -124,6 +152,9 @@ RUNON = {
     "m510_36": dict(_RN_C, edge_fn=0x170B8, ramp_fn=0x17348, stub=0xED28),   # the 03.0 June code, moved
     "m510n": dict(_RN_C, edge_fn=0x17982, ramp_fn=0x17C42, stub=0xF6A6),     # edges banded by speed (+0x84)
     "m510n_36": dict(_RN_C, edge_fn=0x17AF8, ramp_fn=0x17D88, stub=0xF6A4),
+    # 45.4: the edge function wants three strong calls and reads a torque getter (stubbed)
+    "m643n": dict(_RN_A, edge_fn=0x13FEC, ramp_fn=0x147D0, stub=0x9FEC),
+    "m500n": dict(_RN_A, edge_fn=0x13FC0, ramp_fn=0x14BA0), "m536n": dict(_RN_A, edge_fn=0x13FF4, ramp_fn=0x14BD4),
 }
 
 
@@ -156,6 +187,9 @@ class Battery:
     def __init__(self, img, key, model):
         self.s, self.m = SITES[key], model
         self.mu = _uc(img)
+        self.est_at = self.s.get("est_at", 0x2D4)
+        for at, v in self.s.get("ram_init", ()):     # .data values the startup code copies to RAM
+            self.mu.mem_write(at, v)
 
     def setup(self, counts, mode):
         mu, s = self.mu, self.s
@@ -163,7 +197,7 @@ class Battery:
         mu.mem_write(VOBJ + 0x10, bytes([0, mode]))           # record 0, mode (0 rest, 1 riding)
         mu.mem_write(VOBJ + 0x18, struct.pack("<i", counts))  # measured voltage
         mu.mem_write(CAN + s["can_sub"], struct.pack("<I", SUB))
-        mu.mem_write(SUB + 0x5B8, struct.pack("<I", self.m["SOC_CFG"]))
+        mu.mem_write(SUB + self.s.get("soc_ptr", 0x5B8), struct.pack("<I", self.m["SOC_CFG"]))
         mu.mem_write(CAN + 0x3C + s["can_vobj"], struct.pack("<I", VOBJ))
 
     def thresholds(self, lo, hi):
@@ -182,15 +216,22 @@ class Battery:
             res[mode] = (cut, back)
         return res
 
+    def soc_tab(self):
+        """The charge table's % for the measured voltage (45.4: its rising-voltage filter reset,
+        so the table answers directly)."""
+        for at in self.s.get("soc_ram", ()):
+            self.mu.mem_write(at, bytes(4))
+        return _call(self.mu, self.s["soc_tab"], CAN)
+
     def table_pct(self, volts):
         self.setup(int(volts / K + 0.5), 0)
-        return _call(self.mu, self.s["soc_tab"], CAN)
+        return self.soc_tab()
 
     def switch_on(self, volts):
         """(estimate at switch-on, voltage-table %) for a pack at `volts`."""
         self.setup(int(volts / K + 0.5), 0)
         _call(self.mu, self.s["son"], CAN)
-        return self.mu.mem_read(SUB + 0x2D4 + 0x16, 1)[0], _call(self.mu, self.s["soc_tab"], CAN)
+        return self.mu.mem_read(SUB + self.est_at + 0x16, 1)[0], self.soc_tab()
 
 
 class ChargeSim:
@@ -211,7 +252,7 @@ class ChargeSim:
             self.run(volts, 0, 30)
 
     def est(self):
-        return self.b.mu.mem_read(SUB + 0x2D4 + 0x16, 1)[0]
+        return self.b.mu.mem_read(SUB + self.b.est_at + 0x16, 1)[0]
 
     def run(self, volts, current, loops):
         mu, s = self.b.mu, self.b.s
@@ -222,24 +263,25 @@ class ChargeSim:
             if mu.mem_read(SUB + 0x1F9, 1)[0] == 0:           # no Bafang battery frame
                 _call(mu, s["est"], CAN)
             _call(mu, s["est2"], CAN, 20)
-            out, raw = mu.mem_read(VOBJ + s["soc_at"], 1)[0], mu.mem_read(SUB + 0x2D4 + 0x18, 1)[0]
+            out, raw = mu.mem_read(VOBJ + s["soc_at"], 1)[0], mu.mem_read(SUB + self.b.est_at + 0x18, 1)[0]
         return out, raw
 
 
 # ---------------------------------------------------------------- charge derate
 def derate(img, key, soc, temp=0, cap=0, demand=4096):
     """Output of the charge-derate stage for a demand of `demand` (of 4096). M600 46.2.yy reads
-    the charge only (temperature and capacity are fetched but not used)."""
-    fn = SITES[key]["derate"]
+    the charge only (temperature and capacity are fetched but not used), as M500 Rev. B does."""
+    s = SITES[key]
+    fn = s["derate"]
     if fn is None:
         raise ValueError("no charge-derate emulation for " + key)
     mu = _uc(img)
     this, vobj, scr = 0x20001000, 0x20002000, 0x20003000
     mu.mem_write(this + 0x24 + 0xC, struct.pack("<I", vobj))
     mu.mem_write(this + 0x64, struct.pack("<I", scr))
-    mu.mem_write(vobj + SITES[key]["soc_at"], bytes([soc]))
-    mu.mem_write(vobj + 0x28 + 0x10, struct.pack("<h", temp))
-    mu.mem_write(vobj + 0x10 + 0x18, struct.pack("<H", cap))
+    mu.mem_write(vobj + s["soc_at"], bytes([soc]))
+    mu.mem_write(vobj + s.get("temp_at", 0x28) + 0x10, struct.pack("<h", temp))
+    mu.mem_write(vobj + 0x10 + s.get("cap_at", 0x18), struct.pack("<H", cap))
     return _call(mu, fn, this, demand, count=5000)
 
 
