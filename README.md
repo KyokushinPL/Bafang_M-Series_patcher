@@ -162,9 +162,11 @@ file onto the exe.
    options the build doesn't have are not shown (see [Supported firmware](#supported-firmware)).
 2. Set options on the four tabs: **Key-code unlock**, **Battery**, **Power and
    assist**, **Labels** (on the M510 only **Key-code unlock**, with the level speed %
-   fix, and **Labels**). A tab with a change shows `*`, and the line above the buttons
-   lists every change Generate will write.
-   - The unlock code is written with **+** (one level up) and **-** (one level down).
+   fix, **Power and assist** with only **Stop assist sooner**, and **Labels**). A tab
+   with a change shows `*`, and the line above the buttons lists every change Generate
+   will write.
+   - The unlock code is written with **+** (one level up) and **-** (one level down):
+     4 to 16 presses, with at least one **-**.
    - **Labels** sets the three texts BESST shows: software version, hardware version
      and model. Each row is off and shows the opened file's text; the caption shows
      the stock text. The firmware always sends each text at its stock length (20, 18
@@ -218,7 +220,7 @@ python3 bafangpatch.py -h             # every option with its limits
 ```
 
 For example, the key-code unlock with your own code (+ or u is one level up, - or d one
-level down; write `--unlock-code=-+...` when it starts with -) and a 20 A battery
+level down, at least one down; write `--unlock-code=-+...` when it starts with -) and a 20 A battery
 current limit:
 
 ```

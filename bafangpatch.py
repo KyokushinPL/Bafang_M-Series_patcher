@@ -105,8 +105,9 @@ HOW THE UNLOCK WORKS
   the normal speed limit, and the throttle only works at walking speed (up to
   4 km/h, or the value you set).
 - Unlocked: type the secret code with the + and - buttons on the display, with
-  short pauses. The assist now goes up to your unlocked speed limit (99 km/h,
-  or the value you set), and the throttle works up to that limit too.
+  short pauses. The code has 4 to 16 presses and at least one -. The assist now
+  goes up to your unlocked speed limit (99 km/h, or the value you set), and the
+  throttle works up to that limit too.
 - To lock again, type the code again or switch the bike off.
 - If "Show the active limit on the display" is ticked, the display shows which
   limit is on.
@@ -1609,7 +1610,9 @@ def main(argv=None):
     if BOOT3:                         # new-bootloader header: the CRC of everything after it
         was = struct.unpack_from(">H", d, CRC_AT)[0]
         if was != in_crc:             # a hand-edited label, for example: still patched, CRC put right
-            print("note: the input's header CRC16 0x%04X does not match its contents (0x%04X); "
+            # (not a "note:" line: the app's final message shows the first note, and this one asks
+            # nothing of the rider, so the size note below must stay the one it shows)
+            print("new-bootloader header: the input's CRC16 0x%04X does not match its contents (0x%04X); "
                   "the output gets a correct one" % (was, in_crc))
         crc = image_crc(d)
         struct.pack_into(">H", d, CRC_AT, crc)
