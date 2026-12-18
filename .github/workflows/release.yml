@@ -38,7 +38,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install PyInstaller (pinned, hash-checked)
-        run: python -m pip install --require-hashes --only-binary=:all: -r .github/build-requirements.txt
+        run: 'python -m pip install --require-hashes --only-binary=:all: -r .github/build-requirements.txt'
       - name: Build BafangPatcher.exe
         run: pyinstaller --noconfirm --onefile --windowed --name BafangPatcher --add-data "pixel;pixel" --icon pixel/icon.ico bafanggui.pyw
       - name: Zip the exe
