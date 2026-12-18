@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-"""Bafang M500 / M600 firmware patcher
+"""Bafang M500 / M600 / M510 firmware patcher
 
 WHAT IT DOES
-This tool changes settings in the firmware file of a Bafang M500 or M600 motor
-controller. You open the original file, pick what to change and save a new file.
-The original file is never changed. If you change nothing, the new file is an
-exact copy of the original.
+This tool changes settings in the firmware file of a Bafang M500, M600 or M510
+motor controller. You open the original file, pick what to change and save a
+new file. The original file is never changed. If you change nothing, the new
+file is an exact copy of the original.
 
 You put the new file on the bike yourself, for example with BESST. Always keep
 the original file, so you can go back to it.
 
 WHICH FILES WORK
-Only these seven original Bafang files, or a copy of one where only the names
+Only these thirteen original Bafang files, or a copy of one where only the names
 that BESST shows were changed:
 
   Motor   Battery   Version   File name
@@ -22,16 +22,39 @@ that BESST shows were changed:
   M500    48 V      15.8      CRX10NC4813i142015.8-28-2230-20210805.bin
   M500    43 V      43.9      CRX10NC4315i142043.9-20-1652-20220408.bin
   M500    36 V      17.7      CRX10NC3617i142017.7-28-2230-20200911.bin
+  M510    48 V      03.2      (file names of the M510 files below)
+  M510    43 V      02.1.0
+  M510    48 V      03.0
+  M510    48 V      03.6
+  M510    43 V      04.3
+  M510    36 V      19.4
 
 The 46.2.yy file is
   CRX10NC4818i132046_2_yy_28_2230_boot3_0_93_20220927190208_1.bin
 It is for M600 controllers with the new bootloader (sold from about 2023). Only
 use it on a controller that already runs a new-bootloader version (BESST shows
-the version, for example 46.2). The other files are for the older controllers.
+the version, for example 46.2). The other M600 files are for the older
+controllers.
+
+The M510 files are
+  CRX10NC4814i101003.2-28-2230-boot3.0-20220523131321.bin
+  CRX10NC4316i101002.1.0-28-2230-boot3.0-20220721112544.bin
+  CRX10NC4814i101003.0-28-2230-boot3.0-20220628153910.bin
+  CRX10NC4814i101003.6-28-2230-boot3.0-91-20221109142919.bin
+  CRX10NC4316i101004.3-29-2265-boot3.0-91-20220713142030.bin
+  CRX10NC3619i101019.4-28-2230-boot3.0-91-20220813173135.bin
+They are for the M510 controllers called FC 1.0 (BESST shows "FC 1.0" or
+"FC 1.1" in the hardware version). There are three kinds of these controllers,
+and a file only goes on its own kind: 03.0 is for the older "Rev_E" controllers,
+03.2 and 02.1.0 are for "Rev_I" controllers, and 03.6, 04.3 and 19.4 (the names
+with "91") are for the newest ones. Put a file only on a controller that already
+runs a version of the same kind. The tool checks that you opened exactly one of
+these files.
 
 Any other file is refused: other versions (also the factory 46.2 that BESST Pro
-can tune), M510 motors, display firmware, and files where this tool already
-changed more than the names (open the original file instead).
+can tune, other M510 versions such as 03.1 or 03.5, and the M510 FC 2.x
+controllers), display firmware, and files where this tool already changed more
+than the names (open the original file instead).
 
 HOW TO USE THE APP
 1. Click "Open firmware..." and pick your original file. The app shows which
@@ -49,8 +72,12 @@ WHAT YOU CAN CHANGE
 - Power and assist: the battery current limit, a fixed speed limit, the throttle
   power for each level, the assist strength and the assist maximum for each
   level, the "start window" (the first seconds after you start pedalling: a
-  power cap for each level and its length), and motor phase advance (risky:
-  leave it off unless you know you need it).
+  power cap for each level and its length), "Stop assist sooner" and motor
+  phase advance (risky: leave it off unless you know you need it).
+- Stop assist sooner: when you ease off the pedals but keep turning the cranks,
+  the assist fades out in half a second and stops after half a crank turn. On
+  the original files this takes up to 2-3 seconds and 1-1.7 turns. The assist
+  always stops at once when the cranks stop.
 - Labels: the software version, hardware version and model names that BESST
   shows. A new name can be as long as the original name, but not longer.
 
@@ -62,6 +89,17 @@ check, and its charge derate works differently: four steps that count for every
 battery, and no "warm rows" choice. The app does not show a setting it cannot
 change on the opened motor.
 
+On the M510, BESST and the official app already set most things: the power and
+speed of each level, the start, the acceleration and the speed limit. So for the
+M510 this tool changes only four things: the key-code unlock, the level speed %
+fix, "Stop assist sooner" and the names. The battery tab is not shown, and the
+power tab only has "Stop assist sooner".
+- Level speed % fix: in the original M510 files, a level whose speed % (set in
+  BESST) is below 100 stops helping altogether. With the fix, that level helps
+  up to that % of the speed limit, the same way as Bafang's own fix. The unlock
+  always includes this fix. Bafang already fixed this in 03.6 and 19.4, so
+  there the fix is not offered.
+
 HOW THE UNLOCK WORKS
 - Locked: the bike is locked every time you switch it on. The assist stops at
   the normal speed limit, and the throttle only works at walking speed (up to
@@ -72,6 +110,11 @@ HOW THE UNLOCK WORKS
 - To lock again, type the code again or switch the bike off.
 - If "Show the active limit on the display" is ticked, the display shows which
   limit is on.
+- On the M510 the normal limit is the speed limit set in BESST or the official
+  app. The speed % of each level still counts, locked or unlocked: a level at
+  50 % helps up to half of the limit that is on. A level set above 100 % goes
+  past the limit until you switch off, so keep every level at 100 % or less if
+  the bike must stay within the law when locked.
 
 BE CAREFUL
 Tested on one bike (an M600 controller with version 46.7): the throttle, removing
@@ -106,6 +149,7 @@ Run it with -h to see every option.
 #   number and customer number are not in the file. M600 46.2.yy sends its software
 #   version with the text's own length (strlen); we still pad to the stock 23 characters.
 import argparse
+import binascii
 import os
 import re
 import struct
@@ -127,8 +171,6 @@ PA_MOVS_ORIG = bytes.fromhex("0f20")                    # movs r0,#0xf
 PA_RSBS_ORIG = bytes.fromhex("d0f10f00")                # rsbs.w r0,r0,#0xf
 UNLOCK_MAGIC = b"ULK3"
 LARGEST_OFFICIAL = 74994          # largest official image of this format (M500 15.8)
-LARGEST_BOOT3 = 92114             # largest official boot3.0 image (M510 03.2, another bootloader:
-                                  # not a size reference for the M600 boot-93 file)
 CRC_AT = 0x10                     # boot3.0: CRC16-XMODEM of file[0x20:], big-endian
 LABEL_LEN = 0xC0                  # identification label: three 64-byte zero-padded strings
 LABEL_FIELD = 0x40                # each of the three texts sits in its own 64-byte field
@@ -209,6 +251,22 @@ LABEL_SEND_M500 = ((0x767E, 20), (0x7814, 18), (0x7992, 14))     # M500 48 V and
 # M600 46.2.yy: the software reply sends strlen(text), so it has no length site (None); the
 # text is still padded to the stock 23 characters. The model reply is the M500 kind (14).
 LABEL_SEND_M600N = ((None, 23), (0x77E8, 18), (0x7966, 14))
+
+# M510 (FC 1.0): the software reply sends strlen(text) (no length site); hardware 18, model 14.
+LABEL_SEND_M510 = ((0xB79A, 18), (0xB932, 14))
+
+# M510 (FC 1.0) level speed %: the speed taper scales the speed limit by the level's speed %
+# (BESST), but divides first, limit * (pct / 100), so any value below 100 gives 0 and that level
+# stops helping (from a standstill). The fix replaces the taper's level switch (32 bytes at
+# taper + 0x38, the same on the three builds with the fault) with one lookup that multiplies
+# first, limit * pct / 100, as Bafang's own code in 03.6 and 19.4 does, above 100 % too (owner,
+# 2026-12-18: "keep it the same as bafang do"; stock 03.2: 100-199 % count as 100 %, 200-255 %
+# as 200 %; every build resets values above 100 to 100 at power-up):
+#   subs r1,r0,#1; cmp r1,#8; bhi end; add r1,sb; ldrb.w r0,[r1,#0x70]; smulbb r8,r8,r0;
+#   movs r1,#100; sdiv r8,r8,r1; b end; nop x4
+# The nine old per-level blocks after it are no longer reached. Levels 0 and walk stay unscaled.
+SPD_PCT_ORIG = bytes.fromhex("01280dd053d303281ad011d3052827d01ed3072834d02bd3092841d038d346e0")
+SPD_PCT_NEW = bytes.fromhex("411e082953d8494491f8700018fb00f8642198fbf1f84ae000bf00bf00bf00bf")
 
 # ---- embedded unlock blobs (unlock/build.sh m600|m500|m500-36|m500-43) ----
 UNLOCK_BLOB_M600 = bytes.fromhex(
@@ -307,10 +365,148 @@ UNLOCK_SYMS_M600N = {'CFG': 94460, 'hook_level': 94472, 'thr_active': 94490, 'fb
                      'seq_feed': 94556, 'speed_limit_get': 94790, 'thr_taper': 94842, 'thr_allowed': 94878,
                      'lv3': 94920, 'lv5': 94924, 'lv9': 94930}
 
+UNLOCK_BLOB_M510 = bytes.fromhex(
+    "554c4b333200101ede03f0f001b5e17a00f026f8bde8014046f2f94c604710b5"
+    "4ff67f418847040009d0d8f808004cf6cf41884700f0b5f8002808bf00242000"
+    "10bd054b1b7813b1044a128900e042890a235a437047000094230020b4b70100"
+    "80b501f00f01032911d0092908d005291cd14bf684134ff0060cc0f201030ce0"
+    "4bf68a134ff00a0cc0f2010305e04bf680134ff0040cc0f20103c0b2002100bf"
+    "5a5c824203d001318c45f9d1ff2142f29530c2f20000437899420bd14bf2b472"
+    "c0f201028178d27991420cd281780131817080bd0022ff298270417018bfff2b"
+    "04d1027080bd0021017080bdcb1a591c01d0012bf5d14bf2b47cc0f2010c9cf8"
+    "06e0b0f8051002784900012b08bf01310f2a9abf027801321022724512d34ff0"
+    "ff3303fa0ef36fea030ebcf80ac001ea0e03634506d110f8012c82f0010200f8"
+    "012c0022a0f80510cbe742f29432c2f20002b0f84a00117800294bf2b471c0f2"
+    "010102d00831088870471279002a08bf704731f8042f904288bf0888704710b5"
+    "42f29434c2f200042378b3fa83f35b09237149f2d123c0f20103984700212171"
+    "10bd42f29431c2f20001097809b10120704701464bf2b470c0f20100808800f1"
+    "140200208a42c8bf01207047000c0203000b0d15170300010b0c0d0215161703")
+UNLOCK_SYMS_M510 = {'CFG': 112564, 'hook_level': 112576, 'thr_active': 112594, 'fb_limit': 112630,
+                    'seq_feed': 112660, 'speed_limit_get': 112894, 'thr_taper': 112946,
+                    'thr_allowed': 112982, 'lv3': 113024, 'lv5': 113028, 'lv9': 113034}
+UNLOCK_BLOB_M510_43 = bytes.fromhex(
+    "554c4b333200101ede03f0f001b5e17a00f026f8bde8014046f2f94c604710b5"
+    "4ff67f418847040009d0d8f808004cf6cf41884700f0b5f8002808bf00242000"
+    "10bd054b1b7813b1044a128900e042890a235a437047000094230020b0b70100"
+    "80b501f00f01032911d0092908d005291cd14bf680134ff0060cc0f201030ce0"
+    "4bf686134ff00a0cc0f2010305e04bf67c134ff0040cc0f20103c0b2002100bf"
+    "5a5c824203d001318c45f9d1ff2142f29530c2f20000437899420bd14bf2b072"
+    "c0f201028178d27991420cd281780131817080bd0022ff298270417018bfff2b"
+    "04d1027080bd0021017080bdcb1a591c01d0012bf5d14bf2b07cc0f2010c9cf8"
+    "06e0b0f8051002784900012b08bf01310f2a9abf027801321022724512d34ff0"
+    "ff3303fa0ef36fea030ebcf80ac001ea0e03634506d110f8012c82f0010200f8"
+    "012c0022a0f80510cbe742f29432c2f20002b0f84a00117800294bf2b071c0f2"
+    "010102d00831088870471279002a08bf704731f8042f904288bf0888704710b5"
+    "42f29434c2f200042378b3fa83f35b09237149f2cd23c0f20103984700212171"
+    "10bd42f29431c2f20001097809b10120704701464bf2b070c0f20100808800f1"
+    "140200208a42c8bf01207047000c0203000b0d15170300010b0c0d0215161703")
+UNLOCK_SYMS_M510_43 = {'CFG': 112560, 'hook_level': 112572, 'thr_active': 112590,
+                       'fb_limit': 112626, 'seq_feed': 112656, 'speed_limit_get': 112890,
+                       'thr_taper': 112942, 'thr_allowed': 112978, 'lv3': 113020, 'lv5': 113024,
+                       'lv9': 113030}
+UNLOCK_BLOB_M510E = bytes.fromhex(
+    "554c4b333200101ede03f0f001b5e17a00f026f8bde8014046f2f94c604710b5"
+    "4ff6af218847040009d0d8f808004cf6c741884700f0b5f8002808bf00242000"
+    "10bd054b1b7813b1044a128900e042890a235a43704700008823002088a80100"
+    "80b501f00f01032911d0092908d005291cd14af658234ff0060cc0f201030ce0"
+    "4af65e234ff00a0cc0f2010305e04af654234ff0040cc0f20103c0b2002100bf"
+    "5a5c824203d001318c45f9d1ff2142f28930c2f20000437899420bd14af68802"
+    "c0f201028178d27991420cd281780131817080bd0022ff298270417018bfff2b"
+    "04d1027080bd0021017080bdcb1a591c01d0012bf5d14af6880cc0f2010c9cf8"
+    "06e0b0f8051002784900012b08bf01310f2a9abf027801321022724512d34ff0"
+    "ff3303fa0ef36fea030ebcf80ac001ea0e03634506d110f8012c82f0010200f8"
+    "012c0022a0f80510cbe742f28832c2f20002b0f84a00117800294af68801c0f2"
+    "010102d00831088870471279002a08bf704731f8042f904288bf0888704710b5"
+    "42f28834c2f200042378b3fa83f35b09237148f24573c0f20103984700212171"
+    "10bd42f28831c2f20001097809b10120704701464af68800c0f20100808800f1"
+    "140200208a42c8bf01207047000c0203000b0d15170300010b0c0d0215161703")
+UNLOCK_SYMS_M510E = {'CFG': 108680, 'hook_level': 108692, 'thr_active': 108710, 'fb_limit': 108746,
+                     'seq_feed': 108776, 'speed_limit_get': 109010, 'thr_taper': 109062,
+                     'thr_allowed': 109098, 'lv3': 109140, 'lv5': 109144, 'lv9': 109150}
+
+UNLOCK_BLOB_M510N = bytes.fromhex(
+    "554c4b333200101ede03f0f001b5e17a00f026f8bde8014046f2b55c604710b5"
+    "0c498847040009d0d9f808004df24361884700f0b6f8002808bf0024200010bd"
+    "054b1b7813b1054a128900e042890a235a4370474b0401002c25002058bc0100"
+    "80b501f00f01032911d0092908d005291cd14bf628634ff0060cc0f201030ce0"
+    "4bf62e634ff00a0cc0f2010305e04bf624634ff0040cc0f20103c0b2002100bf"
+    "5a5c824203d001318c45f9d1ff2142f22d50c2f20000437899420bd14bf65842"
+    "c0f201028178d27991420cd281780131817080bd0022ff298270417018bfff2b"
+    "04d1027080bd0021017080bdcb1a591c01d0012bf5d14bf6584cc0f2010c9cf8"
+    "06e0b0f8051002784900012b08bf01310f2a9abf027801321022724512d34ff0"
+    "ff3303fa0ef36fea030ebcf80ac001ea0e03634506d110f8012c82f0010200f8"
+    "012c0022a0f80510cbe742f22c52c2f20002b0f84a00117800294bf65841c0f2"
+    "010102d00831088870471279002a08bf704731f8042f904288bf0888704710b5"
+    "42f22c54c2f200042378b3fa83f35b09237149f28503c0f20103984700212171"
+    "10bd42f22c51c2f20001097809b10120704701464bf65840c0f20100808800f1"
+    "140200208a42c8bf01207047000c0203000b0d15170300010b0c0d0215161703")
+UNLOCK_SYMS_M510N = {'CFG': 113752, 'hook_level': 113764, 'thr_active': 113782, 'fb_limit': 113816,
+                     'seq_feed': 113848, 'speed_limit_get': 114082, 'thr_taper': 114134,
+                     'thr_allowed': 114170, 'lv3': 114212, 'lv5': 114216, 'lv9': 114222}
+UNLOCK_BLOB_M510N_43 = bytes.fromhex(
+    "554c4b333200101ede03f0f001b5e17a00f026f8bde8014046f2f94c604710b5"
+    "4ff6b3218847040009d0d8f808004cf6cb41884700f0b5f8002808bf00242000"
+    "10bd054b1b7813b1044a128900e042890a235a43704700002c25002058b90100"
+    "80b501f00f01032911d0092908d005291cd14bf628334ff0060cc0f201030ce0"
+    "4bf62e334ff00a0cc0f2010305e04bf624334ff0040cc0f20103c0b2002100bf"
+    "5a5c824203d001318c45f9d1ff2142f22d50c2f20000437899420bd14bf65812"
+    "c0f201028178d27991420cd281780131817080bd0022ff298270417018bfff2b"
+    "04d1027080bd0021017080bdcb1a591c01d0012bf5d14bf6581cc0f2010c9cf8"
+    "06e0b0f8051002784900012b08bf01310f2a9abf027801321022724512d34ff0"
+    "ff3303fa0ef36fea030ebcf80ac001ea0e03634506d110f8012c82f0010200f8"
+    "012c0022a0f80510cbe742f22c52c2f20002b0f84a00117800294bf65811c0f2"
+    "010102d00831088870471279002a08bf704731f8042f904288bf0888704710b5"
+    "42f22c54c2f200042378b3fa83f35b09237149f21523c0f20103984700212171"
+    "10bd42f22c51c2f20001097809b10120704701464bf65810c0f20100808800f1"
+    "140200208a42c8bf01207047000c0203000b0d15170300010b0c0d0215161703")
+UNLOCK_SYMS_M510N_43 = {'CFG': 112984, 'hook_level': 112996, 'thr_active': 113014, 'fb_limit': 113050,
+                        'seq_feed': 113080, 'speed_limit_get': 113314, 'thr_taper': 113366,
+                        'thr_allowed': 113402, 'lv3': 113444, 'lv5': 113448, 'lv9': 113454}
+UNLOCK_BLOB_M510N_36 = bytes.fromhex(
+    "554c4b333200101ede03f0f001b5e17a00f026f8bde8014046f2b55c604710b5"
+    "0c498847040009d0d9f808004df23f61884700f0b6f8002808bf0024200010bd"
+    "054b1b7813b1054a128900e042890a235a437047330401002825002018b80100"
+    "80b501f00f01032911d0092908d005291cd14bf6e8134ff0060cc0f201030ce0"
+    "4bf6ee134ff00a0cc0f2010305e04bf6e4134ff0040cc0f20103c0b2002100bf"
+    "5a5c824203d001318c45f9d1ff2142f22950c2f20000437899420bd14bf61802"
+    "c0f201028178d27991420cd281780131817080bd0022ff298270417018bfff2b"
+    "04d1027080bd0021017080bdcb1a591c01d0012bf5d14bf6180cc0f2010c9cf8"
+    "06e0b0f8051002784900012b08bf01310f2a9abf027801321022724512d34ff0"
+    "ff3303fa0ef36fea030ebcf80ac001ea0e03634506d110f8012c82f0010200f8"
+    "012c0022a0f80510cbe742f22852c2f20002b0f84a00117800294bf61801c0f2"
+    "010102d00831088870471279002a08bf704731f8042f904288bf0888704710b5"
+    "42f22854c2f200042378b3fa83f35b09237149f29513c0f20103984700212171"
+    "10bd42f22851c2f20001097809b10120704701464bf61800c0f20100808800f1"
+    "140200208a42c8bf01207047000c0203000b0d15170300010b0c0d0215161703")
+UNLOCK_SYMS_M510N_36 = {'CFG': 112664, 'hook_level': 112676, 'thr_active': 112694, 'fb_limit': 112728,
+                        'seq_feed': 112760, 'speed_limit_get': 112994, 'thr_taper': 113046,
+                        'thr_allowed': 113082, 'lv3': 113124, 'lv5': 113128, 'lv9': 113134}
+
+# The options an M510 build takes (main() refuses the rest there).
+M510_ONLY = ("unlock", "level_speed_fix", "stop_sooner", "labels")
+M510_ONLY_FIXED = ("unlock", "stop_sooner", "labels")      # 03.6 and 19.4: Bafang fixed the level speed % there
+ONLY_NOTE = ("on M510 this tool changes only the key-code unlock, the level speed % fix, stop assist "
+             "sooner and the names BESST shows; the official app sets the rest")
+
+# What a build with ONLY set (M510) leaves out: every site of the options it refuses.
+_NOT_ON_ONLY = ("VOLT_CFG", "VOLT_RECS", "VOLT_REC_ORIG", "SOC_CFG", "SOC_BP0", "SOC_SL0", "SOC_OF0", "SOC_ORIG",
+                "PAS_CFG", "PAS_GAIN", "THR_AT", "THR_LEVEL", "PAS_MAX", "PAS_MAX_SITES", "PAS_LIMIT",
+                "PAS_EFF_SITES", "PAS_CAP_SITES", "PAS_L5_CAP", "CUR_SCALE", "CUR_STOCK", "CUR_MAX",
+                "CHG_STEP_SITES", "CHG_STOCK", "CHG_N", "DERATE_SKIP", "PA_IFULL", "PA_AMPS", "PA_MOVS", "PA_RSBS")
+
 
 def _m(**k):
     """Finish a model: fill the derived site addresses from the base ones."""
     k["CUR_LIMIT"] = k["CUR_STRUCT"] + 0x0C
+    k.setdefault("ONLY", None)
+    k.setdefault("SPD_PCT_AT", None)
+    k.setdefault("FORUM", False)      # True: the stock file is only on the forum (never in a repo)
+    if k["ONLY"]:                     # a build with only the options in ONLY (M510)
+        for name in _NOT_ON_ONLY:
+            k.setdefault(name, None)
+        k.update(DERATE_OK=False, PA_OK=False, START_CAP=None, START_WIN=None, START_IDLE=None,
+                 DERATE_WARM=None, SON=None, SON_IMM=None)
+        return _m_defaults(k)
     k["VOLT_RECS"] = (k["VOLT_CFG"] + 0x10, k["VOLT_CFG"] + 0x40)
     k["SOC_BP0"] = k["SOC_CFG"] + 0x28
     k["SOC_SL0"] = k["SOC_CFG"] + 0x58
@@ -331,9 +527,13 @@ def _m(**k):
         k["CHG_STOCK"] = CHG_STOCK_3
     if "CHG_STEP_SITES" in k:
         k["CHG_N"] = len(k["CHG_STOCK"].split(","))
-    k["VLIM"], k["V_RIDE_STOCK"] = k.pop("VCLASS")
     for name in ("START_CAP", "START_WIN", "START_IDLE", "DERATE_WARM", "SON", "SON_IMM"):
         k.setdefault(name, None)
+    return _m_defaults(k)
+
+
+def _m_defaults(k):
+    k["VLIM"], k["V_RIDE_STOCK"] = k.pop("VCLASS")
     k.setdefault("SON_NOTE", "")
     k.setdefault("WARM_NOTE", "")
     k.setdefault("BOOT3", False)
@@ -486,7 +686,127 @@ MODELS = {
     PA_MOVS=0x118F8, PA_RSBS=0x11902,
     START_NOTE="this build has no start window (normal riding rules from the first moment)",
     UNLOCK_BASE=0x17290, UNLOCK_BLOB=UNLOCK_BLOB_M500_36, UNLOCK_SYMS=UNLOCK_SYMS_M500_36, VARS_RAM=0x20002510),
+
+ # M510 (FC 1.0, boot3.0 header). Only the unlock, the level speed % fix and the label texts:
+ # the official app (BESST) already sets the level assist %, level speed %, speed limit, start
+ # pulses and acceleration on these. Boot 90 = Rev_I controllers, boot 89 = Rev_E; a file only
+ # flashes on its own bootloader, so the size note compares with the largest file for it.
+ # The ride struct is r8 at the throttle-active call (unlock built with RIDE_REG=r8); the level
+ # hook is the 0x6300 handler's mapper call (the copy at 0x67AE sits behind a 0x6300 check in
+ # the 0x6900 handler and never runs).
+ "m510": _m(NAME="M510 48 V (03.2, FC 1.0)", FAMILY="m510", ONLY=M510_ONLY,
+    STOCK_FILE="CRX10NC4814i101003.2-28-2230-boot3.0-20220523131321.bin",
+    SIZE=92114, HEADER=bytes.fromhex("90698200"), BOOT3=True,
+    SIZE_REF=92114, SIZE_WHAT="the largest official file for this controller (M510 03.2)",
+    SHA="ecbebc10c4b109098834c1459de82cd41b0f6aed5d103b294ce32b60c5f11c12",
+    LABEL=0x1B2D8, CODE_SHA="85d8569c0c07183ebe17a0dc44ace0373a389c9023a9c416d0dc9c1d71280379",
+    LABEL_SEND=((None, 20),) + LABEL_SEND_M510,
+    LABEL_STOCK=("CRX10NC4814i101003.2", "CR X10N.510.FC 1.0", "CR X10N.510.FC"),
+    CUR_STRUCT=0x1B418, CUR_ORIG=bytes.fromhex("00008813013e00008100000069010000"), VCLASS=V48,
+    SPEED_GETTER=0xCCD6, SPD_PCT_AT=0x192D0 + 0x38,
+    HOOK_LEVEL=(0x66AA, bytes.fromhex("fff725ff")), HOOK_THR_ACTIVE=(0x18EEA, bytes.fromhex("f6f7c8fe")),
+    HOOK_THR_TAPER=(0x18F3A, bytes.fromhex("00f0c9f9")), HOOK_FB=(0xA928, bytes.fromhex(FB18)),
+    UNLOCK_BASE=0x1B7B4, UNLOCK_BLOB=UNLOCK_BLOB_M510, UNLOCK_SYMS=UNLOCK_SYMS_M510, VARS_RAM=0x20002394),
+
+ "m510_43": _m(NAME="M510 43 V (02.1.0, FC 1.0)", FAMILY="m510", ONLY=M510_ONLY,
+    STOCK_FILE="CRX10NC4316i101002.1.0-28-2230-boot3.0-20220721112544.bin",
+    SIZE=92110, HEADER=bytes.fromhex("90698200"), BOOT3=True,
+    SIZE_REF=92114, SIZE_WHAT="the largest official file for this controller (M510 03.2)",
+    SHA="03fafc4360f584ff74294ebed65d7d23da0c948aa8a3ea41470eb0eb9cbd2b9a",
+    LABEL=0x1B2D4, CODE_SHA="ed8d3f1ea19e2f7416214c02b42025b1a06191b749cede62f97724f7514d4dce",
+    LABEL_SEND=((None, 22),) + LABEL_SEND_M510,
+    LABEL_STOCK=("CRX10NC4316i101002.1.0", "CR X10N.510.FC 1.0", "CR X10N.510.FC"),
+    CUR_STRUCT=0x1B414, CUR_ORIG=bytes.fromhex("00008813013e000081000000a2010000"), VCLASS=V43,
+    SPEED_GETTER=0xCCD6, SPD_PCT_AT=0x192CC + 0x38,
+    HOOK_LEVEL=(0x66AA, bytes.fromhex("fff725ff")), HOOK_THR_ACTIVE=(0x18EE6, bytes.fromhex("f6f7cafe")),
+    HOOK_THR_TAPER=(0x18F36, bytes.fromhex("00f0c9f9")), HOOK_FB=(0xA928, bytes.fromhex(FB18)),
+    UNLOCK_BASE=0x1B7B0, UNLOCK_BLOB=UNLOCK_BLOB_M510_43, UNLOCK_SYMS=UNLOCK_SYMS_M510_43, VARS_RAM=0x20002394),
+
+ "m510e": _m(NAME="M510 48 V (03.0, FC 1.0 Rev_E)", FAMILY="m510", ONLY=M510_ONLY,
+    STOCK_FILE="CRX10NC4814i101003.0-28-2230-boot3.0-20220628153910.bin",
+    SIZE=88230, HEADER=bytes.fromhex("89458200"), BOOT3=True,
+    SIZE_REF=88230, SIZE_WHAT="the largest official file for this controller (M510 Rev_E 03.0, June 2022)",
+    SHA="a8d6638b169ed51bd85ebe8b8e5492378a9b68354268d226e9a159097b5ed621",
+    LABEL=0x1A3AC, CODE_SHA="bb36d27ad67cce786befded9dd5325104bdbf8f0843fcbbd0ac8e1112df62fcb",
+    LABEL_SEND=((None, 20),) + LABEL_SEND_M510,
+    LABEL_STOCK=("CRX10NC4814i101003.0", "CR X10N.510.FC 1.0", "CR X10N.510.FC"),
+    CUR_STRUCT=0x1A4EC, CUR_ORIG=bytes.fromhex("00008813013e00008100000069010000"), VCLASS=V48,
+    SPEED_GETTER=0xCCCE, SPD_PCT_AT=0x18744 + 0x38,
+    HOOK_LEVEL=(0x66AA, bytes.fromhex("fff725ff")), HOOK_THR_ACTIVE=(0x1835E, bytes.fromhex("f7f7a6fb")),
+    HOOK_THR_TAPER=(0x183AE, bytes.fromhex("00f0c9f9")), HOOK_FB=(0xA928, bytes.fromhex(FB18)),
+    UNLOCK_BASE=0x1A888, UNLOCK_BLOB=UNLOCK_BLOB_M510E, UNLOCK_SYMS=UNLOCK_SYMS_M510E, VARS_RAM=0x20002388),
+
+ # M510 boot 91 (newer FC 1.0 / 1.1 controllers). These files are only on the forum, never in
+ # this repo: the owner supplies their own. 04.3 is the 03.2 code; 03.6 and 19.4 have a rewritten
+ # speed taper that already computes the level speed % correctly (no fix), the ride struct in
+ # r9 at the throttle-active call, and the level mapper's second caller live for 0x6900 frames
+ # from device 9 (only the 0x6300 caller is hooked, as on every other build).
+ "m510n": _m(NAME="M510 48 V (03.6, FC 1.0 boot 91)", FAMILY="m510", ONLY=M510_ONLY_FIXED,
+    STOCK_FILE="CRX10NC4814i101003.6-28-2230-boot3.0-91-20221109142919.bin", FORUM=True,
+    SIZE=93302, HEADER=bytes.fromhex("91698200"), BOOT3=True,
+    SIZE_REF=93302, SIZE_WHAT="the largest official file for this controller (M510 boot 91, 03.6)",
+    SHA="1cfacff8584ecbe93b85bc487ac6ab0116dd993970190a01ea6d51407262e4c6",
+    LABEL=0x1B77C, CODE_SHA="926a410be9c82bbad867b3ce25a212f7741dd11cc13279383d105f82ddb5d961",
+    LABEL_SEND=((None, 20), (0xC12A, 18), (0xC2A8, 14)),
+    LABEL_STOCK=("CRX10NC4814i101003.6", "CR X10N.510.FC 1.0", "CR X10N.510.FC"),
+    CUR_STRUCT=0x1B8BC, CUR_ORIG=bytes.fromhex("00008813013e00008100000069010000"), VCLASS=V48,
+    SPEED_GETTER=0xD64A,
+    HOOK_LEVEL=(0x675C, bytes.fromhex("fff72aff")), HOOK_THR_ACTIVE=(0x18CD4, bytes.fromhex("f7f7b9fb")),
+    HOOK_THR_TAPER=(0x18D22, bytes.fromhex("00f0aff9")), HOOK_FB=(0xB3B8, bytes.fromhex(FB18)),
+    UNLOCK_BASE=0x1BC58, UNLOCK_BLOB=UNLOCK_BLOB_M510N, UNLOCK_SYMS=UNLOCK_SYMS_M510N, VARS_RAM=0x2000252C),
+
+ "m510n_43": _m(NAME="M510 43 V (04.3, FC 1.0 boot 91)", FAMILY="m510", ONLY=M510_ONLY,
+    STOCK_FILE="CRX10NC4316i101004.3-29-2265-boot3.0-91-20220713142030.bin", FORUM=True,
+    SIZE=92534, HEADER=bytes.fromhex("91698200"), BOOT3=True,
+    SIZE_REF=93302, SIZE_WHAT="the largest official file for this controller (M510 boot 91, 03.6)",
+    SHA="9d46e54af17d01b45d3fe760ac211b33e633d1a8f9444ddda6218de2473674b0",
+    LABEL=0x1B47C, CODE_SHA="39dbf7899e6111d30e465cb0193bbc6da7a70d09f7165288a126896f336c09a4",
+    LABEL_SEND=((None, 20), (0xB7A2, 18), (0xB920, 14)),
+    LABEL_STOCK=("CRX10NC4316i101004.3", "CR X10N.510.FC 1.0", "CR X10N.510.FC"),
+    CUR_STRUCT=0x1B5BC, CUR_ORIG=bytes.fromhex("00008813013e000081000000a2010000"), VCLASS=V43,
+    SPEED_GETTER=0xCCD2, SPD_PCT_AT=0x19214 + 0x38,
+    HOOK_LEVEL=(0x66AA, bytes.fromhex("fff725ff")), HOOK_THR_ACTIVE=(0x18E2E, bytes.fromhex("f6f740fe")),
+    HOOK_THR_TAPER=(0x18E7E, bytes.fromhex("00f0c9f9")), HOOK_FB=(0xA98C, bytes.fromhex(FB18)),
+    UNLOCK_BASE=0x1B958, UNLOCK_BLOB=UNLOCK_BLOB_M510N_43, UNLOCK_SYMS=UNLOCK_SYMS_M510N_43, VARS_RAM=0x2000252C),
+
+ "m510n_36": _m(NAME="M510 36 V (19.4, FC 1.1 boot 91)", FAMILY="m510", ONLY=M510_ONLY_FIXED,
+    STOCK_FILE="CRX10NC3619i101019.4-28-2230-boot3.0-91-20220813173135.bin", FORUM=True,
+    SIZE=92214, HEADER=bytes.fromhex("91698200"), BOOT3=True,
+    SIZE_REF=93302, SIZE_WHAT="the largest official file for this controller (M510 boot 91, 03.6)",
+    SHA="49fb8d6fff38b9726759f43ed400163be5a724a6a2b0edb74f5f0c275e7031b6",
+    LABEL=0x1B33C, CODE_SHA="41206930693c2f49e86ef6310e059bbc1eda04c0e120a091602711a0ab9e4ef4",
+    LABEL_SEND=((None, 20), (0xC11E, 18), (0xC29C, 14)),
+    LABEL_STOCK=("CRX10NC3619i101019.4", "CR X10N.510.FC 1.1", "CR X10N.510.FC"),
+    CUR_STRUCT=0x1B47C, CUR_ORIG=bytes.fromhex("00008813013e000081000000ea010000"), VCLASS=V36,
+    SPEED_GETTER=0xD646,
+    HOOK_LEVEL=(0x675C, bytes.fromhex("fff72aff")), HOOK_THR_ACTIVE=(0x18DEA, bytes.fromhex("f7f722fb")),
+    HOOK_THR_TAPER=(0x18E38, bytes.fromhex("00f0acf9")), HOOK_FB=(0xB3B0, bytes.fromhex(FB18)),
+    UNLOCK_BASE=0x1B818, UNLOCK_BLOB=UNLOCK_BLOB_M510N_36, UNLOCK_SYMS=UNLOCK_SYMS_M510N_36, VARS_RAM=0x20002528),
 }
+
+# "Stop assist sooner" (owner card 2026-12-18, "Yes, on all builds"). The PAS config block (the
+# cadence sensor's config, RUNON_CFG) holds, per speed band (cadence band on the 48-pulse M510
+# builds), the time the assist output takes to fade from full to nothing (ms, 8 halfwords) and
+# how many cadence edges without pedal force clear the assist (8 bytes; 32 or 48 edges per crank
+# turn). The option sets the fade to 500 ms (Bafang's own value on M510 03.0) and the edges to
+# half a turn, never above stock; on M510 03.6 it also drops the 5 % floor of its pedalling state
+# (target below 0xCD held at 0xCC: bge -> b). (block, ppr, stock fade ms, stock edges)
+_E32 = (16, 16, 32, 32, 32, 48, 48, 48)
+RUNON_SITES = {
+    "m600": (0x1661C, 32, 2000, _E32), "m643": (0x1661C, 32, 2000, _E32), "m636": (0x1661C, 32, 2000, _E32),
+    "m600n": (0x164BC, 32, 2000, _E32), "m500": (0x168D4, 32, 2000, _E32),
+    "m543": (0x166EC, 32, 2000, (32, 32, 32, 32, 32, 48, 48, 48)), "m536": (0x16690, 32, 2000, _E32),
+    "m510": (0x1ABD8, 32, 2000, (48,) * 8), "m510_43": (0x1ABD4, 32, 2000, (48,) * 8),
+    "m510n_43": (0x1AD78, 32, 2000, _E32),
+    "m510e": (0x19AE0, 48, 500, (48,) * 8), "m510n": (0x1AF14, 48, 3000, (80,) * 8),
+    "m510n_36": (0x1AAD8, 48, 2000, (48,) * 8),
+}
+SOONER_MS = 500
+for _k, (_cfg, _ppr, _ms, _edges) in RUNON_SITES.items():
+    MODELS[_k].update(RUNON_CFG=_cfg, RUNON_PPR=_ppr, RUNON_STOCK=((_ms,) * 8, _edges),
+                      RUNON_DOWN=_cfg + (0x3C if _ppr == 32 else 0x4C), RUNON_EDGES=_cfg + (0x8C if _ppr == 32 else 0x9C),
+                      FLOOR_AT=None)
+MODELS["m510n"].update(FLOOR_AT=0x181CE, FLOOR_ORIG=bytes.fromhex("01da"), FLOOR_NEW=bytes.fromhex("01e0"))
 
 
 def init_units(counts):
@@ -626,16 +946,19 @@ def detect_model(d):
 def stock_values(key):
     """Stock values of build `key`, for front ends (GUI fields, hints)."""
     m = MODELS[key]
-    rec = m["VOLT_REC_ORIG"][0]                 # rest-cut, rest-back, ride-cut, ride-back
+    only = m["ONLY"]                            # M510: the battery and power values are not read
+    rec = m["VOLT_REC_ORIG"][0] if not only else None   # rest-cut, rest-back, ride-cut, ride-back
+    volts = lambda c: None if only else round(counts_to_volts(c), 1)
     son_v = (counts_to_volts(min(n for n in range(1000, 3000) if init_units(n) > m["SON_IMM"]))
              if m["SON"] else None)
     return dict(
         name=m["NAME"], family=family_of(key), stock_file=m["STOCK_FILE"], size=m["SIZE"],
-        current=m["CUR_STOCK"], current_max=m["CUR_MAX"], current_note=m["CUR_NOTE"],
-        lv_ride=round(counts_to_volts(rec[2]), 1), lv_rest=round(counts_to_volts(rec[0]), 1),
-        lv_back=round(counts_to_volts(rec[1]), 1), lv_records_differ=m["VOLT_REC_ORIG"][0] != m["VOLT_REC_ORIG"][1],
+        only=list(only) if only else None, level_speed_fix=m["SPD_PCT_AT"] is not None,
+        current=m["CUR_STOCK"], current_max=m["CUR_MAX"], current_note=m.get("CUR_NOTE", ""),
+        lv_ride=volts(rec and rec[2]), lv_rest=volts(rec and rec[0]),
+        lv_back=volts(rec and rec[1]), lv_records_differ=not only and m["VOLT_REC_ORIG"][0] != m["VOLT_REC_ORIG"][1],
         lv_limits=m["VLIM"], volts_class=m["V_RIDE_STOCK"], son=round(son_v, 1) if son_v else None,
-        son_note=m.get("SON_NOTE", ""), estimate_v=round(counts_to_volts(m["SOC_ORIG"][0]), 1),
+        son_note=m.get("SON_NOTE", ""), estimate_v=volts(m["SOC_ORIG"] and m["SOC_ORIG"][0]),
         derate=m["DERATE_OK"], derate_note=m.get("DERATE_NOTE", ""),
         derate_warm=m["DERATE_WARM"] is not None, derate_steps=m.get("CHG_N", 0),
         boot3=m["BOOT3"], size_ref=m["SIZE_REF"],
@@ -645,7 +968,9 @@ def stock_values(key):
         start_cap="100,100,100,100,100", start_s=START_WIN_STOCK_S if m["START_WIN"] else None,
         start_note=m.get("START_NOTE", ""),
         labels=list(m["LABEL_STOCK"]), label_max=[n for _, n in m["LABEL_SEND"]],
-        unlock_size=off(m["UNLOCK_BASE"]) + len(m["UNLOCK_BLOB"]))
+        unlock_size=off(m["UNLOCK_BASE"]) + len(m["UNLOCK_BLOB"]),
+        runon_s=max(m["RUNON_STOCK"][0]) / 1000, runon_turns=max(m["RUNON_STOCK"][1]) / m["RUNON_PPR"],
+        runon_floor=m["FLOOR_AT"] is not None)
 
 
 def start_cap_table(pct):
@@ -670,11 +995,18 @@ def select_model(key):
 
 
 # Variant families, keyed by the header's first byte (0x89 = M600, 0x93 = M600 with the new
-# bootloader, 0x88 = M500).
+# bootloader, 0x88 = M500). An M510 build names its family (FAMILY): its Rev_E header starts
+# with 0x89 like M600.
 FAMILY_OF_HW = {0x89: "m600", 0x93: "m600", 0x88: "m500"}
-FAMILIES = {fam: [k for k, m in MODELS.items() if FAMILY_OF_HW[m["HEADER"][0]] == fam]
-            for fam in ("m600", "m500")}
-FAMILY_NAME = {"m600": "M600", "m500": "M500"}
+
+
+def family_of(key):
+    m = MODELS[key]
+    return m.get("FAMILY") or FAMILY_OF_HW[m["HEADER"][0]]
+
+
+FAMILIES = {fam: [k for k in MODELS if family_of(k) == fam] for fam in ("m600", "m500", "m510")}
+FAMILY_NAME = {"m600": "M600", "m500": "M500", "m510": "M510"}
 # Which variants this build accepts. A single-family app narrows it via set_family();
 # left at all seven, the tool is the combined patcher.
 ALLOWED = set(MODELS)
@@ -685,10 +1017,6 @@ def set_family(fam):
     global ALLOWED
     ALLOWED = set(FAMILIES[fam])
     return ALLOWED
-
-
-def family_of(key):
-    return FAMILY_OF_HW[MODELS[key]["HEADER"][0]]
 
 
 select_model("m600")       # import-time default; main() selects by the input file
@@ -760,7 +1088,8 @@ def load_unlock(build_dir):
     if not build_dir:
         return UNLOCK_BLOB, UNLOCK_SYMS
     suffix = {"m600": "", "m643": "", "m636": "", "m600n": "-m600n", "m500": "-m500",
-              "m536": "-m500-36", "m543": "-m500-43"}[MODEL]
+              "m536": "-m500-36", "m543": "-m500-43", "m510": "-m510", "m510_43": "-m510-43",
+              "m510e": "-m510e", "m510n": "-m510n", "m510n_43": "-m510n-43", "m510n_36": "-m510n-36"}[MODEL]
     with open(os.path.join(build_dir, "unlock%s.bin" % suffix), "rb") as f:
         blob = f.read()
     syms = {}
@@ -829,6 +1158,42 @@ def apply_unlock(d, a):
           " unlocked limit %.1f km/h, code %s (%s), gap < %.1f s, display feedback %s"
           % (len(blob), UNLOCK_BASE, off(UNLOCK_BASE), cap / 10, ulim / 10,
              code.replace("u", "+").replace("d", "-"), code, gap / 10, "off" if a.no_unlock_display else "on"))
+
+
+def apply_level_speed_fix(d, with_unlock):
+    """M510: the speed taper multiplies the limit by the level's speed % before dividing by 100
+    (stock divides first, so below 100 % gives a limit of 0). See SPD_PCT_NEW."""
+    o = off(SPD_PCT_AT)
+    if d[o:o + len(SPD_PCT_ORIG)] != SPD_PCT_ORIG:
+        sys.exit("level speed %% switch at 0x%X does not match stock bytes; refusing" % SPD_PCT_AT)
+    d[o:o + len(SPD_PCT_NEW)] = SPD_PCT_NEW
+    print("level speed %%: a level below 100 %% now helps up to that %% of the speed limit (stock: "
+          "no help), as Bafang's own fix in 03.6 and 19.4 (file 0x%X)%s"
+          % (o, "; part of the unlock: the level speed % also scales the unlocked limit" if with_unlock else ""))
+
+
+def apply_stop_sooner(d):
+    """Shorter assist run-on: the fade-out time table to SOONER_MS and the edge-count table to half
+    a crank turn (never above stock), and on M510 03.6 no 5 % floor. See RUNON_SITES."""
+    down, edges = off(RUNON_DOWN), off(RUNON_EDGES)
+    ms, n = RUNON_STOCK
+    if struct.unpack_from("<8H", d, down) != ms or tuple(d[edges:edges + 8]) != n:
+        sys.exit("assist fade/edge tables at 0x%X do not match stock bytes; refusing" % RUNON_CFG)
+    half = RUNON_PPR // 2
+    struct.pack_into("<8H", d, down, *(min(v, SOONER_MS) for v in ms))
+    d[edges:edges + 8] = bytes(min(v, half) for v in n)
+    floor = ""
+    if FLOOR_AT:
+        o = off(FLOOR_AT)
+        if d[o:o + 2] != FLOOR_ORIG:
+            sys.exit("assist floor site at 0x%X does not match stock bytes; refusing" % FLOOR_AT)
+        d[o:o + 2] = FLOOR_NEW
+        floor = "; the 5 % assist floor is gone"
+    turns = ("%.2f" % (max(n) / RUNON_PPR)).rstrip("0").rstrip(".")
+    print("stop assist sooner: with no pedal force the assist fades out over %.1f s (stock %.1f s) and stops "
+          "after half a crank turn (stock up to %s turn%s)%s (file 0x%X, 0x%X)"
+          % (min(max(ms), SOONER_MS) / 1000, max(ms) / 1000, turns, "" if turns == "1" else "s",
+             floor, down, edges))
 
 
 def apply_phase_advance(d, a):
@@ -939,13 +1304,9 @@ def charge_step_bytes(ts, caps):
 
 
 def crc16_xmodem(data):
-    """CRC16-XMODEM: the boot3.0 controller header (and the display image header) use it."""
-    crc = 0
-    for b in data:
-        crc ^= b << 8
-        for _ in range(8):
-            crc = ((crc << 1) ^ 0x1021) & 0xFFFF if crc & 0x8000 else (crc << 1) & 0xFFFF
-    return crc
+    """CRC16-XMODEM (polynomial 0x1021, start 0): the boot3.0 controller header (and the
+    display image header) use it. binascii.crc_hqx is the same CRC, in C."""
+    return binascii.crc_hqx(bytes(data), 0)
 
 
 def main(argv=None):
@@ -983,11 +1344,18 @@ def main(argv=None):
     ap.add_argument("--unlock-gap-s", type=float, default=3.0)
     ap.add_argument("--no-unlock-display", action="store_true")
     ap.add_argument("--unlock-build", metavar="DIR")
+    ap.add_argument("--stop-assist-sooner", action="store_true",
+                    help="when you stop pushing the pedals, the assist fades out in 0.5 s and stops after "
+                         "half a crank turn (stock: up to 2-3 s and 1-1.7 turns)")
+    ap.add_argument("--level-speed-fix", action="store_true",
+                    help="M510: a level whose speed %% (set in BESST) is below 100 keeps helping, up to "
+                         "that %% of the speed limit (stock: it stops helping), as Bafang's own fix in 03.6 "
+                         "and 19.4; always on with --unlock")
     for opt, what, _ in LABEL_TEXTS:
         ap.add_argument(opt, metavar="TEXT",
                         help="the %s name BESST shows: plain characters (no accents), up to the "
                              "original name's length; a shorter name is filled with spaces" % what)
-    ap.add_argument("--family", choices=("m600", "m500"),
+    ap.add_argument("--family", choices=("m600", "m500", "m510"),
                     help="accept only this motor family (the per-model apps set it)")
     a = ap.parse_args(argv)
     if a.family:
@@ -1003,6 +1371,7 @@ def main(argv=None):
 
     with open(a.inp, "rb") as f:
         d = bytearray(f.read())
+    in_crc = image_crc(d)             # what the input's own header CRC should be (boot3.0)
     info = identify(d)
     kind, key = info["kind"], info["key"]
     if kind == "unknown":
@@ -1020,6 +1389,23 @@ def main(argv=None):
         sys.exit("this is an %s firmware (%s); use the %s app"
                  % (FAMILY_NAME[fam], MODELS[key]["NAME"], FAMILY_NAME[fam]))
     select_model(key)
+    if ONLY:
+        given = [o for o, on in (("--current-amps", a.current_amps is not None),
+                                 ("--speed-cap-kmh", a.speed_cap_kmh is not None),
+                                 ("--battery-derate", a.battery_derate), ("--charge-steps", a.charge_steps),
+                                 ("--low-voltage-cut", a.low_voltage_cut),
+                                 ("--switch-on-empty", a.switch_on_empty is not None),
+                                 ("--throttle-level-pct", a.throttle_level_pct),
+                                 ("--pas-level-gain", a.pas_level_gain), ("--pas-level-max-pct", a.pas_level_max_pct),
+                                 ("--start-window-max-pct", a.start_window_max_pct),
+                                 ("--start-window-s", a.start_window_s is not None),
+                                 ("--phase-advance-deg", a.phase_advance_deg is not None),
+                                 ("--phase-advance-amps", a.phase_advance_amps is not None)) if on]
+        if given:
+            sys.exit("%s: not available, %s" % (", ".join(given), ONLY_NOTE))
+    if a.level_speed_fix and not SPD_PCT_AT:
+        sys.exit("--level-speed-fix: Bafang already fixed the level speed %% in this build" if family_of(MODEL) == "m510"
+                 else "--level-speed-fix: only the M510 builds have this fault")
     print("model: %s  [%s]" % (NAME, {
         "stock": "official stock file",
         "custom": info["note"],
@@ -1199,6 +1585,12 @@ def main(argv=None):
                      "nothing; drop one of them")
         apply_start_window_len(d, t)
 
+    if a.level_speed_fix or (a.unlock and SPD_PCT_AT):
+        apply_level_speed_fix(d, a.unlock and not a.level_speed_fix)
+
+    if a.stop_assist_sooner:
+        apply_stop_sooner(d)
+
     if a.unlock:
         apply_unlock(d, a)
 
@@ -1210,6 +1602,9 @@ def main(argv=None):
 
     if BOOT3:                         # new-bootloader header: the CRC of everything after it
         was = struct.unpack_from(">H", d, CRC_AT)[0]
+        if was != in_crc:             # a hand-edited label, for example: still patched, CRC put right
+            print("note: the input's header CRC16 0x%04X does not match its contents (0x%04X); "
+                  "the output gets a correct one" % (was, in_crc))
         crc = image_crc(d)
         struct.pack_into(">H", d, CRC_AT, crc)
         print("new-bootloader header: CRC16 0x%04X at file 0x%X (input 0x%04X)" % (crc, CRC_AT, was))

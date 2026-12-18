@@ -9,7 +9,9 @@ further on (CAN +0x80 instead of +0x7C, sensor list +0x20/+0x24 instead of
 +0x9C. M600 46.2.yy (new bootloader) has the M500 48 V object layout, keeps the
 voltage config pointer at +0x50 (not +0x3C), reads the charge for its rewritten
 derate from the battery object's +0x3C (not +0x2C), and its switch-on function
-no longer checks the voltage. The test suite (tests/run_all.py, kept in the private
+no longer checks the voltage. On the three M510 (FC 1.0) builds only the label
+replies and the speed taper (the level speed % fix) are emulated: the patcher
+changes nothing else there. The test suite (tests/run_all.py, kept in the private
 experimental repo) checks every emulator against the stock values stored in each
 image before it trusts it for patched images.
 
@@ -18,7 +20,7 @@ Load this file by path (importlib), never by putting its folder on sys.path.
 import struct
 
 from unicorn import Uc, UC_ARCH_ARM, UC_MODE_THUMB, UC_MODE_MCLASS, UC_HOOK_CODE
-from unicorn.arm_const import (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R3, UC_ARM_REG_R4, UC_ARM_REG_R6, UC_ARM_REG_R7,
+from unicorn.arm_const import (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_R4, UC_ARM_REG_R6, UC_ARM_REG_R7,
                                UC_ARM_REG_SP, UC_ARM_REG_LR, UC_ARM_REG_PC)
 
 B = 0x4FE0                       # file offset = flash - B
@@ -40,6 +42,21 @@ _LBL_M500 = dict(steps=((0x766A, 0x76A4, 0x7710, 0x7774), (0x7800, 0x783A, 0x789
 _LBL_M600N = dict(steps=((0x7636, 0x7676, 0x76E4, 0x7748), (0x77D4, 0x780E, 0x786E, 0x78CC),
                          (0x7952, 0x798C, 0x79EC, 0x7A56)),
                   start=0x605E, mid=0x60A8, end=0x6108, check=0x756C, stubs=(0x5E66, 0x6F7C, 0x6FB4, 0x583E))
+# M510 (FC 1.0): the same steps at the same addresses on all four builds (memcpy and strlen differ
+# but run from the image); CAN object +0x80 as on M500 48 V.
+_LBL_M510 = dict(steps=((0xB602, 0xB642, 0xB6A2, 0xB700), (0xB786, 0xB7C0, 0xB830, 0xB898),
+                        (0xB91E, 0xB958, 0xB9B8, 0xBA22)),
+                 start=0x9CA6, mid=0x9CF0, end=0x9DB0, check=0xB47E, stubs=(0xADC0, 0x9ACA, 0xADF8, 0x9418))
+# M510 boot 91 (forum files, never in the repo): the same steps, moved.
+_LBL_M510N_43 = dict(steps=((0xB60A, 0xB64A, 0xB6AA, 0xB708), (0xB78E, 0xB7C8, 0xB828, 0xB886),
+                            (0xB90C, 0xB946, 0xB9A6, 0xBA10)),
+                     start=0x9D06, mid=0x9D50, end=0x9E10, check=0xB486, stubs=(0xADC4, 0x9B1E, 0xADFC, 0x9472))
+_LBL_M510N = dict(steps=((0xBF92, 0xBFD2, 0xC032, 0xC090), (0xC116, 0xC150, 0xC1B0, 0xC20E),
+                         (0xC294, 0xC2CE, 0xC32E, 0xC398)),
+                  start=0xA6A2, mid=0xA6EC, end=0xA7AC, check=0xBE0E, stubs=(0xB82C, 0xA4E2, 0xB864, 0x9E32))
+_LBL_M510N_36 = dict(steps=((0xBF86, 0xBFC6, 0xC026, 0xC084), (0xC10A, 0xC144, 0xC1A4, 0xC202),
+                            (0xC288, 0xC2C2, 0xC322, 0xC38C)),
+                     start=0xA6CE, mid=0xA718, end=0xA7D8, check=0xBE02, stubs=(0xB820, 0xA4E2, 0xB858, 0x9E32))
 _M600 = dict(vcut=0x95EA, vback=0x9632, soc_tab=0x6164, son=0x572E, est=0x6286, est2=0x645E,
              derate=0x151F6, pas=0x13CA2, tq=0x13C20, band=0x13BE8, thrcap=0xAADE, state=0x94E0,
              can_sub=0x7C, can_vobj=0x1C, can_iobj=0x20, pas_cfg=0x9C,
@@ -60,6 +77,35 @@ SITES = {
                   derate=0x1526A, pas=0x13D1E, tq=0x13C9C, band=0x13C64, thrcap=0xADD6, state=0x95B4,
                   post=0x144C0, post_end=0x14658, effort=0x20000228, outer=(0x1438A, 0x1467C),
                   label=_LBL_M600N, vcfg=0x50, soc_at=0x3C, son_sets=False),
+    # M510: speed taper (this, demand), the function the throttle and pedal paths call
+    "m510": dict(label=_LBL_M510, can_sub=0x80, taper=0x192D0),
+    "m510_43": dict(label=_LBL_M510, can_sub=0x80, taper=0x192CC),
+    "m510e": dict(label=_LBL_M510, can_sub=0x80, taper=0x18744),
+    "m510n_43": dict(label=_LBL_M510N_43, can_sub=0x80, taper=0x19214),
+    # 03.6 and 19.4: Bafang rewrote the taper (the level speed % is already handled right)
+    "m510n": dict(label=_LBL_M510N, can_sub=0x84, taper=0x19084),
+    "m510n_36": dict(label=_LBL_M510N_36, can_sub=0x84, taper=0x19194),
+}
+
+# Assist run-on ("stop assist sooner"): the function that clears the assist flag after N cadence
+# edges without pedal force (edges table, byte per band), and the assist output ramp (fade-out
+# time table, ms per band). obj = [this+obj], cfg = [obj+cfg] (the PAS config block); band = the
+# field the band loop compares (speed, or cadence on the 48-pulse M510 builds); st = last pin
+# level, new pin level, edge counter; tgt = the ramp target (this+tgt, families A and B; family C
+# takes it as an argument); stub = a getter the edge function calls (C only).
+_RN_A = dict(fam="A", obj=0x64, cfg=0x9C, band=0x8A, st=0x70, base=0x80, tgt=0x34)
+_RN_B = dict(fam="B", obj=0x80, cfg=0xC8, band=0x8A, st=0x70, base=0x80, tgt=0x44)
+_RN_C = dict(fam="C", obj=0x80, cfg=0xC0, band=0x86, st=0x60, base=0x78)
+RUNON = {
+    "m600": dict(_RN_A, edge_fn=0x13A98, ramp_fn=0x14248), "m643": dict(_RN_A, edge_fn=0x13A98, ramp_fn=0x14248),
+    "m636": dict(_RN_A, edge_fn=0x13A98, ramp_fn=0x14248), "m600n": dict(_RN_A, edge_fn=0x13B14, ramp_fn=0x142C4),
+    "m500": dict(_RN_A, edge_fn=0x13D50, ramp_fn=0x14500), "m543": dict(_RN_A, edge_fn=0x13C84, ramp_fn=0x14434),
+    "m536": dict(_RN_A, cfg=0x98, edge_fn=0x13C3C, ramp_fn=0x143DA),
+    "m510": dict(_RN_B, edge_fn=0x1725C, ramp_fn=0x17E64), "m510_43": dict(_RN_B, edge_fn=0x17258, ramp_fn=0x17E60),
+    "m510n_43": dict(_RN_B, edge_fn=0x17164, ramp_fn=0x17D6C),
+    "m510e": dict(_RN_C, edge_fn=0x170A0, ramp_fn=0x17330, stub=0xED20),
+    "m510n": dict(_RN_C, edge_fn=0x17982, ramp_fn=0x17C42, stub=0xF6A6),     # edges banded by speed (+0x84)
+    "m510n_36": dict(_RN_C, edge_fn=0x17AF8, ramp_fn=0x17D88, stub=0xF6A4),
 }
 
 
@@ -321,3 +367,92 @@ def label_reply(img, key, field):
         if got["done"]:
             break
     return got["total"], got["data"], got["sub"]
+
+
+# ---------------------------------------------------------------- assist run-on
+GPIO = 0x400FF100                 # the cadence pin's port (PDIR at +0x10) on every build
+
+
+def _runon_mu(img, key, model, speed, cadence):
+    r = RUNON[key]
+    mu = _uc(img)
+    mu.mem_map(GPIO & ~0xFFF, 0x1000)
+    this, obj = 0x20001000, 0x20001400
+    mu.mem_write(this + r["obj"], struct.pack("<I", obj))
+    mu.mem_write(obj + r["cfg"], struct.pack("<I", model["RUNON_CFG"]))
+    for at, v in ((0x84, speed), (0x86, cadence), (0x8A, speed)):
+        mu.mem_write(obj + at, struct.pack("<H", v))
+    return mu, r, this, obj
+
+
+def runon_edges(img, key, model, speed=400, cadence=120, limit=400):
+    """Cadence edges with no pedal force before the assist flag clears (32 or 48 edges per crank
+    turn): the flag is set with a strong push, then the cranks turn on with no force. `speed`
+    (0.1 km/h) and `cadence` (rpm) pick the band; the defaults pick the last one."""
+    mu, r, this, obj = _runon_mu(img, key, model, speed, cadence)
+    if r.get("stub"):
+        _fake(mu, {r["stub"]: lambda uc: 0x1000})
+    pin = struct.unpack_from("<H", bytes(img), model["RUNON_CFG"] - B + 8)[0]
+    for _ in range(6):                # 03.6 wants three strong calls in a row
+        flag = _call(mu, r["edge_fn"], this, 3000) & 0xFF
+    if flag != 1:
+        return None
+    level = 0
+    for n in range(1, limit + 1):
+        level ^= 1
+        mu.mem_write(GPIO + 0x10, struct.pack("<I", level << pin))
+        if _call(mu, r["edge_fn"], this, 0) & 0xFF == 0:
+            return n
+    return limit
+
+
+def runon_fade(img, key, model, speed=400, cadence=120, limit=2000):
+    """Milliseconds (100 Hz calls) for the assist output ramp to fall from full to 0 once its
+    target drops to 0; the band as in runon_edges."""
+    mu, r, this, obj = _runon_mu(img, key, model, speed, cadence)
+    ramp = obj + 0x4C                 # up step, down step, target, output
+    full = 0x1000 << 8 if r["fam"] == "C" else 0x1000      # family C keeps 8 more fraction bits
+    mu.mem_write(ramp + 8, struct.pack("<ii", full, full))
+    for n in range(1, limit + 1):
+        if r["fam"] == "C":           # (this, target, up-time scale)
+            mu.reg_write(UC_ARM_REG_R2, 0x1000)
+            out = _call(mu, r["ramp_fn"], this, 0)
+        else:                         # (this, mode); target at this+tgt
+            out = _call(mu, r["ramp_fn"], this, 0)
+        if out & 0xFFFF == 0:
+            return n * 10
+    return None
+
+
+def floor_036(img, key, model, target):
+    """M510 03.6 only: run the assist target clamp of its pedalling state (from the 0..4096 clamp
+    to the call that uses the target) on `target`; returns the target it goes on with."""
+    mu = _uc(img)
+    r7 = 0x20001000
+    mu.mem_write(r7 + 8, struct.pack("<i", target))
+    mu.reg_write(UC_ARM_REG_R7, r7)
+    a, b = model["FLOOR_AT"] - 0x1C, model["FLOOR_AT"] + 6        # 0x181B2 .. 0x181D4 on 03.6
+    mu.reg_write(UC_ARM_REG_SP, 0x2000F000)
+    mu.emu_start(a | 1, b, count=1000)
+    return struct.unpack("<i", bytes(mu.mem_read(r7 + 8, 4)))[0]
+
+
+# ---------------------------------------------------------------- M510 speed taper
+def m510_taper(img, key, level, pct, speed, limit=250, demand=4096, floor=0):
+    """Run an M510 build's speed taper: (this, demand) -> the demand after the speed limit.
+    The limit is the speed object's +0x4A (0.1 km/h), scaled by the level's speed % (byte
+    0x70 + level - 1 of the block at [this+0x70]); the speed comes from the object's method at
+    +0x20; the level is bits 6-9 of the word at [[this+0x34]+0x1C]; [this+0x6C]+8 is the floor
+    used just above the limit. `pct` is one value for every level or a list of nine."""
+    s = SITES[key]
+    mu = _uc(img)
+    this, spd, lvobj, flo, par, stub = 0x20001000, 0x20001100, 0x20001200, 0x20001280, 0x20001300, 0x20001400
+    for at, v in ((0x38, spd), (0x34, lvobj), (0x6C, flo), (0x70, par)):
+        mu.mem_write(this + at, struct.pack("<I", v))
+    mu.mem_write(spd + 0x4A, struct.pack("<H", limit))
+    mu.mem_write(spd + 0x20, struct.pack("<I", stub | 1))
+    mu.mem_write(stub, bytes.fromhex("00487047") + struct.pack("<i", speed))   # ldr r0,[pc]; bx lr
+    mu.mem_write(lvobj + 0x1C, struct.pack("<II", level << 6, 0))
+    mu.mem_write(flo + 8, struct.pack("<I", floor))
+    mu.mem_write(par + 0x70, bytes(pct if isinstance(pct, (list, tuple)) else [pct] * 9))
+    return _call(mu, s["taper"], this, demand)

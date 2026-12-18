@@ -1,10 +1,11 @@
-"""Bafang M500 / M600 firmware patcher: one window for all seven supported builds.
+"""Bafang M500 / M600 / M510 firmware patcher: one window for all thirteen supported builds.
 
 Open a firmware (the file picks the build), pick options, press Generate. The
 window calls the same bafangpatch.main() as the command line, so every check and
-refusal is the same. Accepted inputs: the seven official stock files and copies of
+refusal is the same. Accepted inputs: the thirteen official stock files and copies of
 them whose identification label was edited (such as the owner's custom M600 48 V
-file). Export settings saves the options to a settings file (JSON); Import settings
+file). On M510 only the unlock, the level speed % fix (where the build has the fault) and
+the labels are offered. Export settings saves the options to a settings file (JSON); Import settings
 loads one back. What has been tried on a bike is listed in the README.
 pixeltheme.py dresses the window in its pixel look (or the classic one, by its switch);
 the window works the same in both.
@@ -26,7 +27,7 @@ from tkinter import filedialog, messagebox, ttk
 import bafangpatch as pt
 import pixeltheme
 
-APP_TITLE = "Bafang M500 / M600 firmware patcher"
+APP_TITLE = "Bafang M500 / M600 / M510 firmware patcher"
 RED, GREEN, GREY, AMBER = "#b00020", "#1b7a1b", "#555", "#b06000"
 CODE_DEFAULT = "++++----++++----"          # the engine's default uuuudddduuuudddd
 CODE_KEYS = "+-\u2212\u2013\u2014"         # + and -, and the minus sign and dashes some keyboards give
@@ -44,6 +45,9 @@ LEVEL_ROWS = (("thr_lvl", "thr_lvl_v", "--throttle-level-pct", "Throttle cap"),
 # (0 = whole numbers); unit: for messages.
 Rule = collections.namedtuple("Rule", "kind lo hi dec unit", defaults=(0, ""))
 # Field -> (name in messages, tab index)
+# Tabs an M510 build doesn't use (its official app sets those things): hidden while one is open.
+# The power tab stays: it holds "stop assist sooner" (its other rows are hidden on M510).
+M510_HIDDEN_TABS = (1,)
 FIELD_INFO = dict(
     code=("Unlock code", 0), thr_cap=("Locked throttle speed", 0), ulim=("Unlocked speed limit", 0),
     gap=("Max pause between presses", 0),
@@ -60,7 +64,7 @@ FIELD_INFO.update({"%s%d" % (base, i): ("%s, level %d" % (name, i), 2)
 
 
 def fmt(v):
-    return ("%.1f" % v) if isinstance(v, float) else str(v)
+    return "" if v is None else ("%.1f" % v) if isinstance(v, float) else str(v)
 
 
 def code_ud(text):
@@ -108,6 +112,7 @@ SETTINGS_CHARS = dict(num=set("0123456789.,"), code=set(CODE_KEYS + "uUdD "), te
 # (option, the value that turns its fields on, those fields, words for messages), in tab order.
 SETTINGS_OPTIONS = (
     ("unlock", True, ("code", "thr_cap", "ulim", "gap", "fb"), "key-code unlock"),
+    ("spdfix", True, (), "level speed % fix"),
     ("derate", "steps", ("t1", "p1", "t2", "p2", "t3", "p3"), "charge derate"),
     ("lv", True, ("lv_r", "lv_s", "lv_b"), "low-voltage cut"),
     ("son", True, ("son_v",), "switch-on threshold"),
@@ -116,6 +121,7 @@ SETTINGS_OPTIONS = (
 ) + tuple((flag, True, tuple(levels(base)), words) for (flag, base, _, _), words in zip(
     LEVEL_ROWS, ("throttle levels", "pedal-assist gain", "pedal-assist max", "start-window cap"))) + (
     ("swl", True, ("swl_v",), "start-window length"),
+    ("sooner", True, (), "stop assist sooner"),
     ("pa", True, ("pa_deg", "pa_amps"), "phase advance"),
 ) + tuple((flag, True, (val,), words) for (flag, val, _), words in zip(
     LABEL_ROWS, ("software version text", "hardware version text", "model text")))
@@ -125,11 +131,20 @@ class SettingsError(ValueError):
     """A settings file that can't be loaded; the text says why."""
 
 
+# What an M510 build offers (bafangpatch refuses the rest there): the unlock with its display
+# choice, the level speed % fix (not on 03.6 and 19.4: Bafang fixed it there), stop assist
+# sooner and the three label texts.
+M510_OPTIONS = {"unlock", "fb", "spdfix", "sooner", "lab_sw", "lab_hw", "lab_md"}
+
+
 def option_available(key, opt):
     """Whether build `key` has option `opt` (its controls are shown and enabled). "warm" is the
-    charge derate's warm-rows choice and "step4" its fourth step (M600 46.2.yy)."""
+    charge derate's warm-rows choice and "step4" its fourth step (M600 46.2.yy); "spdfix" the
+    M510 level speed % fix; "levels" the level numbers over the per-level rows."""
     m = pt.MODELS[key]
-    return bool({"derate": m["DERATE_OK"], "warm": m["DERATE_OK"] and m["DERATE_WARM"] is not None,
+    if m["ONLY"]:
+        return opt in M510_OPTIONS and (opt != "spdfix" or m["SPD_PCT_AT"] is not None)
+    return bool({"spdfix": False, "derate": m["DERATE_OK"], "warm": m["DERATE_OK"] and m["DERATE_WARM"] is not None,
                  "step4": m["DERATE_OK"] and m.get("CHG_N") == 4, "son": m["SON"] is not None,
                  "sw": m["START_CAP"] is not None, "swl": m["START_WIN"] is not None,
                  "pa": m["PA_OK"]}.get(opt, True))
@@ -269,7 +284,7 @@ def field_rules(key):
              ulim=Rule("num", 1.1, 300.0, 1, "km/h"), gap=Rule("num", 0.5, 25.5, 1, "s"),
              lv_r=Rule("num", rl, rh, 2, "V"), lv_s=Rule("num", rl, sh, 2, "V"),
              lv_b=Rule("num", rl + 1.0, bh, 2, "V"), son_v=Rule("num", snl, snh, 2, "V"),
-             amps_v=Rule("num", 5.0, s["current_max"], 2, "A"), spd_v=Rule("num", 0.1, 300.0, 1, "km/h"),
+             amps_v=Rule("num", 5.0, s["current_max"] or 5.0, 2, "A"), spd_v=Rule("num", 0.1, 300.0, 1, "km/h"),
              swl_v=Rule("num", 0, pt.START_WIN_MAX_S, 1, "s"),
              pa_deg=Rule("num", 0, 25, 0, "deg"), pa_amps=Rule("num", 1.0, 60.0, 2, "A"))
     for i in "1234":
@@ -343,17 +358,18 @@ def stock_fields(key, labels=None):
     show `labels` (the opened file's texts) or else the build's stock texts."""
     s = pt.stock_values(key)
     lab = list(labels) if labels else s["labels"]
-    t = s["charge_steps"].replace(":", ",").split(",")
+    # (M510 has no charge-derate option: its hidden fields keep the M600 defaults)
+    t = (s["charge_steps"] or pt.CHG_STOCK_3).replace(":", ",").split(",")
     f = dict(
-        unlock=False, code=CODE_DEFAULT, thr_cap="4.0", ulim="99.0", gap="3.0", fb=True,
+        unlock=False, code=CODE_DEFAULT, thr_cap="4.0", ulim="99.0", gap="3.0", fb=True, spdfix=False,
         derate="stock", t1=t[0], p1=t[1], t2=t[2], p2=t[3], t3=t[4], p3=t[5],
         t4=t[6] if len(t) > 6 else "", p4=t[7] if len(t) > 7 else "",
         lv=False, lv_r=fmt(s["lv_ride"]), lv_s=fmt(s["lv_rest"]), lv_b=fmt(s["lv_back"]),
         son=False, son_v=fmt(s["son"]) if s["son"] is not None else "",
         amps=False, amps_v=fmt(s["current"]), spd=False, spd_v="25.0",
         thr_lvl=False, gain=False, pmax=False, sw=False,
-        swl=False, swl_v=fmt(s["start_s"] if s["start_s"] is not None else 0.0),
-        pa=False, pa_deg=str(s["pa_deg"]), pa_amps=fmt(s["pa_amps"]) if s["pa_amps"] else "",
+        swl=False, swl_v=fmt(s["start_s"] if s["start_s"] is not None else 0.0), sooner=False,
+        pa=False, pa_deg=str(s["pa_deg"]), pa_amps=fmt(s["pa_amps"]),
         lab_sw=False, lab_sw_v=lab[0], lab_hw=False, lab_hw_v=lab[1], lab_md=False, lab_md_v=lab[2])
     for (_, base, _, _), stock in zip(LEVEL_ROWS, (s["thr_levels"], s["pas_gain"], s["pas_max"], s["start_cap"])):
         f.update(zip(levels(base), stock.split(",")))
@@ -398,9 +414,10 @@ class App(ttk.Frame):
     def _build(self):
         self._inputs = []
         self.entries = {}                # field -> its entry
-        warn = ("Accepts the seven official M500/M600 controller images (M600 48/43/36 V, M600 48 V 46.2.yy "
-                "for the new bootloader, M500 48/43/36 V) and copies of them with an edited identification "
-                "label. Keep the stock file for backup.")
+        warn = ("Accepts the thirteen official controller images (M600 48/43/36 V, M600 48 V 46.2.yy for the new "
+                "bootloader, M500 48/43/36 V, M510 FC 1.0: 48 V 03.2, 03.0 and 03.6, 43 V 02.1.0 and 04.3, "
+                "36 V 19.4) and copies "
+                "of them with an edited identification label. Keep the stock file for backup.")
         ttk.Label(self, text=warn, foreground=RED, wraplength=820).grid(
             row=0, column=0, columnspan=2, sticky="w", pady=(0, 8))
 
@@ -438,8 +455,12 @@ class App(ttk.Frame):
         self._entry(u, "gap").grid(row=5, column=1, sticky="w")
         ttk.Label(u, text="s (0.5-25.5)").grid(row=5, column=2, sticky="w")
         self._check(u, "fb", "Show the active limit on the display").grid(row=6, column=0, columnspan=3, sticky="w")
+        spdfix_check = self.spdfix_check = self._check(
+            u, "spdfix", "Fix the level speed % (M510): a level set below 100 % in BESST keeps helping, "
+                         "up to that % of the speed limit. Always on with the unlock.")
+        spdfix_check.grid(row=7, column=0, columnspan=3, sticky="w", pady=(4, 0))
         self.size_lbl = ttk.Label(u, text="", foreground=AMBER, wraplength=760)
-        self.size_lbl.grid(row=7, column=0, columnspan=3, sticky="w", pady=(4, 0))
+        self.size_lbl.grid(row=8, column=0, columnspan=3, sticky="w", pady=(4, 0))
 
         # Battery
         b = ttk.Frame(self.nb, padding=10)
@@ -521,8 +542,10 @@ class App(ttk.Frame):
         # Rows are made top to bottom, because the Tab key follows the order widgets are made in
         single("amps", "amps_v", 1)
         single("spd", "spd_v", 2)
+        level_heads = []
         for i in range(1, 6):                # level numbers over the per-level fields
-            ttk.Label(a, text="L%d" % i, foreground=GREY).grid(row=3, column=i, padx=(6 if i == 1 else 2, 2))
+            level_heads.append(ttk.Label(a, text="L%d" % i, foreground=GREY))
+            level_heads[-1].grid(row=3, column=i, padx=(6 if i == 1 else 2, 2))
         for r, (flag, base, _, _) in enumerate(LEVEL_ROWS, 4):
             self.row_lbl[flag] = self._check(a, flag, "")
             self.row_lbl[flag].grid(row=r, column=0, sticky="w")
@@ -538,9 +561,13 @@ class App(ttk.Frame):
         self.row_lbl["sw"].configure(text="Start-window cap per level (%, 0-100, stock 100,100,100,100,100)")
         self.sw_hint = ttk.Label(a, text="", foreground=GREY, wraplength=760)
         self.sw_hint.grid(row=9, column=0, columnspan=7, sticky="w", padx=(22, 0))
+        sooner_check = self._check(a, "sooner", "Stop assist sooner when you stop pushing the pedals")
+        sooner_check.grid(row=10, column=0, columnspan=7, sticky="w", pady=(4, 0))
+        self.sooner_hint = ttk.Label(a, text="", foreground=GREY, wraplength=760)
+        self.sooner_hint.grid(row=11, column=0, columnspan=7, sticky="w", padx=(22, 0))
 
         # Phase advance: risky, drawn in red with its own warning and a confirm on Generate
-        pr = 10
+        pr = 12
         pa_sep = ttk.Separator(a)
         pa_sep.grid(row=pr, column=0, columnspan=7, sticky="ew", pady=6)
         paf = ttk.Frame(a)                   # one line across all columns: tick, then the values
@@ -572,7 +599,14 @@ class App(ttk.Frame):
             "sw": [self.row_lbl["sw"]] + self.level_entries["sw"] + [self.sw_hint],
             "swl": [self.row_lbl["swl"], self.row_entry["swl"]],
             "pa": [pa_sep, paf, self.pa_warn],
+            "spdfix": [spdfix_check],
+            "amps": [self.row_lbl["amps"], self.row_entry["amps"]],
+            "spd": [self.row_lbl["spd"], self.row_entry["spd"]],
+            "levels": level_heads,
+            "sooner": [sooner_check, self.sooner_hint],
         }
+        for flag in ("thr_lvl", "gain", "pmax"):
+            self.option_widgets[flag] = [self.row_lbl[flag]] + self.level_entries[flag]
         self.option_inputs = {
             "derate": derate_rbs + [e for e in self.step_entries if e not in step4_inputs],
             "warm": [self.derate_rb["warm"]],
@@ -581,7 +615,14 @@ class App(ttk.Frame):
             "sw": [self.row_lbl["sw"]] + self.level_entries["sw"],
             "swl": [self.row_lbl["swl"], self.row_entry["swl"]],
             "pa": [self.pa_check] + self.pa_entries,
+            "spdfix": [spdfix_check],
+            "amps": [self.row_lbl["amps"], self.row_entry["amps"]],
+            "spd": [self.row_lbl["spd"], self.row_entry["spd"]],
+            "levels": [],
+            "sooner": [sooner_check],
         }
+        for flag in ("thr_lvl", "gain", "pmax"):
+            self.option_inputs[flag] = [self.row_lbl[flag]] + self.level_entries[flag]
 
         # Label texts (what BESST shows)
         lt = ttk.Frame(self.nb, padding=10)
@@ -632,12 +673,14 @@ class App(ttk.Frame):
 
     TABS = ("Key-code unlock", "Battery", "Power and assist", "Labels")
     # option -> (words for the summary, tab index)
-    OPT_INFO = {"--unlock": ("key-code unlock", 0), "--charge-steps": ("charge derate steps", 1),
+    OPT_INFO = {"--unlock": ("key-code unlock", 0), "--level-speed-fix": ("level speed % fix", 0),
+                "--charge-steps": ("charge derate steps", 1),
                 "--battery-derate": ("charge derate", 1), "--low-voltage-cut": ("low-voltage cut", 1),
                 "--switch-on-empty": ("switch-on threshold", 1), "--current-amps": ("current limit", 2),
                 "--speed-cap-kmh": ("fixed speed limit", 2), "--throttle-level-pct": ("throttle levels", 2),
                 "--pas-level-gain": ("pedal-assist gain", 2), "--pas-level-max-pct": ("pedal-assist max", 2),
                 "--start-window-max-pct": ("start-window cap", 2), "--start-window-s": ("start-window length", 2),
+                "--stop-assist-sooner": ("stop assist sooner", 2),
                 "--phase-advance-deg": ("PHASE ADVANCE (risky)", 2),
                 "--label-sw": ("software version text", 3), "--label-hw": ("hardware version text", 3),
                 "--label-model": ("model text", 3)}
@@ -652,6 +695,7 @@ class App(ttk.Frame):
     def _wire(self):
         self.v["code"].trace_add("write", lambda *a: self.update_hint())
         self.v["unlock"].trace_add("write", lambda *a: self.update_size_note())
+        self.v["unlock"].trace_add("write", lambda *a: self.update_spdfix())
         self.v["sw"].trace_add("write", lambda *a: self.sw_ticked())
         for k in levels("sw_v"):
             self.v[k].trace_add("write", lambda *a: self.update_size_note())
@@ -683,7 +727,23 @@ class App(ttk.Frame):
             if not shown:
                 for w in self.option_inputs[opt]:
                     w.configure(state="disabled")
+        # M510: the battery tab holds nothing it takes, so it is not shown (power keeps one row)
+        hide = set(M510_HIDDEN_TABS) if on and pt.MODELS[self.key]["ONLY"] else set()
+        if hide and self.nb.index("current") in hide:
+            self.nb.select(0)
+        for i in M510_HIDDEN_TABS:
+            self.nb.tab(i, state="hidden" if i in hide else "normal")
+        self.update_spdfix()
         self.update_summary()
+
+    def update_spdfix(self):
+        """The unlock always carries the M510 level speed % fix: with the unlock ticked its tick is set
+        and can't be cleared; unticking the unlock frees it (it stays ticked)."""
+        if not self.key or not option_available(self.key, "spdfix"):
+            return
+        if self.v["unlock"].get():
+            self.v["spdfix"].set(True)
+        self.spdfix_check.configure(state="disabled" if self.v["unlock"].get() else "normal")
 
     # ---------- field checks ----------
     def rules(self):
@@ -730,13 +790,14 @@ class App(ttk.Frame):
             f += ["code", "thr_cap", "ulim", "gap"]
         if m["DERATE_OK"] and on("derate") == "steps":
             f += ["t1", "p1", "t2", "p2", "t3", "p3"] + (["t4", "p4"] if m.get("CHG_N") == 4 else [])
-        if on("lv"):
+        have = lambda opt: option_available(self.key, opt)
+        if have("lv") and on("lv"):
             f += ["lv_r", "lv_s", "lv_b"]
         if m["SON"] and on("son"):
             f.append("son_v")
-        f += [flag + "_v" for flag in ("amps", "spd") if on(flag)]
+        f += [flag + "_v" for flag in ("amps", "spd") if have(flag) and on(flag)]
         for flag, base, _, _ in LEVEL_ROWS:
-            if on(flag) and (flag != "sw" or m["START_CAP"] is not None):
+            if have(flag) and on(flag) and (flag != "sw" or m["START_CAP"] is not None):
                 f += levels(base)
         if m["START_WIN"] is not None and on("swl"):
             f.append("swl_v")
@@ -766,7 +827,7 @@ class App(ttk.Frame):
             out.append(("lv_b", "must be at least 1 V above the at-rest cut"))
         if fine("swl_v") and "sw_v1" in used and round(num("swl_v") * 10) == 0:
             out.append(("swl_v", "0 removes the start window, so the start-window cap would do nothing: untick one"))
-        if self.v["unlock"].get() and self.v["spd"].get():
+        if self.v["unlock"].get() and self.v["spd"].get() and option_available(self.key, "spd"):
             out.append(("spd_v", "not with the key-code unlock (both set the speed limit): untick one"))
         return out
 
@@ -908,6 +969,10 @@ class App(ttk.Frame):
 
     def refresh_texts(self):
         s = pt.stock_values(self.key)
+        self.refresh_sooner_hint(s)
+        if s["only"]:                    # M510: only the label rows and stop assist sooner are shown of these
+            self.refresh_label_texts(s)
+            return
         self.row_lbl["amps"].configure(text="Battery current limit (A, 5-%g, stock %.1f)" % (s["current_max"], s["current"]))
         rl, rh, sh, bh, snl, snh = s["lv_limits"]
         rec_note = (" This build has two slightly different voltage records; your values go into both."
@@ -938,11 +1003,24 @@ class App(ttk.Frame):
                  "max there, so a hard push on L1 or L2 gets more than its max. The cap holds each level to the "
                  "% you set (ticking it copies the max row; lower is gentler). Length 0 goes straight to normal "
                  "riding, as on M500 48 V.")
+        self.refresh_label_texts(s)
+        self.pa_amps_hint.configure(text="A (1-60; stock 15 deg at %.1f A)" % s["pa_amps"] if s["pa"] else "A")
+
+    def refresh_sooner_hint(self, s):
+        """The stop-assist-sooner hint names the opened build's stock run-on."""
+        turns = ("%.2f" % s["runon_turns"]).rstrip("0").rstrip(".")
+        self.sooner_hint.configure(
+            text="When you ease off but keep turning the cranks, the assist fades out in 0.5 s and stops after "
+                 "half a crank turn (stock on this motor: %.1f s and up to %s crank turn%s%s). It always stops "
+                 "at once when the cranks stop." % (s["runon_s"], turns, "" if turns == "1" else "s",
+                                                     "; it also keeps a little assist going while the cranks "
+                                                     "turn, and this removes that" if s["runon_floor"] else ""))
+
+    def refresh_label_texts(self, s):
         for (flag, _, _), what, text in zip(LABEL_ROWS, ("Software version", "Hardware version", "Model"),
                                             s["labels"]):
             self.row_lbl[flag].configure(text="%s (stock %s)" % (what, text))
         self.update_label_hints()
-        self.pa_amps_hint.configure(text="A (1-60; stock 15 deg at %.1f A)" % s["pa_amps"] if s["pa"] else "A")
 
     def show_help(self):
         w = tk.Toplevel(self.root)
@@ -958,7 +1036,7 @@ class App(ttk.Frame):
     # ---------- actions ----------
     def open_file(self):
         path = filedialog.askopenfilename(
-            title="Open a Bafang M500 / M600 controller firmware",
+            title="Open a Bafang M500 / M600 / M510 controller firmware",
             filetypes=(("Firmware", "*.bin"), ("All files", "*.*")))
         if path:
             self.load(path)
@@ -1109,6 +1187,9 @@ class App(ttk.Frame):
                   "--unlock-limit-kmh", n("ulim"), "--unlock-gap-s", n("gap")]
             if not self.v["fb"].get():
                 o.append("--no-unlock-display")
+        if option_available(self.key, "spdfix") and (self.v["spdfix"].get() or self.v["unlock"].get()):
+            o.append("--level-speed-fix")
+        have = lambda opt: option_available(self.key, opt)
         if m["DERATE_OK"]:
             d = self.v["derate"].get()
             if d == "steps":
@@ -1116,18 +1197,20 @@ class App(ttk.Frame):
                                                  for i in "1234"[:m.get("CHG_N", 3)])]
             elif d == "off" or (d == "warm" and m["DERATE_WARM"] is not None):
                 o += ["--battery-derate", d]
-        if self.v["lv"].get():
+        if have("lv") and self.v["lv"].get():
             o += ["--low-voltage-cut", "%s,%s,%s" % (n("lv_r"), n("lv_s"), n("lv_b"))]
         if m["SON"] and self.v["son"].get():
             o += ["--switch-on-empty", n("son_v")]
         for flag, val, opt in (("amps", "amps_v", "--current-amps"), ("spd", "spd_v", "--speed-cap-kmh")):
-            if self.v[flag].get():
+            if have(flag) and self.v[flag].get():
                 o += [opt, n(val)]
         for flag, base, opt, _ in LEVEL_ROWS:
-            if self.v[flag].get() and (flag != "sw" or m["START_CAP"] is not None):
+            if have(flag) and self.v[flag].get() and (flag != "sw" or m["START_CAP"] is not None):
                 o += [opt, self.level_text(base)]
         if m["START_WIN"] is not None and self.v["swl"].get():
             o += ["--start-window-s", n("swl_v")]
+        if have("sooner") and self.v["sooner"].get():
+            o.append("--stop-assist-sooner")
         if m["PA_OK"] and self.v["pa"].get():
             o += ["--phase-advance-deg", n("pa_deg")]
             try:
