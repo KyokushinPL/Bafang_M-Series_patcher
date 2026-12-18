@@ -41,9 +41,8 @@ HOW TO USE THE APP
 3. Click "Generate..." and choose where to save the new file.
 
 WHAT YOU CAN CHANGE
-- Key-code unlock: the bike always starts with the normal speed limit. A secret
-  code of + and - presses on the display removes the speed limit and turns the
-  throttle on. The same code locks it again.
+- Key-code unlock: a secret code on the display switches between the normal
+  speed limit and your own higher limit (see HOW THE UNLOCK WORKS below).
 - Battery: "Charge derate" (how much power you get as the battery gets empty),
   "Low-voltage cut" (the battery voltage where the assist stops) and "Switch-on"
   (the lowest battery voltage that still gives assist when you switch on).
@@ -62,6 +61,17 @@ start-window length). The M600 46.2.yy has no phase advance and no switch-on
 check, and its charge derate works differently: four steps that count for every
 battery, and no "warm rows" choice. The app does not show a setting it cannot
 change on the opened motor.
+
+HOW THE UNLOCK WORKS
+- Locked: the bike is locked every time you switch it on. The assist stops at
+  the normal speed limit, and the throttle only works at walking speed (up to
+  4 km/h, or the value you set).
+- Unlocked: type the secret code with the + and - buttons on the display, with
+  short pauses. The assist now goes up to your unlocked speed limit (99 km/h,
+  or the value you set), and the throttle works up to that limit too.
+- To lock again, type the code again or switch the bike off.
+- If "Show the active limit on the display" is ticked, the display shows which
+  limit is on.
 
 BE CAREFUL
 Tested on one bike (an M600 controller with version 46.7): the throttle, removing
