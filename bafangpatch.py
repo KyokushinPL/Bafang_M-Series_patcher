@@ -1122,6 +1122,12 @@ def apply_unlock(d, a):
     code = a.unlock_code.strip().lower().replace("+", "u").replace("-", "d")
     if not re.fullmatch(r"[ud]{4,16}", code):
         sys.exit("--unlock-code: 4 to 16 presses, + or u (level up), - or d (level down)")
+    if "d" not in code:
+        # the blob starts with "last level 0"; the first level the display sends after switch-on
+        # (1) then counts as one up press, so a code of only ups typed at once would toggle a
+        # press early (emulated). A code with a down press can't match that way.
+        sys.exit("--unlock-code needs at least one - (level down): right after switch-on a code "
+                 "of only + presses could unlock one press early")
     pos = lo = hi = 0
     for c in code:
         pos += 1 if c == "u" else -1
@@ -1339,8 +1345,8 @@ def main(argv=None):
     ap.add_argument("--throttle-cap-kmh", type=float, default=4.0)
     ap.add_argument("--unlock-limit-kmh", type=float, default=99.0)
     ap.add_argument("--unlock-code", default="uuuudddduuuudddd",
-                    help="4-16 short presses: + or u = level up, - or d = level down (default "
-                         "++++----++++----); write --unlock-code=-... when it starts with -")
+                    help="4-16 short presses, at least one down: + or u = level up, - or d = level down "
+                         "(default ++++----++++----); write --unlock-code=-... when it starts with -")
     ap.add_argument("--unlock-gap-s", type=float, default=3.0)
     ap.add_argument("--no-unlock-display", action="store_true")
     ap.add_argument("--unlock-build", metavar="DIR")
@@ -1404,7 +1410,7 @@ def main(argv=None):
         if given:
             sys.exit("%s: not available, %s" % (", ".join(given), ONLY_NOTE))
     if a.level_speed_fix and not SPD_PCT_AT:
-        sys.exit("--level-speed-fix: Bafang already fixed the level speed %% in this build" if family_of(MODEL) == "m510"
+        sys.exit("--level-speed-fix: Bafang already fixed the level speed % in this build" if family_of(MODEL) == "m510"
                  else "--level-speed-fix: only the M510 builds have this fault")
     print("model: %s  [%s]" % (NAME, {
         "stock": "official stock file",

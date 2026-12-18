@@ -40,4 +40,5 @@ python3 ../bafangpatch.py STOCK.bin OUT.bin --unlock
 ```
 
 A custom code: `--unlock-code uuuddd` (u = one level up, d = one level down,
-4 to 16 presses).
+4 to 16 presses, at least one d: the blob starts with "last level 0", so right after
+switch-on the first level seen can count as one up press).
