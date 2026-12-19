@@ -28,6 +28,7 @@ import bafangpatch as pt
 import pixeltheme
 
 APP_TITLE = "Bafang M500 / M600 / M510 firmware patcher"
+APP_VERSION = "1.4.0"                    # shown in the window title and Help; the release tag is v + this
 RED, GREEN, GREY, AMBER = "#b00020", "#1b7a1b", "#555", "#b06000"
 CODE_DEFAULT = "++++----++++----"          # the engine's default uuuudddduuuudddd
 CODE_KEYS = "+-\u2212\u2013\u2014"         # + and -, and the minus sign and dashes some keyboards give
@@ -115,7 +116,7 @@ def split_levels(values):
 # on/off (the charge derate's choice) and, for each option that is on, the values it uses.
 # Values stay text, as typed (a decimal comma too). Loading starts from the opened build's stock
 # fields, so an option a file leaves out is off; an option that is on must carry all its values.
-SETTINGS_FORMAT, SETTINGS_VERSION = "bafang-patcher-settings", 1
+SETTINGS_FORMAT, SETTINGS_VERSION = "bafang-patcher-settings", 2   # 2 adds "flash" to the unlock
 SETTINGS_MAX_BYTES = 64 * 1024           # a real settings file is about 1 KB
 SETTINGS_MAX_TEXT = 64                   # the longest value a field takes is 22 characters
 DERATE_CHOICES = ("stock", "steps", "warm", "off")
@@ -125,7 +126,7 @@ DERATE_CHOICES = ("stock", "steps", "warm", "off")
 SETTINGS_CHARS = dict(num=set("0123456789.,"), code=set(CODE_KEYS + "uUdD "), text={chr(c) for c in range(32, 127)})
 # (option, the value that turns its fields on, those fields, words for messages), in tab order.
 SETTINGS_OPTIONS = (
-    ("unlock", True, ("code", "thr_cap", "ulim", "gap", "fb"), "key-code unlock"),
+    ("unlock", True, ("code", "thr_cap", "ulim", "gap", "fb", "flash"), "key-code unlock"),
     ("spdfix", True, (), "level speed % fix"),
     ("derate", "steps", ("t1", "p1", "t2", "p2", "t3", "p3"), "charge derate"),
     ("lv", True, ("lv_r", "lv_s", "lv_b"), "low-voltage cut"),
@@ -145,10 +146,10 @@ class SettingsError(ValueError):
     """A settings file that can't be loaded; the text says why."""
 
 
-# What an M510 build offers (bafangpatch refuses the rest there): the unlock with its display
-# choice, the level speed % fix (not on 03.6 and 19.4, where Bafang fixed it, nor on the 5-level
+# What an M510 build offers (bafangpatch refuses the rest there): the unlock with its two display
+# choices, the level speed % fix (not on 03.6 and 19.4, where Bafang fixed it, nor on the 5-level
 # 05.0 and 01.0, which have no level speed %), stop assist sooner and the three label texts.
-M510_OPTIONS = {"unlock", "fb", "spdfix", "sooner", "lab_sw", "lab_hw", "lab_md"}
+M510_OPTIONS = {"unlock", "fb", "flash", "spdfix", "sooner", "lab_sw", "lab_hw", "lab_md"}
 
 
 def option_available(key, opt):
@@ -188,7 +189,8 @@ def settings_of(fields, key=None):
 
 def settings_doc(key, fields):
     """The settings file (as a dict) for the window's `fields` on build `key`."""
-    return {"format": SETTINGS_FORMAT, "version": SETTINGS_VERSION, "app": APP_TITLE, "build": key,
+    return {"format": SETTINGS_FORMAT, "version": SETTINGS_VERSION, "app": APP_TITLE, "app_version": APP_VERSION,
+            "build": key,
             "build_name": pt.MODELS[key]["NAME"], "saved": time.strftime("%Y-%m-%d %H:%M"),
             "settings": settings_of(fields, key)}
 
@@ -252,6 +254,8 @@ def read_settings(raw, key):
             if not set(v) <= SETTINGS_CHARS[rules[k].kind]:
                 raise SettingsError('"%s" has characters this field does not take' % k)
         vals[k] = v
+    if ver < 2 and vals.get("unlock") is True:
+        vals.setdefault("flash", False)       # older files had no limit blink: load them as they were made
     fields, skipped, unused = {}, [], []
     for opt, on, used, words in SETTINGS_OPTIONS:
         val = vals.get(opt, stock[opt])
@@ -386,7 +390,7 @@ def stock_fields(key, labels=None):
     # (M510 has no charge-derate option: its hidden fields keep the M600 defaults)
     t = (s["charge_steps"] or pt.CHG_STOCK_3).replace(":", ",").split(",")
     f = dict(
-        unlock=False, code=CODE_DEFAULT, thr_cap="4.0", ulim="99.0", gap="3.0", fb=True, spdfix=False,
+        unlock=False, code=CODE_DEFAULT, thr_cap="4.0", ulim="99.0", gap="3.0", fb=True, flash=True, spdfix=False,
         derate="stock", t1=t[0], p1=t[1], t2=t[2], p2=t[3], t3=t[4], p3=t[5],
         t4=t[6] if len(t) > 6 else "", p4=t[7] if len(t) > 7 else "",
         lv=False, lv_r=fmt(s["lv_ride"]), lv_s=fmt(s["lv_rest"]), lv_b=fmt(s["lv_back"]),
@@ -480,13 +484,16 @@ class App(ttk.Frame):
         ttk.Label(u, text="Max pause between presses").grid(row=5, column=0, sticky="w")
         self._entry(u, "gap").grid(row=5, column=1, sticky="w")
         ttk.Label(u, text="s (0.5-25.5)").grid(row=5, column=2, sticky="w")
-        self._check(u, "fb", "Show the active limit on the display").grid(row=6, column=0, columnspan=3, sticky="w")
+        self._check(u, "fb", "Show the active limit on the display (in its settings: Information > Speed Limit)").grid(
+            row=6, column=0, columnspan=3, sticky="w")
+        self._check(u, "flash", "Limit blink on change: after each lock or unlock the speed readout shows the new "
+                                "limit for about 2 s").grid(row=7, column=0, columnspan=3, sticky="w")
         spdfix_check = self.spdfix_check = self._check(
             u, "spdfix", "Fix the level speed % (M510): a level set below 100 % in BESST keeps helping, "
                          "up to that % of the speed limit. Always on with the unlock.")
-        spdfix_check.grid(row=7, column=0, columnspan=3, sticky="w", pady=(4, 0))
+        spdfix_check.grid(row=8, column=0, columnspan=3, sticky="w", pady=(4, 0))
         self.size_lbl = ttk.Label(u, text="", foreground=AMBER, wraplength=760)
-        self.size_lbl.grid(row=8, column=0, columnspan=3, sticky="w", pady=(4, 0))
+        self.size_lbl.grid(row=9, column=0, columnspan=3, sticky="w", pady=(4, 0))
 
         # Battery
         b = ttk.Frame(self.nb, padding=10)
@@ -733,6 +740,7 @@ class App(ttk.Frame):
     def _wire(self):
         self.v["code"].trace_add("write", lambda *a: self.update_hint())
         self.v["unlock"].trace_add("write", lambda *a: self.update_size_note())
+        self.v["flash"].trace_add("write", lambda *a: self.update_size_note())     # the blink adds bytes
         self.v["unlock"].trace_add("write", lambda *a: self.update_spdfix())
         self.v["sw"].trace_add("write", lambda *a: self.sw_ticked())
         for k in all_levels("sw_v"):
@@ -975,17 +983,22 @@ class App(ttk.Frame):
                 cap = pt.start_cap_table(pct) is not None   # 100 % everywhere writes nothing
             except (ValueError, OverflowError):            # not a number, or inf: the patcher refuses it
                 pass
-        return pt.output_size(self.key, "--unlock" in opts, cap)
+        return pt.output_size(self.key, "--unlock" in opts, cap, "--unlock-speed-flash" in opts)
 
     def update_size_note(self):
         text = ""
         if self.key and self.v["unlock"].get():
-            size = self.out_size()
+            opts = self.options()
+            size = self.out_size(opts)
             ref = pt.MODELS[self.key]["SIZE_REF"]
             if size > ref:
-                text = ("With the unlock%s this file is %d bytes, %d more than %s "
+                blink = "--unlock-speed-flash" in opts
+                parts = ["the unlock"] + ["the limit blink"] * blink
+                if size != pt.output_size(self.key, True, False, blink):
+                    parts.append("the start-window cap")
+                text = ("With %s this file is %d bytes, %d more than %s "
                         "(%d); the bootloader might refuse a file this big."
-                        % (" and the start-window cap" if size != pt.stock_values(self.key)["unlock_size"] else "",
+                        % (", ".join(parts[:-1]) + " and " + parts[-1] if len(parts) > 1 else parts[0],
                            size, size - ref, pt.MODELS[self.key]["SIZE_WHAT"], ref))
         self.size_lbl.configure(text=text)
 
@@ -1078,11 +1091,11 @@ class App(ttk.Frame):
 
     def show_help(self):
         w = tk.Toplevel(self.root)
-        w.title("Help")
+        w.title("Help - version %s" % APP_VERSION)
         t = tk.Text(w, width=90, height=40, wrap="none", font=("Consolas", 9))
         sb = ttk.Scrollbar(w, command=t.yview)          # the text is longer than the window
         t.configure(yscrollcommand=sb.set)
-        t.insert("1.0", pt.__doc__ or "")
+        t.insert("1.0", "%s, version %s\n\n%s" % (APP_TITLE, APP_VERSION, (pt.__doc__ or "").split("\n", 1)[-1].lstrip("\n")))
         t.configure(state="disabled")
         sb.pack(side="right", fill="y")
         t.pack(side="left", fill="both", expand=True)
@@ -1241,6 +1254,8 @@ class App(ttk.Frame):
                   "--unlock-limit-kmh", n("ulim"), "--unlock-gap-s", n("gap")]
             if not self.v["fb"].get():
                 o.append("--no-unlock-display")
+            if self.v["flash"].get():
+                o.append("--unlock-speed-flash")
         if option_available(self.key, "spdfix") and (self.v["spdfix"].get() or self.v["unlock"].get()):
             o.append("--level-speed-fix")
         have = lambda opt: option_available(self.key, opt)
@@ -1358,7 +1373,7 @@ def main():
         except Exception:
             pass
     root = tk.Tk()
-    root.title(APP_TITLE)
+    root.title("%s %s" % (APP_TITLE, APP_VERSION))
     win = pixeltheme.start(root, sys.modules[__name__])     # the saved look; its button switches
     root.minsize(860, 560)
     if len(sys.argv) > 1 and os.path.isfile(sys.argv[1]):   # file dropped on the .exe
