@@ -1,11 +1,13 @@
-"""Bafang M500 / M600 / M510 firmware patcher: one window for all nineteen supported builds.
+"""Bafang M500 / M600 / M510 / M560 firmware patcher: one window for all twenty-one supported
+builds (nineteen old-family, two new-family).
 
 Open a firmware (the file picks the build), pick options, press Generate. The
 window calls the same bafangpatch.main() as the command line, so every check and
 refusal is the same. Accepted inputs: the nineteen official stock files and copies of
 them whose identification label was edited (such as the owner's custom M600 48 V
 file). On M510 only the unlock, the level speed % fix (where the build has the fault) and
-the labels are offered. Export settings saves the options to a settings file (JSON); Import settings
+the labels are offered. On the M560 F801 1.5 and M510 FC 3.0 F803 82.4 files (new controller
+family, version 2.0) only the unlock, without display feedback. Export settings saves the options to a settings file (JSON); Import settings
 loads one back. What has been tried on a bike is listed in the README.
 pixeltheme.py dresses the window in its pixel look (or the classic one, by its switch);
 the window works the same in both.
@@ -27,8 +29,8 @@ from tkinter import filedialog, messagebox, ttk
 import bafangpatch as pt
 import pixeltheme
 
-APP_TITLE = "Bafang M500 / M600 / M510 firmware patcher"
-APP_VERSION = "1.4.0"                    # shown in the window title and Help; the release tag is v + this
+APP_TITLE = "Bafang M500 / M600 / M510 / M560 firmware patcher"
+APP_VERSION = "2.0.0"                    # shown in the window title and Help; the release tag is v + this
 RED, GREEN, GREY, AMBER = "#b00020", "#1b7a1b", "#555", "#b06000"
 CODE_DEFAULT = "++++----++++----"          # the engine's default uuuudddduuuudddd
 CODE_KEYS = "+-\u2212\u2013\u2014"         # + and -, and the minus sign and dashes some keyboards give
@@ -52,6 +54,10 @@ Rule = collections.namedtuple("Rule", "kind lo hi dec unit", defaults=(0, ""))
 # Tabs an M510 build doesn't use (its official app sets those things): hidden while one is open.
 # The power tab stays: it holds "stop assist sooner" (its other rows are hidden on M510).
 M510_HIDDEN_TABS = (1,)
+# New family (M560, M510 FC 3.0): only the unlock so far, so only the first tab shows (with a note).
+# No display feedback there (these builds send nothing the display could show).
+NF_HIDDEN_TABS = (1, 2, 3)
+NF_OPTIONS = {"unlock"}
 FIELD_INFO = dict(
     code=("Unlock code", 0), thr_cap=("Locked throttle speed", 0), ulim=("Unlocked speed limit", 0),
     gap=("Max pause between presses", 0),
@@ -160,7 +166,9 @@ def option_available(key, opt):
     m = pt.MODELS[key]
     if opt.endswith("9") and opt[:-1] in tuple(LEVEL_BASE) + ("levels",):
         return m["LEVELS"] == 9 and option_available(key, opt[:-1])
-    if m["ONLY"]:
+    if m["NF"]:
+        return opt in NF_OPTIONS and opt in m["ONLY"]
+    if m["ONLY"] is not None:
         return opt in M510_OPTIONS and (opt != "spdfix" or m["SPD_PCT_AT"] is not None)
     return bool({"spdfix": False, "derate": m["DERATE_OK"], "warm": m["DERATE_OK"] and m["DERATE_WARM"] is not None,
                  "step4": m["DERATE_OK"] and m.get("CHG_N") == 4, "son": m["SON"] is not None,
@@ -447,7 +455,8 @@ class App(ttk.Frame):
         warn = ("Accepts the nineteen official controller images (M600 48/43/36 V, M600 for the new bootloader: "
                 "48 V 46.2.yy and 43 V 45.4, M500 48/43/36 V, M500 Rev. B 48 V 71.2 and 36 V 55.2-B, M510 FC 1.0: "
                 "48 V 03.2, 03.0 and 03.6, 43 V 02.1.0, 04.3 and 05.0, 36 V 16.1, 19.4 and 01.0) and copies "
-                "of them with an edited identification label. Keep the stock file for backup.")
+                "of them with an edited identification label, and the M560 48 V F801 1.5 and M510 FC 3.0 F803 82.4 "
+                "files (only the unlock on those so far). Keep the stock file for backup.")
         ttk.Label(self, text=warn, foreground=RED, wraplength=820).grid(
             row=0, column=0, columnspan=2, sticky="w", pady=(0, 8))
 
@@ -484,16 +493,21 @@ class App(ttk.Frame):
         ttk.Label(u, text="Max pause between presses").grid(row=5, column=0, sticky="w")
         self._entry(u, "gap").grid(row=5, column=1, sticky="w")
         ttk.Label(u, text="s (0.5-25.5)").grid(row=5, column=2, sticky="w")
-        self._check(u, "fb", "Show the active limit on the display (in its settings: Information > Speed Limit)").grid(
-            row=6, column=0, columnspan=3, sticky="w")
-        self._check(u, "flash", "Limit blink on change: after each lock or unlock the speed readout shows the new "
-                                "limit for about 1.5 s").grid(row=7, column=0, columnspan=3, sticky="w")
+        fb_check = self._check(u, "fb", "Show the active limit on the display (in its settings: Information > Speed Limit)")
+        fb_check.grid(row=6, column=0, columnspan=3, sticky="w")
+        flash_check = self._check(u, "flash", "Limit blink on change: after each lock or unlock the speed readout shows "
+                                              "the new limit for about 1.5 s")
+        flash_check.grid(row=7, column=0, columnspan=3, sticky="w")
         spdfix_check = self.spdfix_check = self._check(
             u, "spdfix", "Fix the level speed % (M510): a level set below 100 % in BESST keeps helping, "
                          "up to that % of the speed limit. Always on with the unlock.")
         spdfix_check.grid(row=8, column=0, columnspan=3, sticky="w", pady=(4, 0))
         self.size_lbl = ttk.Label(u, text="", foreground=AMBER, wraplength=760)
         self.size_lbl.grid(row=9, column=0, columnspan=3, sticky="w", pady=(4, 0))
+        self.nf_lbl = ttk.Label(u, text="On this motor only the unlock is available so far (M560 and M510 FC 3.0 "
+                                        "support is still being built).", foreground=GREY, wraplength=760)
+        self.nf_lbl.grid(row=10, column=0, columnspan=3, sticky="w", pady=(4, 0))
+        self.nf_lbl.grid_remove()
 
         # Battery
         b = ttk.Frame(self.nb, padding=10)
@@ -639,6 +653,8 @@ class App(ttk.Frame):
             "swl": [self.row_lbl["swl"], self.row_entry["swl"]],
             "pa": [pa_sep, paf, self.pa_warn],
             "spdfix": [spdfix_check],
+            "fb": [fb_check],                # not on the new family (nothing for the display to show)
+            "flash": [flash_check],          # nor the limit blink (the new family's unlock has none)
             "amps": [self.row_lbl["amps"], self.row_entry["amps"]],
             "spd": [self.row_lbl["spd"], self.row_entry["spd"]],
             "levels": level_heads[:5],
@@ -658,6 +674,8 @@ class App(ttk.Frame):
             "swl": [self.row_lbl["swl"], self.row_entry["swl"]],
             "pa": [self.pa_check] + self.pa_entries,
             "spdfix": [spdfix_check],
+            "fb": [fb_check],                # not on the new family (nothing for the display to show)
+            "flash": [flash_check],          # nor the limit blink (the new family's unlock has none)
             "amps": [self.row_lbl["amps"], self.row_entry["amps"]],
             "spd": [self.row_lbl["spd"], self.row_entry["spd"]],
             "levels": [],
@@ -774,12 +792,15 @@ class App(ttk.Frame):
             if not shown:
                 for w in self.option_inputs[opt]:
                     w.configure(state="disabled")
-        # M510: the battery tab holds nothing it takes, so it is not shown (power keeps one row)
-        hide = set(M510_HIDDEN_TABS) if on and pt.MODELS[self.key]["ONLY"] else set()
+        # M510: the battery tab holds nothing it takes, so it is not shown (power keeps one row);
+        # new family: only the first tab, with a note that nothing can change yet
+        m = pt.MODELS[self.key] if on else None
+        hide = set(NF_HIDDEN_TABS if m["NF"] else M510_HIDDEN_TABS) if m and m["ONLY"] is not None else set()
         if hide and self.nb.index("current") in hide:
             self.nb.select(0)
-        for i in M510_HIDDEN_TABS:
+        for i in sorted(set(M510_HIDDEN_TABS) | set(NF_HIDDEN_TABS)):
             self.nb.tab(i, state="hidden" if i in hide else "normal")
+        self.nf_lbl.grid() if m and m["NF"] else self.nf_lbl.grid_remove()
         self.update_spdfix()
         self.update_summary()
 
@@ -1028,7 +1049,7 @@ class App(ttk.Frame):
     def refresh_texts(self):
         s = pt.stock_values(self.key)
         self.refresh_sooner_hint(s)
-        if s["only"]:                    # M510: only the label rows and stop assist sooner are shown of these
+        if s["only"] is not None:        # M510: only the label rows and stop assist sooner are shown of these
             self.refresh_label_texts(s)
             return
         self.row_lbl["amps"].configure(text="Battery current limit (A, 5-%g, stock %.1f)" % (s["current_max"], s["current"]))
@@ -1104,7 +1125,7 @@ class App(ttk.Frame):
     # ---------- actions ----------
     def open_file(self):
         path = filedialog.askopenfilename(
-            title="Open a Bafang M500 / M600 / M510 controller firmware",
+            title="Open a Bafang M500 / M600 / M510 / M560 controller firmware",
             filetypes=(("Firmware", "*.bin"), ("All files", "*.*")))
         if path:
             self.load(path)
@@ -1144,6 +1165,8 @@ class App(ttk.Frame):
             return True
         if kind == "patched":
             msg = "This %s file is already patched. Open the original stock file." % info["name"]
+        elif kind == "modified" and info.get("nf"):
+            msg = "This %s file is not stock: some bytes differ. Open the original stock file." % info["name"]
         elif kind == "modified":
             msg = ("This %s file is not stock: bytes outside the identification label differ. "
                    "Open the original stock file." % info["name"])
@@ -1253,9 +1276,9 @@ class App(ttk.Frame):
         if self.v["unlock"].get():
             o += ["--unlock", "--unlock-code", code_ud(g("code")), "--throttle-cap-kmh", n("thr_cap"),
                   "--unlock-limit-kmh", n("ulim"), "--unlock-gap-s", n("gap")]
-            if not self.v["fb"].get():
+            if not self.v["fb"].get() and option_available(self.key, "fb"):
                 o.append("--no-unlock-display")
-            if self.v["flash"].get():
+            if self.v["flash"].get() and option_available(self.key, "flash"):
                 o.append("--unlock-speed-flash")
         if option_available(self.key, "spdfix") and (self.v["spdfix"].get() or self.v["unlock"].get()):
             o.append("--level-speed-fix")

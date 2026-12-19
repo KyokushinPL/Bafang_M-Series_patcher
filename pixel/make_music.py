@@ -1,17 +1,25 @@
 #!/usr/bin/env python3
-"""Write pixel/music.wav: the pixel look's background music, an original synthwave loop.
+"""Write pixel/music.pcmz: the pixel look's background music, an original synthwave loop.
 
 Usage:
-  python3 pixel/make_music.py
+  python3 pixel/make_music.py [copy.wav]
 
-Needs numpy (the app itself only plays the WAV). Everything is composed and synthesised
-here: A minor at 100 BPM, 16 bars (about 38 s), chords Am F C G three times and
-Am F C E at the end (the E leads back into the loop's start). Bars 1-8 are pad, rolling
-octave bass, a pulse arpeggio and drums; bars 9-16 add a lead melody. The reverb and echo
-tails of the last bar are folded onto the start, so the loop has no seam.
+Needs numpy (the app itself only decodes and plays the file). Everything is composed and
+synthesised here: A minor at 100 BPM, 16 bars (about 38 s), chords Am F C G three times
+and Am F C E at the end (the E leads back into the loop's start). Bars 1-8 are pad,
+rolling octave bass, a pulse arpeggio and drums; bars 9-16 add a lead melody. The reverb
+and echo tails of the last bar are folded onto the start, so the loop has no seam.
+
+The 16-bit track is stored losslessly in 78 % of a WAV's size (zlib alone can't shrink
+sound): a 10-byte header b"PCMZ", sample rate (uint16 LE) and sample count (uint32 LE),
+then one zlib stream holding each sample's second difference (x[i] - 2 x[i-1] + x[i-2],
+mod 2^16) as its low bytes, then its high bytes. pixeltheme.load_music decodes it back to
+exactly these samples. A copy.wav argument also writes the track as a WAV.
 """
 import os
+import sys
 import wave
+import zlib
 
 import numpy as np
 
@@ -244,12 +252,29 @@ def main():
     out[:TAIL] += mix[LENGTH:]                     # fold the tails onto the start: a seamless loop
     out = np.tanh(1.3 * out / np.max(np.abs(out))) / np.tanh(1.3)
     out *= 0.89 / np.max(np.abs(out))              # peak at -1 dB
-    data = (out * 32767).astype("<i2").tobytes()
-    with wave.open(os.path.join(HERE, "music.wav"), "wb") as w:
-        w.setnchannels(1)
-        w.setsampwidth(2)
-        w.setframerate(SR)
-        w.writeframes(data)
+    pcm = (out * 32767).astype("<i2")
+    data = pcmz(pcm)
+    with open(os.path.join(HERE, "music.pcmz"), "wb") as f:
+        f.write(data)
+    print("music.pcmz: %d samples, %d bytes (a WAV: %d)" % (len(pcm), len(data), 44 + 2 * len(pcm)))
+    if len(sys.argv) > 1:
+        with wave.open(sys.argv[1], "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(SR)
+            w.writeframes(pcm.tobytes())
+
+
+def pcmz(pcm):
+    """The music file for int16 samples `pcm` (format in the module docstring); checks that
+    decoding it gives `pcm` back."""
+    d2 = np.diff(pcm.astype(np.int64), n=2, prepend=[0, 0])
+    planes = (d2 & 0xFFFF).astype("<u2").tobytes()
+    z = zlib.compressobj(9, zlib.DEFLATED, 15, 9, zlib.Z_FILTERED)
+    body = z.compress(planes[0::2] + planes[1::2]) + z.flush()
+    back = np.cumsum(np.cumsum(d2 & 0xFFFF)) & 0xFFFF
+    assert np.array_equal(back.astype("<u2").view("<i2"), pcm), "pcmz does not decode back"
+    return b"PCMZ" + SR.to_bytes(2, "little") + len(pcm).to_bytes(4, "little") + body
 
 
 if __name__ == "__main__":

@@ -16,7 +16,7 @@ jobs:
       - name: Install PyInstaller (pinned, hash-checked)
         run: 'python -m pip install --require-hashes --only-binary=:all: -r .github/build-requirements.txt'
       - name: Build BafangPatcher.exe
-        run: pyinstaller --noconfirm --onefile --windowed --name BafangPatcher --add-data "pixel;pixel" --icon pixel/icon.ico bafanggui.pyw
+        run: pyinstaller --noconfirm BafangPatcher.spec
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         with:
           name: BafangPatcher-win64
