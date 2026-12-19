@@ -43,7 +43,7 @@ where the build has the fault (the per-level speed % keeps scaling the active li
 
 The limit blink (`flash.S`, optional) replaces the call that reads the speed for the
 controller's speed broadcast. After each lock or unlock it hands the new limit to that
-broadcast 7 times (about 2 s), then the real speed again. It keeps its state in the
+broadcast 5 times (about 1.5 s), then the real speed again. It keeps its state in the
 unlock's spare RAM byte. `bafangpatch.py` appends it after the unlock blob and fills its
 last three words for the build.
 

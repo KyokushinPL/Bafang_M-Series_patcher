@@ -138,7 +138,7 @@ HOW THE UNLOCK WORKS
 - If "Show the active limit on the display" is ticked, the display's settings
   show which limit is on (Information > Speed Limit on most displays).
 - If "Limit blink on change" is ticked, the speed on the riding screen shows
-  the new limit for about 2 seconds each time you lock or unlock (for example
+  the new limit for about 1.5 seconds each time you lock or unlock (for example
   25.0 when locked, 99.0 when unlocked). The display may keep that number as
   the top speed of the trip.
 - On the M510 the normal limit is the speed limit set in BESST or the official
@@ -207,10 +207,10 @@ UNLOCK_MAGIC = b"ULK3"
 # Entry at +0; the last three words are filled per build: VARS, CFG (= UNLOCK_BASE), speed getter
 # (Thumb bit set). It replaces the "bl <speed getter>" in the 0x3201 broadcast (HOOK_SPD_FB).
 FLASH_CODE = bytes.fromhex(
-    "10b504460d4988470a4a13785179b3ebd11f01d0d901073111f07f0f08d00139517113b10448008910bd"
+    "10b504460d4988470a4a13785179b3ebd11f01d0d901053111f07f0f08d00139517113b10448008910bd"
     "b4f84a0010bd517110bd000000000000000000000000")
 FLASH_POOL = len(FLASH_CODE) - 12
-FLASH_FRAMES = 7                  # broadcasts carrying the new limit (every 280 ms: about 2 s)
+FLASH_FRAMES = 5                  # broadcasts carrying the new limit (every 280 ms: about 1.5 s)
 LARGEST_OFFICIAL = 74994          # largest official image of this format (M500 15.8)
 # New-bootloader M600 (boot 93) and M500 Rev. B (boot 92): the largest official file we know for
 # each bootloader: 46.3 of 2022-10-26 (CRX10NC4818i132046.3-28-2230-boot3.0-93-20221026184223.bin,
@@ -1598,7 +1598,7 @@ def apply_unlock(d, a):
         d += block
         put(HOOK_SPD_FB[0], thumb_branch(HOOK_SPD_FB[0], base))
         print("limit blink on change: after each lock or unlock the speed readout shows the new limit "
-              "for about 2 s (%d broadcasts); %d bytes at flash 0x%X (file 0x%X), called from file 0x%X"
+              "for about 1.5 s (%d broadcasts); %d bytes at flash 0x%X (file 0x%X), called from file 0x%X"
               % (FLASH_FRAMES, len(block), base, off(base), off(HOOK_SPD_FB[0])))
 
 
@@ -1794,7 +1794,7 @@ def main(argv=None):
     ap.add_argument("--no-unlock-display", action="store_true")
     ap.add_argument("--unlock-speed-flash", action="store_true",
                     help="with --unlock: after each lock or unlock the display's speed readout shows "
-                         "the new limit for about 2 s")
+                         "the new limit for about 1.5 s")
     ap.add_argument("--unlock-build", metavar="DIR")
     ap.add_argument("--stop-assist-sooner", action="store_true",
                     help="when you stop pushing the pedals, the assist fades out in 0.5 s and stops after "

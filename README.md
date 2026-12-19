@@ -205,7 +205,7 @@ file onto the exe.
    - Two tick boxes under the unlock, both ticked by default: **Show the active limit on
      the display** puts the limit that is on into the display's settings (Information >
      Speed Limit on most displays), and **Limit blink on change** makes the speed on the
-     riding screen show the new limit for about 2 s after each lock or unlock (for example
+     riding screen show the new limit for about 1.5 s after each lock or unlock (for example
      25.0 locked, 99.0 unlocked). The display may keep that number as the trip's top speed.
      The blink adds 64 bytes to the file.
    - **Labels** sets the three texts BESST shows: software version, hardware version

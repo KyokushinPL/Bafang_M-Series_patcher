@@ -487,7 +487,7 @@ class App(ttk.Frame):
         self._check(u, "fb", "Show the active limit on the display (in its settings: Information > Speed Limit)").grid(
             row=6, column=0, columnspan=3, sticky="w")
         self._check(u, "flash", "Limit blink on change: after each lock or unlock the speed readout shows the new "
-                                "limit for about 2 s").grid(row=7, column=0, columnspan=3, sticky="w")
+                                "limit for about 1.5 s").grid(row=7, column=0, columnspan=3, sticky="w")
         spdfix_check = self.spdfix_check = self._check(
             u, "spdfix", "Fix the level speed % (M510): a level set below 100 % in BESST keeps helping, "
                          "up to that % of the speed limit. Always on with the unlock.")

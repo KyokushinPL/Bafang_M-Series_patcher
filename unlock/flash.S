@@ -2,7 +2,7 @@
 @
 @ Replaces "bl <speed getter>" in the controller's 0x3201 broadcast (speed, current,
 @ voltage, temperatures; sent every 280 ms). When the unlock state changes, the next
-@ FRAMES broadcasts (about 2 s) carry the new active limit instead of the wheel speed,
+@ FRAMES broadcasts (about 1.5 s) carry the new active limit instead of the wheel speed,
 @ so the display's speed readout shows it: CFG.unlocked_limit when unlocked, the
 @ configured limit (speed object + 0x4A, the value the unlock's own getter and the
 @ 0x3203 limit field use) when locked. Every other broadcast carries the real speed.
@@ -17,7 +17,7 @@
         .thumb
         .section .text.flash,"ax",%progbits
 
-        .equ FRAMES, 7                  @ 7 x 280 ms = about 2 s
+        .equ FRAMES, 5                  @ 5 x 280 ms = about 1.5 s
 
 @ In: r0 = speed object (the argument of the stock getter). Out: r0 = 0.1 km/h.
         .global flash_speed
