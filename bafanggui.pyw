@@ -718,7 +718,8 @@ class App(ttk.Frame):
 
     TABS = ("Key-code unlock", "Battery", "Power and assist", "Labels")
     # option -> (words for the summary, tab index)
-    OPT_INFO = {"--unlock": ("key-code unlock", 0), "--level-speed-fix": ("level speed % fix", 0),
+    OPT_INFO = {"--unlock": ("key-code unlock", 0), "--unlock-speed-flash": ("limit blink", 0),
+                "--level-speed-fix": ("level speed % fix", 0),
                 "--charge-steps": ("charge derate steps", 1),
                 "--battery-derate": ("charge derate", 1), "--low-voltage-cut": ("low-voltage cut", 1),
                 "--switch-on-empty": ("switch-on threshold", 1), "--current-amps": ("current limit", 2),
