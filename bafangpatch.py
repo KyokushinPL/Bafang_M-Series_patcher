@@ -135,8 +135,12 @@ HOW THE UNLOCK WORKS
   goes up to your unlocked speed limit (99 km/h, or the value you set), and the
   throttle works up to that limit too.
 - To lock again, type the code again or switch the bike off.
-- If "Show the active limit on the display" is ticked, the display shows which
-  limit is on.
+- If "Show the active limit on the display" is ticked, the display's settings
+  show which limit is on (Information > Speed Limit on most displays).
+- If "Limit blink on change" is ticked, the speed on the riding screen shows
+  the new limit for about 1.5 seconds each time you lock or unlock (for example
+  25.0 when locked, 99.0 when unlocked). The display may keep that number as
+  the top speed of the trip.
 - On the M510 the normal limit is the speed limit set in BESST or the official
   app. The speed % of each level still counts, locked or unlocked: a level at
   50 % helps up to half of the limit that is on. A level set above 100 % goes
@@ -198,6 +202,15 @@ PAS_GAIN_ORIG = bytes([7, 9, 11, 13, 15])
 PA_MOVS_ORIG = bytes.fromhex("0f20")                    # movs r0,#0xf
 PA_RSBS_ORIG = bytes.fromhex("d0f10f00")                # rsbs.w r0,r0,#0xf
 UNLOCK_MAGIC = b"ULK3"
+# Speed-readout flash (--unlock-speed-flash), built from unlock/flash.S (sh build.sh flash): one
+# position-independent block for every build, appended after the unlock blob (4-byte aligned).
+# Entry at +0; the last three words are filled per build: VARS, CFG (= UNLOCK_BASE), speed getter
+# (Thumb bit set). It replaces the "bl <speed getter>" in the 0x3201 broadcast (HOOK_SPD_FB).
+FLASH_CODE = bytes.fromhex(
+    "10b504460d4988470a4a13785179b3ebd11f01d0d901053111f07f0f08d00139517113b10448008910bd"
+    "b4f84a0010bd517110bd000000000000000000000000")
+FLASH_POOL = len(FLASH_CODE) - 12
+FLASH_FRAMES = 5                  # broadcasts carrying the new limit (every 280 ms: about 1.5 s)
 LARGEST_OFFICIAL = 74994          # largest official image of this format (M500 15.8)
 # New-bootloader M600 (boot 93) and M500 Rev. B (boot 92): the largest official file we know for
 # each bootloader: 46.3 of 2022-10-26 (CRX10NC4818i132046.3-28-2230-boot3.0-93-20221026184223.bin,
@@ -785,6 +798,7 @@ MODELS = {
     PAS_MAX=(0x13DF8, 0x13EFC, 0x14000, 0x14106, 0x1420C), PAS_LIMIT=0x144BC,
     HOOK_LEVEL=(0x8192, bytes.fromhex("fff781ff")), HOOK_THR_ACTIVE=(0x14DE0, bytes.fromhex("f5f7a6fe")),
     HOOK_THR_TAPER=(0x14E34, bytes.fromhex("00f0b4f9")), HOOK_FB=(0x6CC2, bytes.fromhex(FB18)),
+    HOOK_SPD_FB=(0x6B88, bytes.fromhex("02f0e3fe")),
     DERATE_OK=True, DSHIFT=0,
     PA_OK=True, PA_IFULL=(0x11734, bytes.fromhex("4ff4e161")), PA_AMPS=18.0,
     PA_MOVS=0x11754, PA_RSBS=0x1175E,
@@ -805,6 +819,7 @@ MODELS = {
     PAS_MAX=(0x13DF8, 0x13EFC, 0x14000, 0x14106, 0x1420C), PAS_LIMIT=0x144BC,
     HOOK_LEVEL=(0x8192, bytes.fromhex("fff781ff")), HOOK_THR_ACTIVE=(0x14DE0, bytes.fromhex("f5f7a6fe")),
     HOOK_THR_TAPER=(0x14E34, bytes.fromhex("00f0b4f9")), HOOK_FB=(0x6CC2, bytes.fromhex(FB18)),
+    HOOK_SPD_FB=(0x6B88, bytes.fromhex("02f0e3fe")),
     DERATE_OK=True, DSHIFT=0,
     PA_OK=True, PA_IFULL=(0x11734, bytes.fromhex("4ff4fa61")), PA_AMPS=20.0,
     PA_MOVS=0x11754, PA_RSBS=0x1175E,
@@ -825,6 +840,7 @@ MODELS = {
     PAS_MAX=(0x13DF8, 0x13EFC, 0x14000, 0x14106, 0x1420C), PAS_LIMIT=0x144BC,
     HOOK_LEVEL=(0x8192, bytes.fromhex("fff781ff")), HOOK_THR_ACTIVE=(0x14DE0, bytes.fromhex("f5f7a6fe")),
     HOOK_THR_TAPER=(0x14E34, bytes.fromhex("00f0b4f9")), HOOK_FB=(0x6CC2, bytes.fromhex(FB18)),
+    HOOK_SPD_FB=(0x6B88, bytes.fromhex("02f0e3fe")),
     DERATE_OK=True, DSHIFT=0,
     PA_OK=True, PA_IFULL=(0x11734, bytes.fromhex("40f6c411")), PA_AMPS=25.0,
     PA_MOVS=0x11754, PA_RSBS=0x1175E,
@@ -848,6 +864,7 @@ MODELS = {
     PAS_MAX=(0x13E74, 0x13F78, 0x1407C, 0x14182, 0x14288), PAS_LIMIT=0x14538,
     HOOK_LEVEL=(0x8210, bytes.fromhex("fff781ff")), HOOK_THR_ACTIVE=(0x14E52, bytes.fromhex("f5f7e9ff")),
     HOOK_THR_TAPER=(0x14EA6, bytes.fromhex("00f0b5f9")), HOOK_FB=(0x6CE0, bytes.fromhex(FB18)),
+    HOOK_SPD_FB=(0x6BA4, bytes.fromhex("02f041ff")),
     DERATE_OK=True, DERATE_SKIP=(0x1528A, bytes.fromhex("687d"), bytes.fromhex("24e0")),
     WARM_NOTE="this build's charge derate has no temperature rows (one table for every battery)",
     CHG_STEP_SITES=tuple((a, bytes.fromhex(h), kind) for a, h, kind in CHG_SITES_M600N), CHG_STOCK=CHG_STOCK_4,
@@ -873,6 +890,7 @@ MODELS = {
     PAS_MAX=(0x14382, 0x14486, 0x1458A, 0x14690, 0x14796), PAS_LIMIT=0x14A4C,
     HOOK_LEVEL=(0x8388, bytes.fromhex("fff781ff")), HOOK_THR_ACTIVE=(0x15370, bytes.fromhex("f7f7bafe")),
     HOOK_THR_TAPER=(0x153C4, bytes.fromhex("00f0acf9")), HOOK_FB=(0x6DD8, bytes.fromhex(FB18)),
+    HOOK_SPD_FB=(0x6C9C, bytes.fromhex("03f007f9")),
     DERATE_OK=True, DSHIFT=0x580,
     PA_OK=False, PA_NOTE="this build has no phase-advance stage",
     START_CAP=0x14950, START_WIN=0x1493E, START_IDLE=0x148F0,
@@ -892,6 +910,7 @@ MODELS = {
     PAS_MAX=(0x140B0, 0x141B4, 0x142B8, 0x143BE, 0x144C4), PAS_LIMIT=0x14774,
     HOOK_LEVEL=(0x823C, bytes.fromhex("fff781ff")), HOOK_THR_ACTIVE=(0x15098, bytes.fromhex("f5f7fefe")),
     HOOK_THR_TAPER=(0x150EC, bytes.fromhex("00f0b4f9")), HOOK_FB=(0x6D08, bytes.fromhex(FB18)),
+    HOOK_SPD_FB=(0x6BCC, bytes.fromhex("02f041ff")),
     DERATE_OK=True, DSHIFT=0x2B8,
     PA_OK=True, PA_IFULL=(0x119D8, bytes.fromhex("4ff47a71")), PA_AMPS=10.0,
     PA_MOVS=0x119F8, PA_RSBS=0x11A02,
@@ -912,6 +931,7 @@ MODELS = {
     PAS_MAX=(0x13FE4, 0x140E8, 0x141EC, 0x142F2, 0x143F8), PAS_LIMIT=0x146A8,
     HOOK_LEVEL=(0x823C, bytes.fromhex("fff781ff")), HOOK_THR_ACTIVE=(0x14FC0, bytes.fromhex("f5f746ff")),
     HOOK_THR_TAPER=(0x15014, bytes.fromhex("00f0b4f9")), HOOK_FB=(0x6D08, bytes.fromhex(FB18)),
+    HOOK_SPD_FB=(0x6BCC, bytes.fromhex("02f041ff")),
     DERATE_OK=False, DERATE_NOTE="this build's SOC derate is restructured; not supported yet",
     PA_OK=False, PA_NOTE="this build has no phase-advance stage",
     START_CAP=0x145AC, START_WIN=0x1459A, START_IDLE=0x1454C,
@@ -931,6 +951,7 @@ MODELS = {
     PAS_MAX=(0x13F9C, 0x140A0, 0x141A4, 0x142AA, 0x143B0), PAS_LIMIT=0x145FC,
     HOOK_LEVEL=(0x8192, bytes.fromhex("fff781ff")), HOOK_THR_ACTIVE=(0x14F04, bytes.fromhex("f5f714fe")),
     HOOK_THR_TAPER=(0x14F64, bytes.fromhex("00f0acf9")), HOOK_FB=(0x6CC2, bytes.fromhex(FB18)),
+    HOOK_SPD_FB=(0x6B88, bytes.fromhex("02f0e3fe")),
     DERATE_OK=True, DSHIFT=0x120,
     PA_OK=True, PA_IFULL=(0x118D8, bytes.fromhex("40f2a461")), PA_AMPS=17.0,
     PA_MOVS=0x118F8, PA_RSBS=0x11902,
@@ -961,6 +982,7 @@ MODELS = {
     GAIN_STOCK="6,6,9,9,11,11,13,13,15", PAS_CAPS=(0x14EA0, 0x14D3E),
     HOOK_LEVEL=(0x8488, bytes.fromhex("fff779ff")), HOOK_THR_ACTIVE=(0x15720, bytes.fromhex("f5f70afd")),
     HOOK_THR_TAPER=(0x15774, bytes.fromhex("00f0b4f9")), HOOK_FB=(0x6DF8, bytes.fromhex(FB18)),
+    HOOK_SPD_FB=(0x6CBC, bytes.fromhex("03f02bf8")),
     DERATE_OK=True, DERATE_SKIP=(0x15B56, bytes.fromhex("687d"), bytes.fromhex("1ae0")),
     WARM_NOTE="this build's charge derate has no temperature rows (one table for every battery)",
     CHG_STEP_SITES=tuple((0x15B56 + r, bytes.fromhex(h), kind) for r, h, kind in CHG_SITES_REVB),
@@ -990,6 +1012,7 @@ MODELS = {
     GAIN_STOCK="6,6,9,9,11,11,13,13,15", PAS_CAPS=(0x14ED4, 0x14D72),
     HOOK_LEVEL=(0x848C, bytes.fromhex("fff779ff")), HOOK_THR_ACTIVE=(0x15754, bytes.fromhex("f5f7f2fc")),
     HOOK_THR_TAPER=(0x157A8, bytes.fromhex("00f0b4f9")), HOOK_FB=(0x6DFC, bytes.fromhex(FB18)),
+    HOOK_SPD_FB=(0x6CC0, bytes.fromhex("03f02bf8")),
     DERATE_OK=True, DERATE_SKIP=(0x15B8A, bytes.fromhex("687d"), bytes.fromhex("1ae0")),
     WARM_NOTE="this build's charge derate has no temperature rows (one table for every battery)",
     CHG_STEP_SITES=tuple((0x15B8A + r, bytes.fromhex(h), kind) for r, h, kind in CHG_SITES_REVB),
@@ -1017,6 +1040,7 @@ MODELS = {
     SPEED_GETTER=0xCCD6, SPD_PCT_AT=0x192D0 + 0x38,
     HOOK_LEVEL=(0x66AA, bytes.fromhex("fff725ff")), HOOK_THR_ACTIVE=(0x18EEA, bytes.fromhex("f6f7c8fe")),
     HOOK_THR_TAPER=(0x18F3A, bytes.fromhex("00f0c9f9")), HOOK_FB=(0xA928, bytes.fromhex(FB18)),
+    HOOK_SPD_FB=(0xA7EC, bytes.fromhex("02f06ffa")),
     UNLOCK_BASE=0x1B7B4, UNLOCK_BLOB=UNLOCK_BLOB_M510, UNLOCK_SYMS=UNLOCK_SYMS_M510, VARS_RAM=0x20002394),
 
  "m510_43": _m(NAME="M510 43 V (02.1.0, FC 1.0)", FAMILY="m510", ONLY=M510_ONLY,
@@ -1031,6 +1055,7 @@ MODELS = {
     SPEED_GETTER=0xCCD6, SPD_PCT_AT=0x192CC + 0x38,
     HOOK_LEVEL=(0x66AA, bytes.fromhex("fff725ff")), HOOK_THR_ACTIVE=(0x18EE6, bytes.fromhex("f6f7cafe")),
     HOOK_THR_TAPER=(0x18F36, bytes.fromhex("00f0c9f9")), HOOK_FB=(0xA928, bytes.fromhex(FB18)),
+    HOOK_SPD_FB=(0xA7EC, bytes.fromhex("02f06ffa")),
     UNLOCK_BASE=0x1B7B0, UNLOCK_BLOB=UNLOCK_BLOB_M510_43, UNLOCK_SYMS=UNLOCK_SYMS_M510_43, VARS_RAM=0x20002394),
 
  # Boot 90, 36 V: 16.1 is a forum file (never in this repo; the owner supplies their own). Its
@@ -1048,6 +1073,7 @@ MODELS = {
     SPEED_GETTER=0xCCD6, SPD_PCT_AT=0x18764 + 0x38,
     HOOK_LEVEL=(0x66AA, bytes.fromhex("fff725ff")), HOOK_THR_ACTIVE=(0x18366, bytes.fromhex("f7f7a6fb")),
     HOOK_THR_TAPER=(0x183B6, bytes.fromhex("00f0d5f9")), HOOK_FB=(0xA928, bytes.fromhex(FB18)),
+    HOOK_SPD_FB=(0xA7EC, bytes.fromhex("02f06ffa")),
     UNLOCK_BASE=0x1ACC8, UNLOCK_BLOB=UNLOCK_BLOB_M510_36, UNLOCK_SYMS=UNLOCK_SYMS_M510_36, VARS_RAM=0x2000238C),
 
  "m510e": _m(NAME="M510 48 V (03.0, FC 1.0 Rev_E)", FAMILY="m510", ONLY=M510_ONLY,
@@ -1062,6 +1088,7 @@ MODELS = {
     SPEED_GETTER=0xCCCE, SPD_PCT_AT=0x18744 + 0x38,
     HOOK_LEVEL=(0x66AA, bytes.fromhex("fff725ff")), HOOK_THR_ACTIVE=(0x1835E, bytes.fromhex("f7f7a6fb")),
     HOOK_THR_TAPER=(0x183AE, bytes.fromhex("00f0c9f9")), HOOK_FB=(0xA928, bytes.fromhex(FB18)),
+    HOOK_SPD_FB=(0xA7EC, bytes.fromhex("02f06bfa")),
     UNLOCK_BASE=0x1A888, UNLOCK_BLOB=UNLOCK_BLOB_M510E, UNLOCK_SYMS=UNLOCK_SYMS_M510E, VARS_RAM=0x20002388),
 
  # Boot 89, 43 V and 36 V: only 5-level builds exist (05.0 official, 01.0 a forum file). Their own
@@ -1081,6 +1108,7 @@ MODELS = {
     SPEED_GETTER=0xB2D2,
     HOOK_LEVEL=(0x8CB0, bytes.fromhex("fff73aff")), HOOK_THR_ACTIVE=(0x164F2, bytes.fromhex("f8f7aaf8")),
     HOOK_THR_TAPER=(0x16544, bytes.fromhex("00f0c8f9")), HOOK_FB=(0x6DCC, bytes.fromhex(FB18)),
+    HOOK_SPD_FB=(0x6C90, bytes.fromhex("04f01bfb")),
     UNLOCK_BASE=0x18D3C, UNLOCK_BLOB=UNLOCK_BLOB_M510E_43, UNLOCK_SYMS=UNLOCK_SYMS_M510E_43, VARS_RAM=0x20002364),
 
  "m510e_36": _m(NAME="M510 36 V (01.0, FC 1.0 Rev_E, 5 levels)", FAMILY="m510", ONLY=M510_ONLY_5, LEVELS=5,
@@ -1095,6 +1123,7 @@ MODELS = {
     SPEED_GETTER=0xBD56,
     HOOK_LEVEL=(0x8ED4, bytes.fromhex("fff73aff")), HOOK_THR_ACTIVE=(0x171BE, bytes.fromhex("f7f784ff")),
     HOOK_THR_TAPER=(0x17210, bytes.fromhex("00f0bcf9")), HOOK_FB=(0x6DCC, bytes.fromhex(FB18)),
+    HOOK_SPD_FB=(0x6C90, bytes.fromhex("05f05df8")),
     UNLOCK_BASE=0x19578, UNLOCK_BLOB=UNLOCK_BLOB_M510E_36, UNLOCK_SYMS=UNLOCK_SYMS_M510E_36, VARS_RAM=0x20002370),
 
  # M510 boot 91 (newer FC 1.0 / 1.1 controllers). These files are only on the forum, never in
@@ -1114,6 +1143,7 @@ MODELS = {
     SPEED_GETTER=0xD64A,
     HOOK_LEVEL=(0x675C, bytes.fromhex("fff72aff")), HOOK_THR_ACTIVE=(0x18CD4, bytes.fromhex("f7f7b9fb")),
     HOOK_THR_TAPER=(0x18D22, bytes.fromhex("00f0aff9")), HOOK_FB=(0xB3B8, bytes.fromhex(FB18)),
+    HOOK_SPD_FB=(0xB27A, bytes.fromhex("02f0e2f9")),
     UNLOCK_BASE=0x1BC58, UNLOCK_BLOB=UNLOCK_BLOB_M510N, UNLOCK_SYMS=UNLOCK_SYMS_M510N, VARS_RAM=0x2000252C),
 
  "m510n_43": _m(NAME="M510 43 V (04.3, FC 1.0 boot 91)", FAMILY="m510", ONLY=M510_ONLY,
@@ -1128,6 +1158,7 @@ MODELS = {
     SPEED_GETTER=0xCCD2, SPD_PCT_AT=0x19214 + 0x38,
     HOOK_LEVEL=(0x66AA, bytes.fromhex("fff725ff")), HOOK_THR_ACTIVE=(0x18E2E, bytes.fromhex("f6f740fe")),
     HOOK_THR_TAPER=(0x18E7E, bytes.fromhex("00f0c9f9")), HOOK_FB=(0xA98C, bytes.fromhex(FB18)),
+    HOOK_SPD_FB=(0xA850, bytes.fromhex("02f03bfa")),
     UNLOCK_BASE=0x1B958, UNLOCK_BLOB=UNLOCK_BLOB_M510N_43, UNLOCK_SYMS=UNLOCK_SYMS_M510N_43, VARS_RAM=0x2000252C),
 
  "m510n_36": _m(NAME="M510 36 V (19.4, FC 1.1 boot 91)", FAMILY="m510", ONLY=M510_ONLY_FIXED,
@@ -1142,6 +1173,7 @@ MODELS = {
     SPEED_GETTER=0xD646,
     HOOK_LEVEL=(0x675C, bytes.fromhex("fff72aff")), HOOK_THR_ACTIVE=(0x18DEA, bytes.fromhex("f7f722fb")),
     HOOK_THR_TAPER=(0x18E38, bytes.fromhex("00f0acf9")), HOOK_FB=(0xB3B0, bytes.fromhex(FB18)),
+    HOOK_SPD_FB=(0xB272, bytes.fromhex("02f0e4f9")),
     UNLOCK_BASE=0x1B818, UNLOCK_BLOB=UNLOCK_BLOB_M510N_36, UNLOCK_SYMS=UNLOCK_SYMS_M510N_36, VARS_RAM=0x20002528),
 }
 
@@ -1347,11 +1379,14 @@ def start_cap_table(pct):
     return None if all(v == 4096 for v in vals) else vals
 
 
-def output_size(key, unlock=False, start_cap=False):
+def output_size(key, unlock=False, start_cap=False, flash=False):
     """Size of the patched file for build `key` (only the appended blocks change it);
-    start_cap: a start-window cap table is written (see start_cap_table)."""
+    start_cap: a start-window cap table is written (see start_cap_table); flash: the unlock's
+    speed-readout flash block (--unlock-speed-flash, only with the unlock)."""
     m = MODELS[key]
     n = off(m["UNLOCK_BASE"]) + len(m["UNLOCK_BLOB"]) if unlock else m["SIZE"]
+    if unlock and flash:
+        n += -n % 4 + len(FLASH_CODE)
     return n + (-n % 4) + start_block_len(m["LEVELS"]) if start_cap else n
 
 
@@ -1444,6 +1479,15 @@ def thumb_branch(src, dst, link=True):
                        (0xD000 if link else 0x9000) | (j1 << 13) | (j2 << 11) | ((o >> 1) & 0x7FF))
 
 
+def branch_target(src, hw):
+    """Target of the 32-bit Thumb BL / B.W encoded in the 4 bytes `hw` placed at `src`."""
+    hw1, hw2 = struct.unpack("<HH", hw)
+    s = (hw1 >> 10) & 1
+    i1, i2 = ~(((hw2 >> 13) & 1) ^ s) & 1, ~(((hw2 >> 11) & 1) ^ s) & 1
+    o = (s << 24) | (i1 << 23) | (i2 << 22) | ((hw1 & 0x3FF) << 12) | ((hw2 & 0x7FF) << 1)
+    return src + 4 + (o - (1 << 25) if s else o)
+
+
 def cmp_r0_imm(n):
     """cmp.w r0, #n with n as a Thumb-2 modified immediate: 0-255, or an 8-bit value with its
     top bit set shifted left (every even value up to 510)."""
@@ -1490,6 +1534,8 @@ def apply_unlock(d, a):
     sites = [HOOK_LEVEL, HOOK_THR_ACTIVE, HOOK_THR_TAPER, (SPEED_GETTER, SPEED_GETTER_ORIG)]
     if not a.no_unlock_display:
         sites.append(HOOK_FB)
+    if a.unlock_speed_flash:
+        sites.append(HOOK_SPD_FB)
     for addr, orig in sites:
         if d[off(addr):off(addr) + len(orig)] != orig:
             sys.exit("hook site 0x%X does not match stock bytes; refusing" % addr)
@@ -1543,6 +1589,17 @@ def apply_unlock(d, a):
           " unlocked limit %.1f km/h, code %s (%s), gap < %.1f s, display feedback %s"
           % (len(blob), UNLOCK_BASE, off(UNLOCK_BASE), cap / 10, ulim / 10,
              code.replace("u", "+").replace("d", "-"), code, gap / 10, "off" if a.no_unlock_display else "on"))
+    if a.unlock_speed_flash:
+        d += b"\xff" * (-len(d) % 4)
+        base = FLASH_BASE + len(d)
+        block = bytearray(FLASH_CODE)
+        struct.pack_into("<III", block, FLASH_POOL, VARS_RAM, UNLOCK_BASE,
+                         branch_target(HOOK_SPD_FB[0], HOOK_SPD_FB[1]) | 1)
+        d += block
+        put(HOOK_SPD_FB[0], thumb_branch(HOOK_SPD_FB[0], base))
+        print("limit blink on change: after each lock or unlock the speed readout shows the new limit "
+              "for about 1.5 s (%d broadcasts); %d bytes at flash 0x%X (file 0x%X), called from file 0x%X"
+              % (FLASH_FRAMES, len(block), base, off(base), off(HOOK_SPD_FB[0])))
 
 
 def apply_level_speed_fix(d, with_unlock):
@@ -1735,6 +1792,9 @@ def main(argv=None):
                          "(default ++++----++++----); write --unlock-code=-... when it starts with -")
     ap.add_argument("--unlock-gap-s", type=float, default=3.0)
     ap.add_argument("--no-unlock-display", action="store_true")
+    ap.add_argument("--unlock-speed-flash", action="store_true",
+                    help="with --unlock: after each lock or unlock the display's speed readout shows "
+                         "the new limit for about 1.5 s")
     ap.add_argument("--unlock-build", metavar="DIR")
     ap.add_argument("--stop-assist-sooner", action="store_true",
                     help="when you stop pushing the pedals, the assist fades out in 0.5 s and stops after "
@@ -1760,6 +1820,8 @@ def main(argv=None):
         sys.exit("--charge-steps and --battery-derate both change the charge derate; pick one")
     if a.unlock and a.speed_cap_kmh is not None:
         sys.exit("--unlock and --speed-cap-kmh both patch the speed-limit getter; pick one")
+    if a.unlock_speed_flash and not a.unlock:
+        sys.exit("--unlock-speed-flash shows the limit when the unlock code changes it; it needs --unlock")
 
     with open(a.inp, "rb") as f:
         d = bytearray(f.read())

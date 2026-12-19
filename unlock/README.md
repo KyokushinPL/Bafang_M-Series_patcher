@@ -8,6 +8,7 @@ Source for `bafangpatch.py --unlock`. Nothing here has been tested on a bike.
 | `shims.S` | register-level glue for the hooks that need the caller's registers |
 | `link.ld` | places the blob right after the stock image (base passed per target) |
 | `build.sh` | builds `unlock*.bin` / `.sym` / `.lst` (clang + ld.lld), one per target |
+| `flash.S` | the limit blink (`--unlock-speed-flash`): one position-independent block for every build (`sh build.sh flash` builds `flash.bin`) |
 
 `bafangpatch.py` carries a copy of each built blob, so the tool runs without this
 directory. After changing the source, rebuild and pass `--unlock-build <dir>` to
@@ -39,6 +40,12 @@ On the M510 the hook that reads the ride state uses another register (`RIDE_REG=
 set by `build.sh`), and `bafangpatch.py --unlock` also writes the level speed % fix
 where the build has the fault (the per-level speed % keeps scaling the active limit). The
 5-level 05.0 and 01.0 have no level speed %.
+
+The limit blink (`flash.S`, optional) replaces the call that reads the speed for the
+controller's speed broadcast. After each lock or unlock it hands the new limit to that
+broadcast 5 times (about 1.5 s), then the real speed again. It keeps its state in the
+unlock's spare RAM byte. `bafangpatch.py` appends it after the unlock blob and fills its
+last three words for the build.
 
 Patch a file with the unlock:
 

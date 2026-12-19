@@ -10,8 +10,21 @@
 #                        Rev_E (boot 89) builds m510e-43 (43 V 05.0) and m510e-36 (36 V 01.0, forum file)
 #   sh build.sh m643n    M600 43 V 45.4 (boot 93, forum file) -> unlock-m643n.bin, .sym, .lst; also
 #                        m500n (M500 Rev. B boot 92, 48 V 71.2-B) and m536n (36 V 55.2-B), forum files
+#   sh build.sh flash    the speed-readout flash (--unlock-speed-flash) -> flash.bin, .sym, .lst:
+#                        one position-independent block for every build (bafangpatch.py fills its
+#                        three address words)
 set -e
 cd "$(dirname "$0")"
+CF="--target=thumbv7em-none-eabi -mcpu=cortex-m4 -mthumb -mfloat-abi=soft -Os -fomit-frame-pointer -ffreestanding -fno-builtin -nostdlib -ffunction-sections -fno-unwind-tables -fno-asynchronous-unwind-tables -Wall -Wextra"
+if [ "${1:-}" = flash ]; then
+  clang $CF -c flash.S -o flash.o
+  llvm-objcopy -O binary -j .text.flash flash.o flash.bin
+  llvm-nm flash.o | grep -i ' t ' | sort > flash.sym
+  llvm-objdump -d --no-show-raw-insn flash.o > flash.lst
+  echo "flash block: $(wc -c < flash.bin) bytes"
+  cat flash.sym
+  exit 0
+fi
 case "${1:-m600}" in
   m600) SUF=""; BASE=0x1721C; DEFS="-DVARS_ADDR=0x20002524 -DTAPER_FN=0x151A1 -DLEVEL_MAPPER=0x8099 -DTHR_ACTIVE_FN=0xab31 -DSPEED_GET_FN=0x9953" ;;
   m500) SUF="-m500"; BASE=0x174D4; DEFS="-DVARS_ADDR=0x20002524 -DTAPER_FN=0x15459 -DLEVEL_MAPPER=0x8143 -DTHR_ACTIVE_FN=0xae99 -DSPEED_GET_FN=0x9a53" ;;
@@ -30,9 +43,8 @@ case "${1:-m600}" in
   m643n) SUF="-m643n"; BASE=0x179D0; DEFS="-DVARS_ADDR=0x200028A0 -DTAPER_FN=0x15721 -DLEVEL_MAPPER=0x828F -DTHR_ACTIVE_FN=0xd0e9 -DSPEED_GET_FN=0x9eaf" ;;
   m500n) SUF="-m500n"; BASE=0x1782C; DEFS="-DVARS_ADDR=0x20002560 -DTAPER_FN=0x15AE1 -DLEVEL_MAPPER=0x837F -DTHR_ACTIVE_FN=0xb139 -DSPEED_GET_FN=0x9d17" ;;
   m536n) SUF="-m536n"; BASE=0x17860; DEFS="-DVARS_ADDR=0x20002568 -DTAPER_FN=0x15B15 -DLEVEL_MAPPER=0x8383 -DTHR_ACTIVE_FN=0xb13d -DSPEED_GET_FN=0x9d1b" ;;
-  *) echo "usage: build.sh [m600|m500|m500-36|m500-43|m600n|m643n|m500n|m536n|m510|m510-43|m510-36|m510e|m510e-43|m510e-36|m510n|m510n-43|m510n-36]"; exit 1 ;;
+  *) echo "usage: build.sh [flash|m600|m500|m500-36|m500-43|m600n|m643n|m500n|m536n|m510|m510-43|m510-36|m510e|m510e-43|m510e-36|m510n|m510n-43|m510n-36]"; exit 1 ;;
 esac
-CF="--target=thumbv7em-none-eabi -mcpu=cortex-m4 -mthumb -mfloat-abi=soft -Os -fomit-frame-pointer -ffreestanding -fno-builtin -nostdlib -ffunction-sections -fno-unwind-tables -fno-asynchronous-unwind-tables -Wall -Wextra"
 clang $CF $DEFS -c unlock.c -o unlock$SUF.o
 clang $CF $DEFS -c shims.S -o shims$SUF.o
 ld.lld -e 0 -T link.ld --defsym=UNLOCK_BASE=$BASE --no-pie -o unlock$SUF.elf shims$SUF.o unlock$SUF.o

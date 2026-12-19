@@ -9,7 +9,7 @@
 One application that patches the controller firmware of all nineteen supported Bafang
 M500, M600 and M510 builds. Open a firmware file, pick options, press Generate. The
 window and the command line run the same engine, so every check and refusal is the
-same in both.
+same in both. The window title and Help show the app's version (1.4.0).
 
 > **Tested on the owner's bike** (M500 motor with an M600 controller, firmware 46.7):
 > a patched file flashes; with the key-code unlock, unlocking turns the throttle on
@@ -147,6 +147,9 @@ Per M500 and M600 build:
 | m500n | 13.0 / 20 | 39.8 / 41.8 / 45.8 (charge estimate 0 % at 40.0 V) | no (no such check) | yes (3 steps for every battery; no warm rows) | yes (3.0 s; each level keeps its max there) | no (no such stage) | 76,332 (430 over the official 36 V 55.2 file) |
 | m536n | 18.5 / 20 | 29.8 / 31.8 / 34.8 (charge estimate 0 % at 32.0 V) | no (no such check) | yes (3 steps for every battery; no warm rows) | yes (3.0 s; each level keeps its max there) | no (no such stage) | 76,384 (482 over the official 36 V 55.2 file) |
 
+Both "Size with unlock" columns leave out the limit blink, which adds 64 bytes (M500 43 V
+then ends 58 bytes past the largest official image).
+
 The app shows only the options the opened build has; a "no" above means the option
 is not shown at all for that build. So M500 43 V has no charge-derate or
 phase-advance controls, M500 48 V and 36 V have no start-window rows, M600 46.2.yy
@@ -199,6 +202,12 @@ file onto the exe.
    will write.
    - The unlock code is written with **+** (one level up) and **-** (one level down):
      4 to 16 presses, with at least one **-**.
+   - Two tick boxes under the unlock, both ticked by default: **Show the active limit on
+     the display** puts the limit that is on into the display's settings (Information >
+     Speed Limit on most displays), and **Limit blink on change** makes the speed on the
+     riding screen show the new limit for about 1.5 s after each lock or unlock (for example
+     25.0 locked, 99.0 unlocked). The display may keep that number as the trip's top speed.
+     The blink adds 64 bytes to the file.
    - **Labels** sets the three texts BESST shows: software version, hardware version
      and model. Each row is off and shows the opened file's text; the caption shows
      the stock text. The firmware always sends each text at its stock length (20, 18
@@ -222,7 +231,8 @@ file onto the exe.
      steps that count for other batteries there, and per-level rows with another number
      of levels), and values outside its limits turn red. A file the app can't read, or one with an option
      turned on but its values missing, changes nothing, and the app says why. Both
-     buttons work once a firmware is open (the build sets the limits).
+     buttons work once a firmware is open (the build sets the limits). A file saved
+     before version 1.4.0 loads with the limit blink off, so it makes the same file as before.
    - **Classic look** switches the window to the plain system look, and **Pixel look**
      back. The opened file, the fields, the tab and the log stay as they are, and the
      choice is remembered (in `%APPDATA%\BafangPatcher\look.json`). On a screen too
@@ -234,8 +244,8 @@ file onto the exe.
      and the step are remembered with the look. The classic look is silent.
 3. **Generate...** asks where to save, then writes the file. Phase advance asks for an
    extra confirmation; so does the unlock on M500 48 V, M600 45.4, M500 Rev. B and the
-   M510 03.2, 02.1.0, 03.0 and 03.6 files (the file grows past the largest official image we have for
-   that bootloader). Before anything else, Generate checks every ticked value
+   M510 03.2, 02.1.0, 03.0 and 03.6 files, and on M500 43 V with the limit blink (the file grows
+   past the largest official image we have for that bootloader). Before anything else, Generate checks every ticked value
    against the engine's own limits: if any is refused, it lists them all, opens the tab
    of the first one and writes nothing. The engine checks everything again. The log
    shows the engine's output and the equivalent command line.
@@ -262,7 +272,7 @@ python3 bafangpatch.py IN.bin OUT-patched.bin --unlock --unlock-code CODE --curr
 ```
 
 Options: `--unlock` (with `--unlock-code`, `--throttle-cap-kmh`, `--unlock-limit-kmh`,
-`--unlock-gap-s`, `--no-unlock-display`), `--level-speed-fix` (M510 only; always on with
+`--unlock-gap-s`, `--no-unlock-display`, `--unlock-speed-flash`), `--level-speed-fix` (M510 only; always on with
 `--unlock` there), `--charge-steps` (3 steps, 4 on m600n),
 `--battery-derate warm|off` (warm not on m600n, m500n, m536n),
 `--low-voltage-cut R,S,B`, `--switch-on-empty V`, `--current-amps`, `--speed-cap-kmh`,
