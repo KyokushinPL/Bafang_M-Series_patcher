@@ -16,6 +16,10 @@
  *
  * All addresses below were found by reversing these builds (see the write-up).
  * Nothing here has been tested on hardware.
+ *
+ * New family (2.0, -DNF; M560 F801 1.5, M510 FC 3.0 F803 82.4, GD32F303): the same
+ * code and toggle, other hooks (see the NF section at the end). Limits and speeds are
+ * in 0.01 km/h there; CFG keeps 0.1 km/h.
  */
 #include <stdint.h>
 
@@ -49,11 +53,13 @@ struct cfg {
 __attribute__((section(".cfg"), used))
 const volatile struct cfg CFG = { 0x334B4C55u, 50, 16, 30, 990, 0xF0F0 };  /* uuuudddduuuudddd */
 
+#ifndef NF
 typedef int (*taper_fn)(void *ride, int demand, int mode);
 #ifndef TAPER_FN
 #define TAPER_FN 0x151A1                /* M600 46.7; M500 15.8: 0x15459 */
 #endif
 #define ORIG_TAPER ((taper_fn)TAPER_FN)  /* speed taper, Thumb */
+#endif
 
 /* 0x6300 byte 1 codes per level, as the display sends them (tables in the
  * display firmware at 0x08019ACC / 0x08019AD0 / 0x08019AD6). */
@@ -116,6 +122,7 @@ void seq_feed(unsigned code, unsigned byte0)
     V.count = (uint8_t)c;
 }
 
+#ifndef NF
 /* Replaces the speed-limit getter at 0x995A (only caller: the speed taper). */
 uint32_t speed_limit_get(const uint8_t *spd)
 {
@@ -142,3 +149,80 @@ int thr_allowed(int speed)
 {
     return V.unlocked || speed < (int)CFG.thr_cap + 20;
 }
+#else /* NF */
+
+/* New family. RAM is the same in both builds: the speed-limit struct (+0x26 pedal limit,
+ * +0x28 throttle limit, set from the saved settings and by a BESST 0x3203 write), and the
+ * wheel speed and throttle demand the drive-mode choice reads (it compares that speed with
+ * the walk limit and the throttle's minimum start speed; the taper gets a copy of it). */
+#define LIM_PEDAL (*(volatile uint16_t *)(LIMITS_ADDR + 0x26))
+#define LIM_THR   (*(volatile uint16_t *)(LIMITS_ADDR + 0x28))
+#define SPEED     (*(volatile uint16_t *)SPEED_ADDR)
+#define THR_DEMAND (*(volatile uint16_t *)THR_ADDR)
+
+typedef uint32_t (*fn4)(uint32_t, uint32_t, uint32_t, uint32_t);
+#define ORIG_INIT  ((fn4)INIT_FN)       /* main's first call: hardware and settings set-up */
+#define ORIG_TAPER ((fn4)TAPER_FN)      /* speed taper: picks the limit for the drive mode */
+#define ORIG_ARB   ((fn4)ARB_FN)        /* drive-mode choice: walk, throttle, pedal, idle */
+#define ORIG_WRITE ((fn4)WRITE_FN)      /* copies a received write frame into its service buffer */
+
+/* Replaces main's first call. RAM above the stack is not cleared at start-up, so the
+ * state starts locked here, on every reset. */
+uint32_t nf_boot(uint32_t a, uint32_t b, uint32_t c, uint32_t d)
+{
+    volatile uint32_t *v = (volatile uint32_t *)VARS_ADDR;
+    v[0] = 0;
+    v[1] = 0;
+    V.last = 0xFF;
+    return ORIG_INIT(a, b, c, d);
+}
+
+/* Replaces the call of the write-frame copy in the receive dispatcher. In: a = the
+ * dispatcher's frame context; at +5 a pointer to the frame: code (16 bits), two bytes,
+ * the data length, then the data. A display level frame (0x6300) feeds the toggle. */
+uint32_t nf_write(uint32_t a, uint32_t b, uint32_t c, uint32_t d)
+{
+    const volatile uint8_t *x = (const volatile uint8_t *)a;
+    const volatile uint8_t *f = (const volatile uint8_t *)(x[5] | x[6] << 8 | x[7] << 16
+                                                           | (uint32_t)x[8] << 24);
+    unsigned code = f[0] | f[1] << 8, n = f[4], b0 = f[5], b1 = f[6];
+    uint32_t r = ORIG_WRITE(a, b, c, d);
+    if (code == 0x6300 && n >= 2)
+        seq_feed(b1, b0);
+    return r;
+}
+
+/* Replaces the call of the speed taper (every 10 ms). Unlocked: pedal and throttle run to
+ * CFG.unlocked_limit (each level's speed % still applies). Locked: the throttle runs to at
+ * most CFG.thr_cap. The saved limits are put back right after, so BESST and the settings
+ * never see the change (the receive path runs in the same loop, never during the taper). */
+uint32_t nf_taper(uint32_t a, uint32_t b, uint32_t c, uint32_t d)
+{
+    uint16_t p = LIM_PEDAL, t = LIM_THR;
+    unsigned cap = CFG.thr_cap * 10u;
+    if (V.unlocked) {
+        LIM_PEDAL = (uint16_t)(CFG.unlocked_limit * 10u);
+        LIM_THR = (uint16_t)(CFG.unlocked_limit * 10u);
+    } else if (t > cap) {
+        LIM_THR = (uint16_t)cap;
+    }
+    uint32_t r = ORIG_TAPER(a, b, c, d);
+    LIM_PEDAL = p;
+    LIM_THR = t;
+    return r;
+}
+
+/* Replaces the call of the drive-mode choice (every 1 ms). Locked, from 2 km/h above
+ * CFG.thr_cap: the throttle is hidden from it, so pedal assist keeps working while the
+ * lever is held and the throttle gives nothing from there (EU start-up assistance). */
+uint32_t nf_arbiter(uint32_t a, uint32_t b, uint32_t c, uint32_t d)
+{
+    if (V.unlocked || SPEED < CFG.thr_cap * 10u + 200u)
+        return ORIG_ARB(a, b, c, d);
+    uint16_t t = THR_DEMAND;
+    THR_DEMAND = 0;
+    uint32_t r = ORIG_ARB(a, b, c, d);
+    THR_DEMAND = t;
+    return r;
+}
+#endif /* NF */

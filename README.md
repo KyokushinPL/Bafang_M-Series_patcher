@@ -1,4 +1,4 @@
-# Bafang M-Series patcher (M500 / M600 / M510)
+# Bafang M-Series patcher (M500 / M600 / M510 / M560)
 
 **You are using it at your own risk.**
 
@@ -6,20 +6,57 @@
 
 **Use in accordance with your local law**
 
-One application that patches the controller firmware of all nineteen supported Bafang
-M500, M600 and M510 builds. Open a firmware file, pick options, press Generate. The
+One application that patches the controller firmware of the nineteen supported Bafang
+M500, M600 and M510 builds and, new in version 2.0, two files of the newer controllers
+(M560 and M510 FC 3.0, only the key-code unlock there so far). Open a firmware file,
+pick options, press Generate. The
 window and the command line run the same engine, so every check and refusal is the
-same in both. The window title and Help show the app's version (1.4.0).
+same in both. The window title and Help show the app's version (2.0.0).
 
-> **Tested on the owner's bike** (M500 motor with an M600 controller, firmware 46.7):
-> a patched file flashes; with the key-code unlock, unlocking turns the throttle on
-> and raises the speed limit to the unlocked limit, the code locks it again, and every
-> power-up starts locked with the stock limits. The Windows app has been run on a real PC too.
+> **Tested on bikes.** On the owner's bike (M500 motor with an M600 controller, firmware
+> 46.7): a patched file flashes; with the key-code unlock, unlocking turns the throttle on
+> and raises the speed limit to the unlocked limit, the code locks it again, every
+> power-up starts locked with the stock limits, and the display's Information > Speed
+> Limit page shows the limit that is on. The key-code unlock on the M560 and the M510
+> FC 3.0 has been tested on bikes too. The Windows app has been run on a real PC.
 > Keep the stock file for backup and change one option at a time.
 
 ![The patcher window with a stock M600 48 V file open, on the Power and assist tab](docs/img/app_screenshot.png)
 
 *The window with a stock M600 48 V file open (Power and assist tab), in its pixel look.*
+
+## Feature compatibility
+
+Which settings the app offers for each supported firmware. The app shows only the
+settings the opened file has: "no" means the setting is not shown for that file.
+
+| Setting | M600 46.7 / 45.7 / 47.7 | M600 46.2.yy | M600 45.4 | M500 15.8 / 17.7 | M500 43.9 | M500 Rev. B 71.2 / 55.2-B | M510 03.2 / 02.1.0 / 16.1 / 03.0 / 04.3 | M510 03.6 / 19.4 / 05.0 / 01.0 | M560 F801 1.5, M510 FC 3.0 F803 82.4 |
+|---|---|---|---|---|---|---|---|---|---|
+| Key-code unlock | yes | yes | yes | yes | yes | yes | yes | yes | yes |
+| Show the active limit on the display | yes | yes | yes | yes | yes | yes | yes | yes | no |
+| Limit blink on change | yes | yes | yes | yes | yes | yes | yes | yes | no |
+| Fixed speed limit | yes | yes | yes | yes | yes | yes | no | no | no |
+| Battery current limit | yes | yes | yes | yes | yes | yes | no | no | no |
+| Throttle cap per level | yes | yes | yes | yes | yes | yes (9 levels) | no | no | no |
+| Pedal-assist gain per level | yes | yes | yes | yes | yes | yes (9 levels) | no | no | no |
+| Pedal-assist max per level | yes | yes | yes | yes | yes | yes (9 levels) | no | no | no |
+| Start-window cap and length | yes | yes | yes | no | yes | yes (9 levels) | no | no | no |
+| Stop assist sooner | yes | yes | yes | yes | yes | yes | yes | yes | no |
+| Motor phase advance | yes | no | no | yes | no | no | no | no | no |
+| Low-voltage cut | yes | yes | yes | yes | yes | yes | no | no | no |
+| Switch-on check | yes | no | yes | yes | yes | no | no | no | no |
+| Charge derate | yes | yes (4 steps) | yes | yes | no | yes (3 steps) | no | no | no |
+| Level speed % fix | no | no | no | no | no | no | yes | no (1) | no |
+| Labels (the texts BESST shows) | yes | yes | yes | yes | yes | yes | yes | yes | no |
+
+1. M510 03.6 and 19.4 already have Bafang's own fix; 05.0 and 01.0 have no level speed %.
+
+- On the M510, the M560 and the M510 FC 3.0, BESST (on the M510 also Bafang's app)
+  already sets the power and speed of each level and the speed limit, so the patcher
+  doesn't offer those there.
+- The M500 43.9 charge derate is built differently and not supported yet. On the M600
+  46.2.yy and the M500 Rev. B the charge derate counts for every battery.
+- The details of each setting are under [Windows app](#windows-app) and in the app's Help.
 
 ## What's here
 
@@ -28,7 +65,7 @@ same in both. The window title and Help show the app's version (1.4.0).
   icon (drawn by `pixel/make_art.py`), the two fonts it uses and its background music
   (composed by `pixel/make_music.py`), with a switch back to the classic look.
 - `bafangpatch.py` — the patch engine and command line. One `MODELS` table holds every
-  address for all nineteen builds. Standard library only.
+  address for all twenty-one builds. Standard library only.
 - `emu/emulators.py` — runs the firmware's own battery, derate, pedal-assist and
   throttle code in Unicorn; `docs/img/make_charts.py` uses it for the charts.
 - `unlock/` — C source of the key-code unlock blob, its build script and the built
@@ -62,6 +99,8 @@ same in both. The window title and Help show the app's version (1.4.0).
 | m510n | M510 48 V (03.6, FC 1.0 boot 91) | CRX10NC4814i101003.6-28-2230-boot3.0-91-20221109142919.bin | 93,302 | 1cfacff8... |
 | m510n_43 | M510 43 V (04.3, FC 1.0 boot 91) | CRX10NC4316i101004.3-29-2265-boot3.0-91-20220713142030.bin | 92,534 | 9d46e54a... |
 | m510n_36 | M510 36 V (19.4, FC 1.1 boot 91) | CRX10NC3619i101019.4-28-2230-boot3.0-91-20220813173135.bin | 92,214 | 49fb8d6f... |
+| gd560 | M560 48 V (F801 1.5, 20 Ah) | MMG5300C4825F801001.5_20Ah_20241129.bin | 148,424 | 1bff912c... |
+| gd510 | M510 48 V (F803 82.4, FC 3.0) | MMG522C4814F803082.4_202504141.bin | 148,376 | 60f5d266... |
 
 The stock files are in the public
 [Bafang_M500_M600](https://github.com/OpenSourceEBike/Bafang_M500_M600) repo under
@@ -75,6 +114,27 @@ M600 images (such as the factory 46.2 that BESST Pro tunes, 46.3, 46.4), the oth
 files (48 V 55.2, the 36 V 55.2 "A" and "C" versions for other battery sizes, and the "55.9"
 files, which are 55.2 converted to the old format), other M510 versions (such as 03.1cs, 03.5)
 and the M510 FC 2.x controllers are not supported.
+
+gd560 and gd510 (new in 2.0) are for the newer controllers with a different chip: the
+M560 and the M510 with the FC 3.0 controller. They are not on that repo either; you
+bring your own copy, and only the official file is accepted (no edited label). Other
+M560 files (the USA version, other battery sizes, F802) and other M510 FC 3.0 versions
+are not supported yet. On these two the patcher only adds the **key-code unlock** so
+far:
+
+- Locked, the assist stops at the speed limit set in BESST and the throttle only works
+  up to 4 km/h (it fades out between about 2 and 5.5 km/h). Unlocked, the limit is your unlocked
+  limit and the throttle works up to it. The settings of each level (speed % and power
+  %) keep counting in both. Every power-up starts locked.
+- The display can't show which limit is on: these motors send nothing it could show,
+  so the app has no display choice there and the command line refuses
+  `--no-unlock-display`.
+- It has been tested on bikes.
+
+| Key | Options | Size with unlock |
+|---|---|---|
+| gd560 | unlock | 149,016 |
+| gd510 | unlock | 148,968 (592 over the official F803 82.4 file) |
 
 m600n and m643n are for M600 controllers with the new bootloader (boot3.0, header
 `93 69 82 00 40`). Their files carry a CRC16 in the header; the patcher writes a new one
@@ -182,6 +242,7 @@ The file itself picks the build: size, header and the 16-byte current-sense tabl
 | A stock file whose identification label was edited (three 64-byte text strings), such as the owner's custom M600 48 V file | accepted; the label is kept in the output unless you set new label texts |
 | Any other change outside the label | refused ("not stock") |
 | A file that is already patched | refused: open the original instead |
+| An M560 or M510 FC 3.0 file | only the official file (by sha256); any change, also to its label, is refused |
 | Anything else (other versions, other new-bootloader images, newer M510 versions, display firmware) | refused, with the list of supported files |
 
 Every patch also checks the original bytes at its own site first and refuses on any
@@ -197,7 +258,8 @@ file onto the exe.
    options the build doesn't have are not shown (see [Supported firmware](#supported-firmware)).
 2. Set options on the four tabs: **Key-code unlock**, **Battery**, **Power and
    assist**, **Labels** (on the M510 only **Key-code unlock**, with the level speed %
-   fix, **Power and assist** with only **Stop assist sooner**, and **Labels**). A tab
+   fix, **Power and assist** with only **Stop assist sooner**, and **Labels**; on the
+   M560 and M510 FC 3.0 only **Key-code unlock**, without the display choice). A tab
    with a change shows `*`, and the line above the buttons lists every change Generate
    will write.
    - The unlock code is written with **+** (one level up) and **-** (one level down):
@@ -243,9 +305,10 @@ file onto the exe.
      (it doesn't touch any Windows volume), and changing it starts the loop again. Mute
      and the step are remembered with the look. The classic look is silent.
 3. **Generate...** asks where to save, then writes the file. Phase advance asks for an
-   extra confirmation; so does the unlock on M500 48 V, M600 45.4, M500 Rev. B and the
-   M510 03.2, 02.1.0, 03.0 and 03.6 files, and on M500 43 V with the limit blink (the file grows
-   past the largest official image we have for that bootloader). Before anything else, Generate checks every ticked value
+   extra confirmation; so does the unlock on M500 48 V, M600 45.4, M500 Rev. B, the
+   M510 03.2, 02.1.0, 03.0 and 03.6 files and the M510 FC 3.0 file, and on M500 43 V with the
+   limit blink (the file grows past the largest official image we have for that bootloader).
+   Before anything else, Generate checks every ticked value
    against the engine's own limits: if any is refused, it lists them all, opens the tab
    of the first one and writes nothing. The engine checks everything again. The log
    shows the engine's output and the equivalent command line.
@@ -286,8 +349,10 @@ length 0-5 s, 0 = none; M600 builds, M500 43 V and M500 Rev. B only), `--stop-as
 to the stock text's length, shorter is padded with spaces; write `--label-sw=TEXT` when
 TEXT starts with -).
 On the M510 every option except the unlock, `--level-speed-fix`, `--stop-assist-sooner` and the
-labels is refused.
-`--family m600|m500|m510` limits the engine to one motor family (not used by the combined app).
+labels is refused. On the M560 and M510 FC 3.0 only `--unlock` with `--unlock-code`,
+`--throttle-cap-kmh`, `--unlock-limit-kmh` and `--unlock-gap-s` is taken; every other
+option, `--no-unlock-display` included, is refused.
+`--family m600|m500|m510|m560` limits the engine to one motor family (not used by the combined app).
 
 ## Building the Windows exe
 
@@ -295,20 +360,24 @@ On GitHub every push builds `BafangPatcher.exe`; download it from
 the run's **Artifacts** (Actions tab). Locally on Windows:
 
 ```
-pip install pyinstaller
-pyinstaller --onefile --windowed --name BafangPatcher --add-data "pixel;pixel" --icon pixel/icon.ico bafanggui.pyw
+pip install --require-hashes --only-binary=:all: -r .github/build-requirements.txt
+pyinstaller --noconfirm BafangPatcher.spec
 ```
+
+`BafangPatcher.spec` leaves out the Python modules, Windows runtime files and Tcl/Tk
+data the app never uses, which keeps the exe at about 7.9 MB (13 MB without it).
 
 The engine embeds the unlock blobs; the only data the exe needs is `pixel/` (the
 pictures, fonts and music of the pixel look). `pixel/make_art.py` redraws the pictures
 (needs Pillow and the Press Start 2P font for the title) and `pixel/make_music.py`
-writes `pixel/music.wav` again (needs numpy); the app itself only loads the files.
+writes `pixel/music.pcmz` again (needs numpy; the music is packed without loss in 78 %
+of a WAV's size); the app itself only loads the files.
 
 ## Rebuilding the unlock blob
 
 See `unlock/README.md`. Needs clang and ld.lld
-(`sh unlock/build.sh m600|m500|m500-43|m500-36|m600n|m643n|m500n|m536n|m510|m510-43|m510-36|m510e|m510e-43|m510e-36|m510n|m510n-43|m510n-36`);
-the seventeen blobs rebuild byte-identical to the copies embedded in `bafangpatch.py`.
+(`sh unlock/build.sh m600|m500|m500-43|m500-36|m600n|m643n|m500n|m536n|m510|m510-43|m510-36|m510e|m510e-43|m510e-36|m510n|m510n-43|m510n-36|gd560|gd510`);
+the nineteen blobs rebuild byte-identical to the copies embedded in `bafangpatch.py`.
 
 ## Ground rules
 
@@ -336,9 +405,9 @@ whoever shares a changed version must publish its source under the same license.
   Font License 1.1, whose texts are next to them in `pixel/fonts/`. The title picture
   was drawn with Press Start 2P (Copyright 2012, The Press Start 2P Project Authors,
   SIL Open Font License 1.1). All pictures in `pixel/` and the music
-  (`pixel/music.wav`, composed note by note in `pixel/make_music.py`) are original and
+  (`pixel/music.pcmz`, composed note by note in `pixel/make_music.py`) are original and
   under GPL-3.0 like the code.
-- **No warranty.** Apart from the few features named at the top, tried on one bike,
+- **No warranty.** Apart from the features named at the top, which were tried on bikes,
   nothing the tool writes has been tested on a real bike. The tool and every file it
   writes come with no warranty of any kind (GPL-3.0 sections 15 and 16). Wrong settings can
   damage the motor or the controller and can cause a crash. You use it at your own

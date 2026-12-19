@@ -158,6 +158,45 @@ RUNON = {
 }
 
 
+# New family (GD32F303), booted whole by emu/gd32.py. The pilot pair keeps every variable below at
+# the same RAM address [emulated on both]. The engine's gd560 / gd510 builds (MODELS) use them too.
+_NF = dict(
+    limits=0x2000133C,            # speed-limit struct: +0x26 pedal, +0x28 throttle, +0x2A walk limit,
+                                  # +0x36 / +0x38 / +0x3C taper band edges, +0x3A taper floor
+    level=0x200039F8,             # level byte the display frame 0x6300 sets (0xFF = walk)
+    banks=(0x08038000, 0x08039000, 0x0803A800, 0x0803B800),   # settings banks: CRC-32 word + 0x285 halfwords
+    bank_len=0x50E,
+    bank_mode6=49, bank_mode5=213,  # bank halfwords (counting the CRC word) loaded into +0x28 / +0x2A
+    limit_rec=0x0803C000,         # flash record a 0x3203 speed-limit write goes to
+    factory_rec=0x0803A000, factory_len=0xE7,   # record start-up never writes (erased in the emulator)
+    copy_rec=0x0803C800, copy_from=0xA5, copy_len=0x21,
+                                  # while copy_rec is erased or its last halfword isn't 1..64, start-up erases
+                                  # its page and copies factory halfwords 0xA5..0xC5 into it
+    # the unlock (2.0 gap 1; hook sites in bafangpatch.MODELS NF_HOOKS): inputs the tests force where
+    # the drive-mode choice is called, and what they read back
+    mode=0x20000FB4,              # drive mode: 1 idle, 5 walk, 6 throttle, 7 pedal
+    fault=0x20000ED8, stop=0x20003724,   # fault word and stop flag: 0 to let the modes run (no sensors here)
+    throttle=0x20003746,          # throttle demand the drive-mode choice reads
+    pedal=0x200012CE,             # pedal demand
+    speed=0x2000375C,             # a signed speed word the drive-mode choice also reads (its idle path checks > 0)
+    arb_speed=0x20003C50,         # wheel speed (0.01 km/h) the drive-mode choice compares with the walk limit
+                                  # (6.00 km/h) and the throttle's minimum start speed; the unlock's cut-off reads it
+    taper_speed=0x20003762,       # the same wheel speed, copied later in the main loop, for the speed taper
+    taper_limit=0x72, taper_factor=0xC2,   # limits struct: the limit the taper picked, its factor (0x1000 = full)
+    vars=0x20009000,              # the unlock's state: unlocked, presses, last level, idle frames, -, -, history
+)
+NF_SITES = {
+    "gd560": dict(_NF, name="M560 48 V F801 1.5 20 Ah (Europe 0x73)",
+                  file="MMG5300C4825F801001.5_20Ah_20241129.bin",
+                  sha="1bff912c1cf2d2ef1819412f35ae14f84e18b11a3059996e3d555f06e2dccb21",
+                  default_limits=(4500, 4500, 500)),
+    "gd510": dict(_NF, name="M510 FC 3.0 48 V F803 82.4 (0x72)",
+                  file="MMG522C4814F803082.4_202504141.bin",
+                  sha="60f5d266d8210cb52bef10ee10d5393256479321867a6b5641d7164f6f44d0c1",
+                  default_limits=(3200, 3200, 500)),
+}
+
+
 def _uc(img):
     mu = Uc(UC_ARCH_ARM, UC_MODE_THUMB | UC_MODE_MCLASS)
     mu.mem_map(0, 0x40000)

@@ -1,10 +1,10 @@
 # Appended mode-toggle blob
 
-Source for `bafangpatch.py --unlock`. Nothing here has been tested on a bike.
+Source for `bafangpatch.py --unlock`. What has been tried on a bike is listed in the main README.
 
 | File | What |
 | --- | --- |
-| `unlock.c` | sequence detector, speed-limit getter, throttle wrapper |
+| `unlock.c` | sequence detector, speed-limit getter, throttle wrapper (new family: `-DNF` hooks) |
 | `shims.S` | register-level glue for the hooks that need the caller's registers |
 | `link.ld` | places the blob right after the stock image (base passed per target) |
 | `build.sh` | builds `unlock*.bin` / `.sym` / `.lst` (clang + ld.lld), one per target |
@@ -34,7 +34,13 @@ sh build.sh m510e-36  # M510 36 V 01.0 (Rev_E, 5 levels, forum file)
 sh build.sh m510n     # M510 48 V 03.6 (boot 91, forum file)
 sh build.sh m510n-43  # M510 43 V 04.3 (boot 91, forum file)
 sh build.sh m510n-36  # M510 36 V 19.4 (boot 91, forum file)
+sh build.sh gd560     # M560 48 V F801 1.5 (new family)
+sh build.sh gd510     # M510 FC 3.0 48 V F803 82.4 (new family)
 ```
+
+The two new-family targets build `unlock.c` with `-DNF` and no shims: four plain calls
+(start-up, the display's level frames, the drive-mode choice, the speed taper) go into
+the blob.
 
 On the M510 the hook that reads the ride state uses another register (`RIDE_REG=r8`,
 set by `build.sh`), and `bafangpatch.py --unlock` also writes the level speed % fix

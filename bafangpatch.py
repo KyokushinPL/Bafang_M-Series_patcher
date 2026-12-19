@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
-"""Bafang M500 / M600 / M510 firmware patcher
+"""Bafang M500 / M600 / M510 / M560 firmware patcher
 
 WHAT IT DOES
-This tool changes settings in the firmware file of a Bafang M500, M600 or M510
-motor controller. You open the original file, pick what to change and save a
-new file. The original file is never changed. If you change nothing, the new
+This tool changes settings in the firmware file of a Bafang M500, M600, M510 or
+M560 motor controller. You open the original file, pick what to change and save
+a new file. The original file is never changed. If you change nothing, the new
 file is an exact copy of the original.
 
 You put the new file on the bike yourself, for example with BESST. Always keep
 the original file, so you can go back to it.
 
 WHICH FILES WORK
-Only these nineteen original Bafang files, or a copy of one where only the names
-that BESST shows were changed:
+Only these twenty-one original Bafang files, or a copy of one of the first
+nineteen where only the names that BESST shows were changed:
 
   Motor   Battery   Version   File name
   M600    48 V      46.7      CRX10NC4818i132046.7-28-2230-20201121.bin
@@ -34,6 +34,8 @@ that BESST shows were changed:
   M510    48 V      03.6
   M510    43 V      04.3
   M510    36 V      19.4
+  M560    48 V      F801 1.5  (newer controller, file names below)
+  M510    48 V      F803 82.4 (FC 3.0, newer controller)
 
 The 46.2.yy and 45.4 files are
   CRX10NC4818i132046_2_yy_28_2230_boot3_0_93_20220927190208_1.bin
@@ -72,10 +74,18 @@ and a file only goes on its own kind: 03.0, 05.0 and 01.0 are for the older
 only on a controller that already runs a version of the same kind. The tool
 checks that you opened exactly one of these files.
 
+The M560 and M510 FC 3.0 files are
+  MMG5300C4825F801001.5_20Ah_20241129.bin   (M560 48 V, F801 1.5, 20 Ah battery)
+  MMG522C4814F803082.4_202504141.bin         (M510 FC 3.0 48 V, F803 82.4)
+They are for the newer motor controllers: the M560, and the M510 with the FC 3.0
+controller. Only the original file works here, not a copy with changed names.
+On these two the tool only adds the key-code unlock so far.
+
 Any other file is refused: other versions (also the factory 46.2 that BESST Pro
-can tune, other M510 versions such as 03.1 or 03.5, and the M510 FC 2.x
-controllers), display firmware, and files where this tool already changed more
-than the names (open the original file instead).
+can tune, other M510 versions such as 03.1 or 03.5, the M510 FC 2.x
+controllers and other M560 or M510 FC 3.0 versions), display firmware, and
+files where this tool already changed more than the names (open the original
+file instead).
 
 HOW TO USE THE APP
 1. Click "Open firmware..." and pick your original file. The app shows which
@@ -102,6 +112,36 @@ WHAT YOU CAN CHANGE
 - Labels: the software version, hardware version and model names that BESST
   shows. A new name can be as long as the original name, but not longer.
 
+WHICH SETTINGS EACH MOTOR HAS
+The columns are these files:
+  1  M600 46.7, 45.7, 47.7
+  2  M600 46.2.yy
+  3  M600 45.4
+  4  M500 15.8, 17.7
+  5  M500 43.9
+  6  M500 Rev. B 71.2, 55.2-B
+  7  M510 03.2, 02.1.0, 16.1, 03.0, 04.3
+  8  M510 03.6, 19.4, 05.0, 01.0
+  9  M560 F801 1.5 and M510 FC 3.0 F803 82.4
+
+                                   1    2    3    4    5    6    7    8    9
+  Key-code unlock                 yes  yes  yes  yes  yes  yes  yes  yes  yes
+  Show the active limit           yes  yes  yes  yes  yes  yes  yes  yes   -
+  Limit blink on change           yes  yes  yes  yes  yes  yes  yes  yes   -
+  Fixed speed limit               yes  yes  yes  yes  yes  yes   -    -    -
+  Battery current limit           yes  yes  yes  yes  yes  yes   -    -    -
+  Throttle cap per level          yes  yes  yes  yes  yes  yes   -    -    -
+  Pedal-assist gain per level     yes  yes  yes  yes  yes  yes   -    -    -
+  Pedal-assist max per level      yes  yes  yes  yes  yes  yes   -    -    -
+  Start-window cap and length     yes  yes  yes   -   yes  yes   -    -    -
+  Stop assist sooner              yes  yes  yes  yes  yes  yes  yes  yes   -
+  Motor phase advance             yes   -    -   yes   -    -    -    -    -
+  Low-voltage cut                 yes  yes  yes  yes  yes  yes   -    -    -
+  Switch-on check                 yes   -   yes  yes  yes   -    -    -    -
+  Charge derate                   yes  yes  yes  yes   -   yes   -    -    -
+  Level speed % fix                -    -    -    -    -    -   yes   -    -
+  Labels                          yes  yes  yes  yes  yes  yes  yes  yes   -
+
 Some settings are not there on every motor. On the M500 43 V the charge derate
 cannot be changed (the tool does not support it yet), and there is no phase
 advance. The M500 48 V and 36 V have no start window (no start-window cap and no
@@ -126,6 +166,10 @@ power tab only has "Stop assist sooner".
   the 05.0 and 01.0 files (5 assist levels) have no level speed %, so there
   the fix is not offered.
 
+On the M560 and the M510 FC 3.0 this tool only adds the key-code unlock so
+far. The app shows only the unlock tab there. The new M510 FC 3.0 file is a
+little bigger than the original, so the app asks before it saves it.
+
 HOW THE UNLOCK WORKS
 - Locked: the bike is locked every time you switch it on. The assist stops at
   the normal speed limit, and the throttle only works at walking speed (up to
@@ -146,10 +190,14 @@ HOW THE UNLOCK WORKS
   50 % helps up to half of the limit that is on. A level set above 100 % goes
   past the limit until you switch off, so keep every level at 100 % or less if
   the bike must stay within the law when locked.
+- On the M560 and M510 FC 3.0 the normal limit is the speed limit set in
+  BESST, and the settings of each level still count, locked or unlocked. The
+  display can't show which limit is on, so that choice is not there.
 
 BE CAREFUL
-Tested on one bike (an M600 controller with version 46.7): the throttle, removing
-the speed limit and the key-code unlock work. Change one thing at a time. Wrong
+Tested on bikes: on an M600 controller with version 46.7 the throttle, removing
+the speed limit and the key-code unlock work, and the key-code unlock works on
+the M560 and the M510 FC 3.0. Change one thing at a time. Wrong
 settings can damage the motor or the controller and can cause a crash. You use
 this tool at your own risk. Follow your local law.
 
@@ -694,6 +742,53 @@ UNLOCK_SYMS_M536N = {'CFG': 96352, 'hook_level': 96364, 'thr_active': 96382, 'fb
                      'seq_feed': 96448, 'speed_limit_get': 96682, 'thr_taper': 96734,
                      'thr_allowed': 96770, 'lv3': 96812, 'lv5': 96816, 'lv9': 96822}
 
+# 2.0 new family (unlock/build.sh gd560 / gd510, -DNF): C hooks called straight from the four
+# sites in NF_HOOKS; 0.01 km/h limits, CFG in 0.1 km/h like the old blobs.
+UNLOCK_BLOB_GD560 = bytes.fromhex(
+    "554c4b333200101ede03f0f080b501f00f01032911d0092908d005291cd14ef6"
+    "e2534ff0060cc0f602030ce04ef6e8534ff00a0cc0f6020305e04ef6de534ff0"
+    "040cc0f60203c0b2002100bf5a5c824203d001318c45f9d1ff2149f20100c2f2"
+    "0000437899420bd14ef6a832c0f602028178d27991420cd281780131817080bd"
+    "0022ff298270417018bfff2b04d1027080bd0021017080bdcb1a591c01d0012b"
+    "f5d14ef6a83cc0f6020c9cf806e0b0f8051002784900012b08bf01310f2a9abf"
+    "027801321022724512d34ff0ff3303fa0ef36fea030ebcf80ac001ea0e036345"
+    "06d110f8012c82f0010200f8012c0022a0f80510cbe710b549f2000cc2f2000c"
+    "4ff0000e4df69154ccf800e0ccf804e04ff0ff0ec0f601048cf802e0a446bde8"
+    "104060472de9f04381b04779867947ea0627c679057a47ea064747ea05663478"
+    "7578377996f8058096f8069040f28936c0f6010644ea0524b047b4f5c64f0646"
+    "05d1022f03d348464146fff74fff304601b0bde8f0832de9f04381b041f26234"
+    "4ef6a83649f20005c2f20004c0f60206c2f20005b4f80080b4f80290b7882d78"
+    "55b1378907eb87077f002780378907eb87077e00668005e007eb87077e004e45"
+    "38bf66804ef22517c0f60007b847a4f80080a4f8029001b0bde8f08370b549f2"
+    "000cc2f2000c9cf800c0bcf1000f4bf6b15cc0f6000c11d143f6504e4ef6a834"
+    "c2f2000ec0f60204bef800e0a488c82504eb840405eb4404744502d9bde87040"
+    "604743f24676c2f20006358800243480e047358070bd000c0203000b0d151703"
+    "00010b0c0d0215161703000000000000"
+)
+UNLOCK_SYMS_GD560 = {'CFG': 0x802EBA8, 'seq_feed': 0x802EBB4, 'nf_boot': 0x802EC9E, 'nf_write': 0x802ECCC, 'nf_taper': 0x802ED1E, 'nf_arbiter': 0x802ED84, 'lv3': 0x802EDDE, 'lv5': 0x802EDE2, 'lv9': 0x802EDE8}
+UNLOCK_BLOB_GD510 = bytes.fromhex(
+    "554c4b333200101ede03f0f080b501f00f01032911d0092908d005291cd14ef6"
+    "b2534ff0060cc0f602030ce04ef6b8534ff00a0cc0f6020305e04ef6ae534ff0"
+    "040cc0f60203c0b2002100bf5a5c824203d001318c45f9d1ff2149f20100c2f2"
+    "0000437899420bd14ef67832c0f602028178d27991420cd281780131817080bd"
+    "0022ff298270417018bfff2b04d1027080bd0021017080bdcb1a591c01d0012b"
+    "f5d14ef6783cc0f6020c9cf806e0b0f8051002784900012b08bf01310f2a9abf"
+    "027801321022724512d34ff0ff3303fa0ef36fea030ebcf80ac001ea0e036345"
+    "06d110f8012c82f0010200f8012c0022a0f80510cbe710b549f2000cc2f2000c"
+    "4ff0000e4df68554ccf800e0ccf804e04ff0ff0ec0f601048cf802e0a446bde8"
+    "104060472de9f04381b04779867947ea0627c679057a47ea064747ea05663478"
+    "7578377996f8058096f8069040f2a936c0f6010644ea0524b047b4f5c64f0646"
+    "05d1022f03d348464146fff74fff304601b0bde8f0832de9f04381b041f26234"
+    "4ef6783649f20005c2f20004c0f60206c2f20005b4f80080b4f80290b7882d78"
+    "55b1378907eb87077f002780378907eb87077e00668005e007eb87077e004e45"
+    "38bf66804ef24517c0f60007b847a4f80080a4f8029001b0bde8f08370b549f2"
+    "000cc2f2000c9cf800c0bcf1000f4bf6d15cc0f6000c11d143f6504e4ef67834"
+    "c2f2000ec0f60204bef800e0a488c82504eb840405eb4404744502d9bde87040"
+    "604743f24676c2f20006358800243480e047358070bd000c0203000b0d151703"
+    "00010b0c0d0215161703000000000000"
+)
+UNLOCK_SYMS_GD510 = {'CFG': 0x802EB78, 'seq_feed': 0x802EB84, 'nf_boot': 0x802EC6E, 'nf_write': 0x802EC9C, 'nf_taper': 0x802ECEE, 'nf_arbiter': 0x802ED54, 'lv3': 0x802EDAE, 'lv5': 0x802EDB2, 'lv9': 0x802EDB8}
+
 # The options an M510 build takes (main() refuses the rest there).
 M510_ONLY = ("unlock", "level_speed_fix", "stop_sooner", "labels")
 M510_ONLY_FIXED = ("unlock", "stop_sooner", "labels")      # 03.6 and 19.4: Bafang fixed the level speed % there
@@ -717,8 +812,8 @@ def _m(**k):
     k.setdefault("FORUM", False)      # True: the stock file is only on the forum (never in a repo)
     # assist levels the firmware maps the display to: M500 / M600 5 (M500 Rev. B 9), M510 9 (01.0 / 05.0: 5);
     # on M500 / M600 the per-level options take one value per level
-    k.setdefault("LEVELS", 9 if k["ONLY"] else 5)
-    if k["ONLY"]:                     # a build with only the options in ONLY (M510)
+    k.setdefault("LEVELS", 9 if k["ONLY"] is not None else 5)
+    if k["ONLY"] is not None:         # a build with only the options in ONLY (M510)
         for name in _NOT_ON_ONLY:
             k.setdefault(name, None)
         k.update(DERATE_OK=False, PA_OK=False, START_CAP=None, START_WIN=None, START_IDLE=None,
@@ -780,7 +875,30 @@ def _m_defaults(k):
     k.setdefault("BOOT3", False)
     k.setdefault("SIZE_REF", LARGEST_OFFICIAL)
     k.setdefault("SIZE_WHAT", "the largest official image")
+    k.setdefault("IMG_BASE", FLASH_BASE)     # file offset = address - IMG_BASE (the global FLASH_BASE is never changed)
+    k.setdefault("NF", False)                # True: a new-family build (GD32F303 controller)
     return k
+
+
+NF_BASE = 0x0800A7E0          # new family: the image's first byte sits at this address
+NF_NOTE = "on the M560 and M510 FC 3.0 only the unlock is available so far"
+# The unlock's command-line settings (they go with --unlock).
+NF_UNLOCK_ARGS = ("unlock", "throttle_cap_kmh", "unlock_limit_kmh", "unlock_code", "unlock_gap_s", "unlock_build")
+
+
+def _nf(**k):
+    """A new-family build (GD32F303 controller: M560, M510 FC 3.0). Its options are in ONLY (the
+    unlock); the old-family sites are all None. NF_HOOKS: the unlock's four call sites, each
+    (address, stock bytes), by blob symbol. The stock files are the owner's (never in a repo)."""
+    k.update(NF=True, BOOT3=True, IMG_BASE=NF_BASE, ONLY=("unlock",), LEVELS=9, SPD_PCT_AT=None,
+             LABEL=None, CODE_SHA=k["SHA"], LABEL_SEND=((None, 0),) * 3, LABEL_STOCK=("", "", ""),
+             CUR_STRUCT=None, CUR_ORIG=None, CUR_LIMIT=None, DERATE_OK=False, PA_OK=False,
+             START_CAP=None, START_WIN=None, START_IDLE=None, DERATE_WARM=None, SON=None, SON_IMM=None,
+             UNLOCK_BASE=NF_BASE + k["SIZE"], RUNON_STOCK=((0,), (0,)), RUNON_PPR=1, FLOOR_AT=None)
+    k.setdefault("FORUM", True)
+    for name in _NOT_ON_ONLY:
+        k.setdefault(name, None)
+    return _m_defaults(k)
 
 
 MODELS = {
@@ -1175,6 +1293,27 @@ MODELS = {
     HOOK_THR_TAPER=(0x18E38, bytes.fromhex("00f0acf9")), HOOK_FB=(0xB3B0, bytes.fromhex(FB18)),
     HOOK_SPD_FB=(0xB272, bytes.fromhex("02f0e4f9")),
     UNLOCK_BASE=0x1B818, UNLOCK_BLOB=UNLOCK_BLOB_M510N_36, UNLOCK_SYMS=UNLOCK_SYMS_M510N_36, VARS_RAM=0x20002528),
+
+ # New family (2.0): GD32F303 controller, header byte 0 = hardware (0x73 M560 Europe, 0x72 M510 FC 3.0).
+ # Owner's files, never committed. Only the unlock (NF_NOTE); hooks: main's first call (start
+ # locked), the receive dispatcher's write-frame copy (display level frames), the drive-mode
+ # choice and the speed taper. The emulator sites are in emu/emulators.py NF_SITES.
+ "gd560": _nf(NAME="M560 48 V (F801 1.5, 20 Ah)", FAMILY="m560",
+    STOCK_FILE="MMG5300C4825F801001.5_20Ah_20241129.bin",
+    SIZE=148424, HEADER=bytes.fromhex("73428200"), VCLASS=V48,
+    SHA="1bff912c1cf2d2ef1819412f35ae14f84e18b11a3059996e3d555f06e2dccb21",
+    NF_HOOKS=dict(nf_boot=(0x08021338, bytes.fromhex("fcf72afd")), nf_write=(0x0800FA2A, bytes.fromhex("00f0adfc")),
+                  nf_arbiter=(0x0801AEC6, bytes.fromhex("f0f773ff")), nf_taper=(0x0801AF18, bytes.fromhex("f3f704f9"))),
+    UNLOCK_BLOB=UNLOCK_BLOB_GD560, UNLOCK_SYMS=UNLOCK_SYMS_GD560, VARS_RAM=0x20009000,
+    SIZE_REF=153544, SIZE_WHAT="the largest official M560 file we know (F802 060.5)"),
+ "gd510": _nf(NAME="M510 48 V (F803 82.4, FC 3.0)", FAMILY="m510",
+    STOCK_FILE="MMG522C4814F803082.4_202504141.bin",
+    SIZE=148376, HEADER=bytes.fromhex("72428200"), VCLASS=V48,
+    SHA="60f5d266d8210cb52bef10ee10d5393256479321867a6b5641d7164f6f44d0c1",
+    NF_HOOKS=dict(nf_boot=(0x08021304, bytes.fromhex("fcf73efd")), nf_write=(0x0800FA4A, bytes.fromhex("00f0adfc")),
+                  nf_arbiter=(0x0801AEBA, bytes.fromhex("f0f789ff")), nf_taper=(0x0801AF0C, bytes.fromhex("f3f71af9"))),
+    UNLOCK_BLOB=UNLOCK_BLOB_GD510, UNLOCK_SYMS=UNLOCK_SYMS_GD510, VARS_RAM=0x20009000,
+    SIZE_REF=148376, SIZE_WHAT="the largest official M510 FC 3.0 file we know (this one, F803 82.4)"),
 }
 
 # "Stop assist sooner" (owner card 2026-12-18, "Yes, on all builds"). The PAS config block (the
@@ -1228,7 +1367,7 @@ KNOWN_INPUTS = {
 
 def read_labels(d, key):
     """The three identification strings of build `key` in image `d`."""
-    o = MODELS[key]["LABEL"] - FLASH_BASE
+    o = MODELS[key]["LABEL"] - MODELS[key]["IMG_BASE"]
     return [bytes(d[o + 64 * i:o + 64 * (i + 1)]).split(b"\0")[0].decode("ascii", "replace")
             for i in range(3)]
 
@@ -1236,7 +1375,7 @@ def read_labels(d, key):
 def code_sha(d, key):
     """sha256 of the image with the identification label zeroed (and, on a boot3.0 build, the
     header CRC, which a label edit changes)."""
-    o = MODELS[key]["LABEL"] - FLASH_BASE
+    o = MODELS[key]["LABEL"] - MODELS[key]["IMG_BASE"]
     m = bytearray(d)
     m[o:o + LABEL_LEN] = bytes(LABEL_LEN)
     if MODELS[key]["BOOT3"]:
@@ -1296,6 +1435,13 @@ def identify(d):
     d = bytes(d)
     sha = hashlib.sha256(d).hexdigest()
     cands = [(key, m) for key, m in MODELS.items() if d[:4] == m["HEADER"]]
+    for key, m in cands:              # new family: the stock file by size + sha256 (no label to edit yet)
+        if m["NF"] and len(d) == m["SIZE"]:
+            return dict(kind="stock" if sha == m["SHA"] else "modified", key=key, name=m["NAME"],
+                        labels=None, note="", nf=True)
+        if m["NF"] and len(d) > m["SIZE"] and d[m["SIZE"]:m["SIZE"] + 3] == b"ULK":   # our unlock appended
+            return dict(kind="patched", key=key, name=m["NAME"], labels=None, note="", nf=True)
+    cands = [(key, m) for key, m in cands if not m["NF"]]
 
     def cur_ok(m):
         o = m["CUR_STRUCT"] - FLASH_BASE
@@ -1343,14 +1489,14 @@ def detect_model(d):
 def stock_values(key):
     """Stock values of build `key`, for front ends (GUI fields, hints)."""
     m = MODELS[key]
-    only = m["ONLY"]                            # M510: the battery and power values are not read
+    only = m["ONLY"] is not None                # M510 and the new family: battery and power values not read
     rec = m["VOLT_REC_ORIG"][0] if not only else None   # rest-cut, rest-back, ride-cut, ride-back
     volts = lambda c: None if only else round(counts_to_volts(c), 1)
     son_v = (counts_to_volts(min(n for n in range(1000, 3000) if init_units(n) > m["SON_IMM"]))
              if m["SON"] else None)
     return dict(
         name=m["NAME"], family=family_of(key), stock_file=m["STOCK_FILE"], size=m["SIZE"],
-        only=list(only) if only else None, level_speed_fix=m["SPD_PCT_AT"] is not None,
+        only=list(m["ONLY"]) if only else None, nf=m["NF"], level_speed_fix=m["SPD_PCT_AT"] is not None,
         current=m["CUR_STOCK"], current_max=m["CUR_MAX"], current_note=m.get("CUR_NOTE", ""),
         lv_ride=volts(rec and rec[2]), lv_rest=volts(rec and rec[0]),
         lv_back=volts(rec and rec[1]), lv_records_differ=not only and m["VOLT_REC_ORIG"][0] != m["VOLT_REC_ORIG"][1],
@@ -1367,7 +1513,7 @@ def stock_values(key):
         start_cap=",".join(["100"] * m["LEVELS"]), start_s=START_WIN_STOCK_S if m["START_WIN"] else None,
         start_note=m.get("START_NOTE", ""),
         labels=list(m["LABEL_STOCK"]), label_max=[n for _, n in m["LABEL_SEND"]],
-        unlock_size=off(m["UNLOCK_BASE"]) + len(m["UNLOCK_BLOB"]),
+        unlock_size=m["UNLOCK_BASE"] - m["IMG_BASE"] + len(m["UNLOCK_BLOB"]),
         runon_s=max(m["RUNON_STOCK"][0]) / 1000, runon_turns=max(m["RUNON_STOCK"][1]) / m["RUNON_PPR"],
         runon_floor=m["FLOOR_AT"] is not None)
 
@@ -1384,7 +1530,7 @@ def output_size(key, unlock=False, start_cap=False, flash=False):
     start_cap: a start-window cap table is written (see start_cap_table); flash: the unlock's
     speed-readout flash block (--unlock-speed-flash, only with the unlock)."""
     m = MODELS[key]
-    n = off(m["UNLOCK_BASE"]) + len(m["UNLOCK_BLOB"]) if unlock else m["SIZE"]
+    n = m["UNLOCK_BASE"] - m["IMG_BASE"] + len(m["UNLOCK_BLOB"]) if unlock else m["SIZE"]
     if unlock and flash:
         n += -n % 4 + len(FLASH_CODE)
     return n + (-n % 4) + start_block_len(m["LEVELS"]) if start_cap else n
@@ -1407,8 +1553,8 @@ def family_of(key):
     return m.get("FAMILY") or FAMILY_OF_HW[m["HEADER"][0]]
 
 
-FAMILIES = {fam: [k for k in MODELS if family_of(k) == fam] for fam in ("m600", "m500", "m510")}
-FAMILY_NAME = {"m600": "M600", "m500": "M500", "m510": "M510"}
+FAMILIES = {fam: [k for k in MODELS if family_of(k) == fam] for fam in ("m600", "m500", "m510", "m560")}
+FAMILY_NAME = {"m600": "M600", "m500": "M500", "m510": "M510", "m560": "M560"}
 # Which variants this build accepts. A single-family app narrows it via set_family();
 # left at all seven, the tool is the combined patcher.
 ALLOWED = set(MODELS)
@@ -1512,7 +1658,7 @@ def load_unlock(build_dir):
               "m536": "-m500-36", "m543": "-m500-43", "m510": "-m510", "m510_43": "-m510-43",
               "m510_36": "-m510-36", "m510e": "-m510e", "m510e_43": "-m510e-43", "m510e_36": "-m510e-36",
               "m510n": "-m510n", "m510n_43": "-m510n-43", "m510n_36": "-m510n-36",
-              "m643n": "-m643n", "m500n": "-m500n", "m536n": "-m536n"}[MODEL]
+              "m643n": "-m643n", "m500n": "-m500n", "m536n": "-m536n", "gd560": "-gd560", "gd510": "-gd510"}[MODEL]
     with open(os.path.join(build_dir, "unlock%s.bin" % suffix), "rb") as f:
         blob = f.read()
     syms = {}
@@ -1524,22 +1670,9 @@ def load_unlock(build_dir):
     return blob, syms
 
 
-def apply_unlock(d, a):
-    blob, syms = load_unlock(a.unlock_build)
-    if syms.get("CFG") != UNLOCK_BASE or blob[:4] != UNLOCK_MAGIC:
-        sys.exit("unlock blob is not linked at 0x%X or has no config block" % UNLOCK_BASE)
-    for name in ("hook_level", "thr_active", "thr_taper", "speed_limit_get", "fb_limit"):
-        if name not in syms:
-            sys.exit("unlock blob lacks symbol " + name)
-    sites = [HOOK_LEVEL, HOOK_THR_ACTIVE, HOOK_THR_TAPER, (SPEED_GETTER, SPEED_GETTER_ORIG)]
-    if not a.no_unlock_display:
-        sites.append(HOOK_FB)
-    if a.unlock_speed_flash:
-        sites.append(HOOK_SPD_FB)
-    for addr, orig in sites:
-        if d[off(addr):off(addr) + len(orig)] != orig:
-            sys.exit("hook site 0x%X does not match stock bytes; refusing" % addr)
-
+def unlock_values(a):
+    """The unlock's settings from the command line, checked: (cap, code, gap, ulim, code_bits),
+    speeds in 0.1 km/h, the code as u / d, the gap in 0.1 s."""
     cap = round(a.throttle_cap_kmh * 10)
     if not 10 <= cap <= 40:
         sys.exit("--throttle-cap-kmh must be 1.0..4.0: the locked throttle fades to zero 2 km/h "
@@ -1569,6 +1702,32 @@ def apply_unlock(d, a):
     gap = round(a.unlock_gap_s * 10)
     if not 5 <= gap <= 255:
         sys.exit("--unlock-gap-s must be 0.5..25.5")
+    return cap, code, gap, ulim, code_bits
+
+
+def unlock_blob(a):
+    """The unlock blob and its symbols, checked: linked at UNLOCK_BASE, with its config block."""
+    blob, syms = load_unlock(a.unlock_build)
+    if syms.get("CFG") != UNLOCK_BASE or blob[:4] != UNLOCK_MAGIC or len(blob) < 12:
+        sys.exit("unlock blob is not linked at 0x%X or has no config block" % UNLOCK_BASE)
+    return blob, syms
+
+
+def apply_unlock(d, a):
+    blob, syms = unlock_blob(a)
+    for name in ("hook_level", "thr_active", "thr_taper", "speed_limit_get", "fb_limit"):
+        if name not in syms:
+            sys.exit("unlock blob lacks symbol " + name)
+    sites = [HOOK_LEVEL, HOOK_THR_ACTIVE, HOOK_THR_TAPER, (SPEED_GETTER, SPEED_GETTER_ORIG)]
+    if not a.no_unlock_display:
+        sites.append(HOOK_FB)
+    if a.unlock_speed_flash:
+        sites.append(HOOK_SPD_FB)
+    for addr, orig in sites:
+        if d[off(addr):off(addr) + len(orig)] != orig:
+            sys.exit("hook site 0x%X does not match stock bytes; refusing" % addr)
+
+    cap, code, gap, ulim, code_bits = unlock_values(a)
     blob = bytearray(blob)
     struct.pack_into("<HBBHH", blob, 4, cap, len(code), gap, ulim, code_bits)
 
@@ -1756,6 +1915,67 @@ def crc16_xmodem(data):
     return binascii.crc_hqx(bytes(data), 0)
 
 
+# What a new-family build takes on the command line: the files and the app's family.
+NF_ARGS = ("inp", "out", "family")
+
+
+def apply_unlock_nf(d, a):
+    """The unlock on a new-family build: the blob after the image, a bl to it at each NF_HOOKS
+    site. No display feedback (these builds send no speed-limit frame to answer)."""
+    blob, syms = unlock_blob(a)
+    o = lambda addr: addr - IMG_BASE
+    for name, (addr, orig) in NF_HOOKS.items():
+        if name not in syms:
+            sys.exit("unlock blob lacks symbol " + name)
+        if syms[name] & 1 or not UNLOCK_BASE + 12 <= syms[name] < UNLOCK_BASE + len(blob):
+            sys.exit("unlock blob symbol %s (0x%X) is not code inside the blob; refusing" % (name, syms[name]))
+        if d[o(addr):o(addr) + len(orig)] != orig:
+            sys.exit("hook site 0x%X does not match stock bytes; refusing" % addr)
+    cap, code, gap, ulim, code_bits = unlock_values(a)
+    blob = bytearray(blob)
+    struct.pack_into("<HBBHH", blob, 4, cap, len(code), gap, ulim, code_bits)
+    pad = o(UNLOCK_BASE) - len(d)
+    if pad < 0 or pad > 3:
+        sys.exit("unexpected image end")
+    d += b"\xff" * pad + blob
+    for name, (addr, _) in NF_HOOKS.items():
+        d[o(addr):o(addr) + 4] = thumb_branch(addr, syms[name])
+    print("unlock: %d bytes at flash 0x%X (file 0x%X), throttle cap %.1f km/h when locked,"
+          " unlocked limit %.1f km/h, code %s (%s), gap < %.1f s, no display feedback on this motor"
+          % (len(blob), UNLOCK_BASE, o(UNLOCK_BASE), cap / 10, ulim / 10,
+             code.replace("u", "+").replace("d", "-"), code, gap / 10))
+
+
+def main_nf(a, d, given):
+    """The new family (M560, M510 FC 3.0): only the unlock (NF_NOTE); with no options the output
+    is an exact copy of the stock input (identify() took only the official file, by sha256).
+    given: the arguments on the command line (parsed with no defaults)."""
+    if "no_unlock_display" in given:
+        sys.exit("--no-unlock-display: not available, these motors send nothing the display could show")
+    if "unlock_speed_flash" in given:
+        sys.exit("--unlock-speed-flash: not available, the unlock on these motors has no display feedback")
+    takes = NF_ARGS + (NF_UNLOCK_ARGS if "unlock" in ONLY else ())
+    bad = ["--" + k.replace("_", "-") for k in given if k not in takes]
+    if bad:
+        sys.exit("%s: not available, %s" % (", ".join(bad), NF_NOTE))
+    alone = ["--" + k.replace("_", "-") for k in given if k in NF_UNLOCK_ARGS[1:]]
+    if alone and not a.unlock:
+        sys.exit("%s: only with --unlock" % ", ".join(alone))
+    print("model: %s  [official stock file]" % NAME)
+    was = struct.unpack_from(">H", d, CRC_AT)[0]
+    if a.unlock:
+        apply_unlock_nf(d, a)
+        struct.pack_into(">H", d, CRC_AT, image_crc(d))
+    print("new-bootloader header: CRC16 0x%04X at file 0x%X (input 0x%04X)"
+          % (struct.unpack_from(">H", d, CRC_AT)[0], CRC_AT, was))
+    with open(a.out, "wb") as f:
+        f.write(d)
+    print("wrote", a.out)
+    if len(d) > SIZE_REF:
+        print("note: %d bytes is %d more than %s (%d B); the bootloader might refuse a file this big"
+              % (len(d), len(d) - SIZE_REF, SIZE_WHAT, SIZE_REF))
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -1807,7 +2027,7 @@ def main(argv=None):
         ap.add_argument(opt, metavar="TEXT",
                         help="the %s name BESST shows: plain characters (no accents), up to the "
                              "original name's length; a shorter name is filled with spaces" % what)
-    ap.add_argument("--family", choices=("m600", "m500", "m510"),
+    ap.add_argument("--family", choices=("m600", "m500", "m510", "m560"),
                     help="accept only this motor family (the per-model apps set it)")
     a = ap.parse_args(argv)
     if a.family:
@@ -1835,6 +2055,9 @@ def main(argv=None):
     if kind == "patched":
         sys.exit("this %s file is already patched (it carries a patch block); open the unmodified "
                  "stock file" % info["name"])
+    if kind == "modified" and info.get("nf"):
+        sys.exit("this %s file is not stock: some bytes differ. Only the unmodified official file is "
+                 "accepted for this motor" % info["name"])
     if kind == "modified":
         sys.exit("this %s file is not stock: bytes outside the identification label differ. Only the "
                  "official stock file or a copy with an edited label is accepted" % info["name"])
@@ -1843,6 +2066,10 @@ def main(argv=None):
         sys.exit("this is an %s firmware (%s); use the %s app"
                  % (FAMILY_NAME[fam], MODELS[key]["NAME"], FAMILY_NAME[fam]))
     select_model(key)
+    if NF:                            # parse again with no defaults: what is left was given
+        for act in ap._actions:
+            act.default = argparse.SUPPRESS
+        return main_nf(a, d, vars(ap.parse_args(argv)))
     if ONLY:
         given = [o for o, on in (("--current-amps", a.current_amps is not None),
                                  ("--speed-cap-kmh", a.speed_cap_kmh is not None),

@@ -9,7 +9,7 @@ on:
       version:
         description: "Version tag, for example v1.2.0 (needs .github/release-notes/<version>.md)"
         required: true
-        default: "v1.4.0"
+        default: "v2.0.0"   # matches APP_VERSION in bafanggui.pyw
 
 permissions:
   contents: write
@@ -44,7 +44,7 @@ jobs:
       - name: Install PyInstaller (pinned, hash-checked)
         run: 'python -m pip install --require-hashes --only-binary=:all: -r .github/build-requirements.txt'
       - name: Build BafangPatcher.exe
-        run: pyinstaller --noconfirm --onefile --windowed --name BafangPatcher --add-data "pixel;pixel" --icon pixel/icon.ico bafanggui.pyw
+        run: pyinstaller --noconfirm BafangPatcher.spec
       - name: Zip the exe
         shell: pwsh
         run: Compress-Archive -Path dist/BafangPatcher.exe -DestinationPath BafangPatcher-win64.zip

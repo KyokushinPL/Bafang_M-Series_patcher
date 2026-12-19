@@ -10,10 +10,13 @@
 #                        Rev_E (boot 89) builds m510e-43 (43 V 05.0) and m510e-36 (36 V 01.0, forum file)
 #   sh build.sh m643n    M600 43 V 45.4 (boot 93, forum file) -> unlock-m643n.bin, .sym, .lst; also
 #                        m500n (M500 Rev. B boot 92, 48 V 71.2-B) and m536n (36 V 55.2-B), forum files
+#   sh build.sh gd560    2.0 new family (GD32F303, -DNF, no shims): M560 F801 1.5 20 Ah -> unlock-gd560.*;
+#                        also gd510 (M510 FC 3.0 F803 82.4); the owner's files, never committed
 #   sh build.sh flash    the speed-readout flash (--unlock-speed-flash) -> flash.bin, .sym, .lst:
-#                        one position-independent block for every build (bafangpatch.py fills its
-#                        three address words)
+#                        one position-independent block for every old-family build (bafangpatch.py
+#                        fills its three address words)
 set -e
+NF=
 cd "$(dirname "$0")"
 CF="--target=thumbv7em-none-eabi -mcpu=cortex-m4 -mthumb -mfloat-abi=soft -Os -fomit-frame-pointer -ffreestanding -fno-builtin -nostdlib -ffunction-sections -fno-unwind-tables -fno-asynchronous-unwind-tables -Wall -Wextra"
 if [ "${1:-}" = flash ]; then
@@ -43,12 +46,22 @@ case "${1:-m600}" in
   m643n) SUF="-m643n"; BASE=0x179D0; DEFS="-DVARS_ADDR=0x200028A0 -DTAPER_FN=0x15721 -DLEVEL_MAPPER=0x828F -DTHR_ACTIVE_FN=0xd0e9 -DSPEED_GET_FN=0x9eaf" ;;
   m500n) SUF="-m500n"; BASE=0x1782C; DEFS="-DVARS_ADDR=0x20002560 -DTAPER_FN=0x15AE1 -DLEVEL_MAPPER=0x837F -DTHR_ACTIVE_FN=0xb139 -DSPEED_GET_FN=0x9d17" ;;
   m536n) SUF="-m536n"; BASE=0x17860; DEFS="-DVARS_ADDR=0x20002568 -DTAPER_FN=0x15B15 -DLEVEL_MAPPER=0x8383 -DTHR_ACTIVE_FN=0xb13d -DSPEED_GET_FN=0x9d1b" ;;
-  *) echo "usage: build.sh [flash|m600|m500|m500-36|m500-43|m600n|m643n|m500n|m536n|m510|m510-43|m510-36|m510e|m510e-43|m510e-36|m510n|m510n-43|m510n-36]"; exit 1 ;;
+  gd560) SUF="-gd560"; BASE=0x0802EBA8; NF=1; DEFS="-DNF -DVARS_ADDR=0x20009000 -DLIMITS_ADDR=0x2000133C -DSPEED_ADDR=0x20003C50 -DTHR_ADDR=0x20003746 -DINIT_FN=0x0801DD91 -DTAPER_FN=0x0800E125 -DARB_FN=0x0800BDB1 -DWRITE_FN=0x08010389" ;;
+  gd510) SUF="-gd510"; BASE=0x0802EB78; NF=1; DEFS="-DNF -DVARS_ADDR=0x20009000 -DLIMITS_ADDR=0x2000133C -DSPEED_ADDR=0x20003C50 -DTHR_ADDR=0x20003746 -DINIT_FN=0x0801DD85 -DTAPER_FN=0x0800E145 -DARB_FN=0x0800BDD1 -DWRITE_FN=0x080103A9" ;;
+  *) echo "usage: build.sh [flash|m600|m500|m500-36|m500-43|m600n|m643n|m500n|m536n|m510|m510-43|m510-36|m510e|m510e-43|m510e-36|m510n|m510n-43|m510n-36|gd560|gd510]"; exit 1 ;;
 esac
 clang $CF $DEFS -c unlock.c -o unlock$SUF.o
-clang $CF $DEFS -c shims.S -o shims$SUF.o
-ld.lld -e 0 -T link.ld --defsym=UNLOCK_BASE=$BASE --no-pie -o unlock$SUF.elf shims$SUF.o unlock$SUF.o
+if [ -n "$NF" ]; then                    # new family: the C functions are called straight from the sites
+  ld.lld -e 0 -T link.ld --defsym=UNLOCK_BASE=$BASE --no-pie -o unlock$SUF.elf unlock$SUF.o
+else
+  clang $CF $DEFS -c shims.S -o shims$SUF.o
+  ld.lld -e 0 -T link.ld --defsym=UNLOCK_BASE=$BASE --no-pie -o unlock$SUF.elf shims$SUF.o unlock$SUF.o
+fi
 llvm-objcopy -O binary -j .blob unlock$SUF.elf unlock$SUF.bin
+if [ -n "$NF" ]; then                    # zero-pad to 8 bytes: every new-family file we know is a multiple of 8
+  n=$(wc -c < unlock$SUF.bin)
+  [ $((n % 8)) -eq 0 ] || head -c $((8 - n % 8)) /dev/zero >> unlock$SUF.bin
+fi
 llvm-nm unlock$SUF.elf | grep -v ' A UNLOCK_BASE' | sort > unlock$SUF.sym
 llvm-objdump -d --no-show-raw-insn unlock$SUF.elf > unlock$SUF.lst
 echo "blob: $(wc -c < unlock$SUF.bin) bytes at $BASE"

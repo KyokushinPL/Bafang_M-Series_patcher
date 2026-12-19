@@ -11,8 +11,8 @@ eMTB on the ridge; the panels sit on it with gaps where the ground shows. The ro
 bundled VT323 and Jersey 10 fonts (SIL Open Font License, pixel/fonts/). On a screen too
 short for the window, the header turns into a slim title line and the log gets shorter.
 
-The pixel look also plays background music (pixel/music.wav, an original synthwave loop
-from pixel/make_music.py) at a low volume, with mute, quieter and louder buttons at the
+The pixel look also plays background music (pixel/music.pcmz, an original synthwave loop
+from pixel/make_music.py, packed without loss) at a low volume, with mute, quieter and louder buttons at the
 right end of the tab row. It plays on Windows only (winsound); elsewhere the buttons work
 but stay silent. The Classic look is silent. The level is in the sound itself: each level
 plays a copy of the loop scaled to it, so no Windows volume setting is touched.
@@ -26,6 +26,7 @@ import array
 import atexit
 import ctypes
 import ctypes.util
+import itertools
 import json
 import os
 import shutil
@@ -33,6 +34,7 @@ import sys
 import tempfile
 import tkinter as tk
 import wave
+import zlib
 from tkinter import font as tkfont, ttk
 
 BASE = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))   # the exe unpacks here
@@ -66,6 +68,31 @@ FRAMED = dict(panel=4, tab=4, tab_selected=4, field=2, field_focus=2, field_disa
               **{b + st: 4 for b in ("button", "accent") for st in ("", "_active", "_pressed", "_disabled")})
 MIDDLE = 64
 ICON_SIZES = (16, 32, 48, 256)          # pixel/icon_N.png, the window's icon (the exe has pixel/icon.ico)
+
+
+def load_music(path):
+    """(sample rate, 16-bit samples) of the music file at `path` (pixel/music.pcmz, written by
+    pixel/make_music.py, lossless): b"PCMZ", the rate (uint16 LE), the sample count (uint32
+    LE), then a zlib stream of each sample's second difference (mod 2^16), low bytes first,
+    then high bytes. ValueError if the file is not one or is cut."""
+    with open(path, "rb") as f:
+        data = f.read()
+    if len(data) < 10 or data[:4] != b"PCMZ":
+        raise ValueError("not a music file")
+    rate, count = int.from_bytes(data[4:6], "little"), int.from_bytes(data[6:10], "little")
+    try:
+        planes = zlib.decompress(data[10:])
+    except zlib.error:
+        raise ValueError("the music file is cut or broken") from None
+    if not rate or len(planes) != 2 * count:
+        raise ValueError("the music file is cut or broken")
+    raw = bytearray(2 * count)
+    raw[0::2], raw[1::2] = planes[:count], planes[count:]
+    d2 = array.array("H", raw)
+    if sys.byteorder == "big":
+        d2.byteswap()
+    pcm = array.array("H", map((0xFFFF).__and__, itertools.accumulate(itertools.accumulate(d2))))
+    return rate, array.array("h", pcm.tobytes())
 
 
 def config_path():
@@ -102,17 +129,19 @@ def save_settings(path, settings):
 
 
 class Music:
-    """The background music: pixel/music.wav looped by winsound, so Windows only (elsewhere,
-    or with no sound device, it stays silent). The level is baked into the sound: level n
-    plays a copy of the loop with its samples scaled by VOLUMES[n - 1], written once per run
-    to a temporary folder. No Windows volume (the app's or anyone else's) is changed, and
-    the level heard is always the level shown. Changing the level starts the loop again."""
+    """The background music: pixel/music.pcmz unpacked and looped by winsound, so Windows only
+    (elsewhere, or with no sound device, it stays silent). The level is baked into the sound:
+    level n plays a WAV copy of the loop with its samples scaled by VOLUMES[n - 1], written
+    once per run to a temporary folder. No Windows volume (the app's or anyone else's) is
+    changed, and the level heard is always the level shown. Changing the level starts the
+    loop again."""
 
     def __init__(self):
         self.available = sys.platform == "win32"
         self.playing = False
         self.level = None
         self.folder = None
+        self.track = None            # (sample rate, samples) once decoded
 
     def play(self, level):
         """Play the loop at `level` (1-5); a new level replaces the one playing."""
@@ -122,8 +151,8 @@ class Music:
             import winsound
             winsound.PlaySound(self.file(level), winsound.SND_FILENAME | winsound.SND_ASYNC
                                | winsound.SND_LOOP | winsound.SND_NODEFAULT)
-        except (ImportError, RuntimeError, OSError, EOFError, wave.Error):
-            self.available = self.playing = False        # no sound device or no file: silent
+        except (ImportError, RuntimeError, OSError, EOFError, wave.Error, ValueError):
+            self.available = self.playing = False        # no sound device or no good file: silent
             return
         self.playing, self.level = True, level
 
@@ -134,28 +163,25 @@ class Music:
             self.playing = False
 
     def file(self, level):
-        """music.wav scaled to `level`; the full level is the file itself."""
-        src = os.path.join(ART, "music.wav")
-        if VOLUMES[level - 1] == 1.0:
-            return src
+        """The WAV copy of the music scaled to `level` (made on first use)."""
         if self.folder is None:
             self.folder = tempfile.mkdtemp(prefix="BafangPatcher-music-")
             atexit.register(self.close)
         path = os.path.join(self.folder, "level%d.wav" % level)
         if not os.path.isfile(path):
-            with wave.open(src, "rb") as w:
-                params, frames = w.getparams(), w.readframes(w.getnframes())
-            if params.sampwidth != 2:
-                raise wave.Error("music.wav must be 16-bit")
-            pcm = array.array("h", frames)
-            if sys.byteorder == "big":
-                pcm.byteswap()
+            if self.track is None:
+                self.track = load_music(os.path.join(ART, "music.pcmz"))
+            rate, pcm = self.track
             k = VOLUMES[level - 1]
-            pcm = array.array("h", [round(x * k) for x in pcm])
+            if k != 1.0:
+                pcm = array.array("h", [round(x * k) for x in pcm])
             if sys.byteorder == "big":
+                pcm = array.array("h", pcm)
                 pcm.byteswap()
             with wave.open(path + ".part", "wb") as w:
-                w.setparams(params)
+                w.setnchannels(1)
+                w.setsampwidth(2)
+                w.setframerate(rate)
                 w.writeframes(pcm.tobytes())
             os.replace(path + ".part", path)
         return path

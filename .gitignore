@@ -11,3 +11,6 @@ __pycache__/
 *.o
 *.elf
 *.lst
+
+# the exe build (BafangPatcher.spec is the one spec that is kept)
+!BafangPatcher.spec
