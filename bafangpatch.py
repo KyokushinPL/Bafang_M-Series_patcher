@@ -1439,6 +1439,8 @@ def identify(d):
         if m["NF"] and len(d) == m["SIZE"]:
             return dict(kind="stock" if sha == m["SHA"] else "modified", key=key, name=m["NAME"],
                         labels=None, note="", nf=True)
+        if m["NF"] and len(d) > m["SIZE"] and d[m["SIZE"]:m["SIZE"] + 3] == b"ULK":   # our unlock appended
+            return dict(kind="patched", key=key, name=m["NAME"], labels=None, note="", nf=True)
     cands = [(key, m) for key, m in cands if not m["NF"]]
 
     def cur_ok(m):

@@ -45,19 +45,6 @@ jobs:
         run: 'python -m pip install --require-hashes --only-binary=:all: -r .github/build-requirements.txt'
       - name: Build BafangPatcher.exe
         run: pyinstaller --noconfirm BafangPatcher.spec
-      # The self-test exe (where the repo has the tests) runs the GUI tests inside the frozen
-      # exe, so a module or file the spec leaves out stops the release before it is zipped.
-      - name: Fetch the stock images for the self-test
-        if: hashFiles('tests/exe_selftest.py') != ''
-        run: python -I tests/fetch_stock.py
-      - name: Build the self-test exe
-        if: hashFiles('tests/exe_selftest.py') != ''
-        env:
-          BAFANG_EXE_SELFTEST: "1"
-        run: pyinstaller --noconfirm BafangPatcher.spec
-      - name: GUI tests inside the frozen exe
-        if: hashFiles('tests/exe_selftest.py') != ''
-        run: dist/BafangPatcher-selftest.exe --fw firmware
       - name: Zip the exe
         shell: pwsh
         run: Compress-Archive -Path dist/BafangPatcher.exe -DestinationPath BafangPatcher-win64.zip

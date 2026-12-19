@@ -16,8 +16,9 @@ and capacity fields 0x10 further on, filters rising voltages in its charge table
 (cleared before each call here) and starts its no-data estimate from a value that
 the startup code copies to RAM (set here). On the M510 (FC 1.0) builds only the label
 replies, the speed taper (the level speed % fix; on the 5-level 05.0 and 01.0 a taper with no
-level speed %) and the assist run-on tables are emulated: the patcher changes nothing else there. tests/run_all.py checks every emulator against the
-stock values stored in each image before it trusts it for patched images.
+level speed %) and the assist run-on tables are emulated: the patcher changes nothing else there. The test suite (tests/run_all.py, kept in the private
+experimental repo) checks every emulator against the stock values stored in each
+image before it trusts it for patched images.
 
 Load this file by path (importlib), never by putting its folder on sys.path.
 """
@@ -158,7 +159,7 @@ RUNON = {
 
 
 # New family (GD32F303), booted whole by emu/gd32.py. The pilot pair keeps every variable below at
-# the same RAM address [emulated on both]. Not in MODELS yet: the engine doesn't take these files.
+# the same RAM address [emulated on both]. The engine's gd560 / gd510 builds (MODELS) use them too.
 _NF = dict(
     limits=0x2000133C,            # speed-limit struct: +0x26 pedal, +0x28 throttle, +0x2A walk limit,
                                   # +0x36 / +0x38 / +0x3C taper band edges, +0x3A taper floor
