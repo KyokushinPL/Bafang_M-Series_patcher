@@ -78,7 +78,7 @@ so the max holds from the first second) and the window length (stock 3.0 s; 0–
 riding **[emulated]**.
 
 Where the units come from: the torque signal in mV and the cadence in rpm are as the
-CAN notes in the reference repo describe the torque-sensor frame `0x01F83100`; every
+CAN notes in the official [Bafang_M500_M600](https://github.com/OpenSourceEBike/Bafang_M500_M600) repo describe the torque-sensor frame `0x01F83100`; every
 log there shows 750 mV at rest and holds no riding data. Speed is read in 0.1 km/h,
 like the speed limit (not checked on the bike). Bafang's M600 manual and workbook name the same three inputs:
 an integrated torque and cadence sensor plus a wheel speed sensor. How mV maps to real
