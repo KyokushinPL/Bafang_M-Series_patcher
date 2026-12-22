@@ -11,7 +11,7 @@ M500, M600 and M510 builds and, new in version 2.0, two files of the newer contr
 (M560 and M510 FC 3.0, only the key-code unlock there so far). Open a firmware file,
 pick options, press Generate. The
 window and the command line run the same engine, so every check and refusal is the
-same in both. The window title and Help show the app's version (2.0.0).
+same in both. The window title and Help show the app's version (2.1.0).
 
 > **Tested on bikes.** On the owner's bike (M500 motor with an M600 controller, firmware
 > 46.7): a patched file flashes; with the key-code unlock, unlocking turns the throttle on
@@ -33,8 +33,8 @@ settings the opened file has: "no" means the setting is not shown for that file.
 | Setting | M600 46.7 / 45.7 / 47.7 | M600 46.2.yy | M600 45.4 | M500 15.8 / 17.7 | M500 43.9 | M500 Rev. B 71.2 / 55.2-B | M510 03.2 / 02.1.0 / 16.1 / 03.0 / 04.3 | M510 03.6 / 19.4 / 05.0 / 01.0 | M560 F801 1.5, M510 FC 3.0 F803 82.4 |
 |---|---|---|---|---|---|---|---|---|---|
 | Key-code unlock | yes | yes | yes | yes | yes | yes | yes | yes | yes |
-| Show the active limit on the display | yes | yes | yes | yes | yes | yes | yes | yes | no |
-| Limit blink on change | yes | yes | yes | yes | yes | yes | yes | yes | no |
+| Show the active limit on the display | yes | yes | yes | yes | yes | yes | yes | yes | yes |
+| Limit blink on change | yes | yes | yes | yes | yes | yes | yes | yes | yes |
 | Fixed speed limit | yes | yes | yes | yes | yes | yes | no | no | no |
 | Battery current limit | yes | yes | yes | yes | yes | yes | no | no | no |
 | Throttle cap per level | yes | yes | yes | yes | yes | yes (9 levels) | no | no | no |
@@ -126,15 +126,17 @@ far:
   up to 4 km/h (it fades out between about 2 and 5.5 km/h). Unlocked, the limit is your unlocked
   limit and the throttle works up to it. The settings of each level (speed % and power
   %) keep counting in both. Every power-up starts locked.
-- The display can't show which limit is on: these motors send nothing it could show,
-  so the app has no display choice there and the command line refuses
-  `--no-unlock-display`.
-- It has been tested on bikes.
+- The same two display choices as on the other motors, both on by default: **Show the
+  active limit on the display** (the display's Information > Speed Limit page; it can
+  take up to 4 s to change, as these motors send it every 4 s) and **Limit blink on
+  change** (the speed on the riding screen shows the new limit for about 1.5 s). Either
+  one adds 128 bytes to the file; with both off the file is the unlock alone.
+- The unlock has been tested on bikes; the two display choices only in the simulator so far.
 
-| Key | Options | Size with unlock |
-|---|---|---|
-| gd560 | unlock | 149,016 |
-| gd510 | unlock | 148,968 (592 over the official F803 82.4 file) |
+| Key | Options | Size with unlock (both display choices off) | With display feedback or the limit blink |
+|---|---|---|---|
+| gd560 | unlock | 149,016 | 149,144 |
+| gd510 | unlock | 148,968 (592 over the official F803 82.4 file) | 149,096 (720 over) |
 
 m600n and m643n are for M600 controllers with the new bootloader (boot3.0, header
 `93 69 82 00 40`). Their files carry a CRC16 in the header; the patcher writes a new one
@@ -259,7 +261,7 @@ file onto the exe.
 2. Set options on the four tabs: **Key-code unlock**, **Battery**, **Power and
    assist**, **Labels** (on the M510 only **Key-code unlock**, with the level speed %
    fix, **Power and assist** with only **Stop assist sooner**, and **Labels**; on the
-   M560 and M510 FC 3.0 only **Key-code unlock**, without the display choice). A tab
+   M560 and M510 FC 3.0 only **Key-code unlock**). A tab
    with a change shows `*`, and the line above the buttons lists every change Generate
    will write.
    - The unlock code is written with **+** (one level up) and **-** (one level down):
@@ -269,7 +271,8 @@ file onto the exe.
      Speed Limit on most displays), and **Limit blink on change** makes the speed on the
      riding screen show the new limit for about 1.5 s after each lock or unlock (for example
      25.0 locked, 99.0 unlocked). The display may keep that number as the trip's top speed.
-     The blink adds 64 bytes to the file.
+     The blink adds 64 bytes to the file (on the M560 and M510 FC 3.0 either choice adds
+     128 bytes, both together too).
    - **Labels** sets the three texts BESST shows: software version, hardware version
      and model. Each row is off and shows the opened file's text; the caption shows
      the stock text. The firmware always sends each text at its stock length (20, 18
@@ -294,7 +297,8 @@ file onto the exe.
      of levels), and values outside its limits turn red. A file the app can't read, or one with an option
      turned on but its values missing, changes nothing, and the app says why. Both
      buttons work once a firmware is open (the build sets the limits). A file saved
-     before version 1.4.0 loads with the limit blink off, so it makes the same file as before.
+     before version 1.4.0 loads with the limit blink off, so it makes the same file as before;
+     so does an M560 or M510 FC 3.0 file saved by 2.0.0, with both display choices off.
    - **Classic look** switches the window to the plain system look, and **Pixel look**
      back. The opened file, the fields, the tab and the log stay as they are, and the
      choice is remembered (in `%APPDATA%\BafangPatcher\look.json`). On a screen too
@@ -350,8 +354,10 @@ to the stock text's length, shorter is padded with spaces; write `--label-sw=TEX
 TEXT starts with -).
 On the M510 every option except the unlock, `--level-speed-fix`, `--stop-assist-sooner` and the
 labels is refused. On the M560 and M510 FC 3.0 only `--unlock` with `--unlock-code`,
-`--throttle-cap-kmh`, `--unlock-limit-kmh` and `--unlock-gap-s` is taken; every other
-option, `--no-unlock-display` included, is refused.
+`--throttle-cap-kmh`, `--unlock-limit-kmh`, `--unlock-gap-s`, `--no-unlock-display` and
+`--unlock-speed-flash` is taken; every other option is refused. There `--unlock` also adds the
+display feedback unless `--no-unlock-display` is given (new in 2.1.0, not yet tried on a bike);
+with `--no-unlock-display` and no `--unlock-speed-flash` the file is the same as from 2.0.0.
 `--family m600|m500|m510|m560` limits the engine to one motor family (not used by the combined app).
 
 ## Building the Windows exe

@@ -9,7 +9,7 @@ on:
       version:
         description: "Version tag, for example v1.2.0 (needs .github/release-notes/<version>.md)"
         required: true
-        default: "v2.0.0"   # matches APP_VERSION in bafanggui.pyw
+        default: "v2.1.0"   # matches APP_VERSION in bafanggui.pyw
 
 permissions:
   contents: write

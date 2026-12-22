@@ -9,6 +9,7 @@ Source for `bafangpatch.py --unlock`. What has been tried on a bike is listed in
 | `link.ld` | places the blob right after the stock image (base passed per target) |
 | `build.sh` | builds `unlock*.bin` / `.sym` / `.lst` (clang + ld.lld), one per target |
 | `flash.S` | the limit blink (`--unlock-speed-flash`): one position-independent block for every build (`sh build.sh flash` builds `flash.bin`) |
+| `nf_bcast.S` | new family: display feedback and the limit blink in one position-independent block for both builds (`sh build.sh nfbcast` builds `nf_bcast.bin`) |
 
 `bafangpatch.py` carries a copy of each built blob, so the tool runs without this
 directory. After changing the source, rebuild and pass `--unlock-build <dir>` to
@@ -52,6 +53,14 @@ controller's speed broadcast. After each lock or unlock it hands the new limit t
 broadcast 5 times (about 1.5 s), then the real speed again. It keeps its state in the
 unlock's spare RAM byte. `bafangpatch.py` appends it after the unlock blob and fills its
 last three words for the build.
+
+On the new family both display choices live in `nf_bcast.S` (128 bytes), appended right
+after the blob when either is on. It replaces the controller's call that builds its status
+broadcasts; afterwards, for a broadcast only (not a reply to BESST): while unlocked the
+speed-limit broadcast (every 4 s) carries the unlocked limit (Information > Speed Limit),
+and after each lock or unlock the next 6 speed broadcasts (about 1.5 s) carry the new limit.
+It keeps its state in the same spare byte. `bafangpatch.py` fills its last five words for
+the build.
 
 Patch a file with the unlock:
 

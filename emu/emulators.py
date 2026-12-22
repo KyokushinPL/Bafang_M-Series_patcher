@@ -183,7 +183,14 @@ _NF = dict(
                                   # (6.00 km/h) and the throttle's minimum start speed; the unlock's cut-off reads it
     taper_speed=0x20003762,       # the same wheel speed, copied later in the main loop, for the speed taper
     taper_limit=0x72, taper_factor=0xC2,   # limits struct: the limit the taper picked, its factor (0x1000 = full)
-    vars=0x20009000,              # the unlock's state: unlocked, presses, last level, idle frames, -, -, history
+    vars=0x20009000,              # the unlock's state: unlocked, presses, last level, idle frames, -, blink, history
+    # the status broadcaster (display feedback and limit blink; hook site in bafangpatch.MODELS NF_BCAST):
+    # +0x18 pointer to one tick counter (u16) per broadcast-table row, +0x1C pointer to the table
+    # header (+4 its row count), +0x20 pointer to a pointer to the table (18-byte rows: index,
+    # code u16, 1, length, 0, period u32 in main-loop ticks, data pointer, enable-flag pointer),
+    # +0x25 (unaligned) pointer to the frame being built: code u16, id halfword (0x02F8 for a
+    # broadcast), length, data
+    bcaster=0x20003670,
 )
 NF_SITES = {
     "gd560": dict(_NF, name="M560 48 V F801 1.5 20 Ah (Europe 0x73)",

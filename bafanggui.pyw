@@ -7,7 +7,7 @@ refusal is the same. Accepted inputs: the nineteen official stock files and copi
 them whose identification label was edited (such as the owner's custom M600 48 V
 file). On M510 only the unlock, the level speed % fix (where the build has the fault) and
 the labels are offered. On the M560 F801 1.5 and M510 FC 3.0 F803 82.4 files (new controller
-family, version 2.0) only the unlock, without display feedback. Export settings saves the options to a settings file (JSON); Import settings
+family, version 2.0) only the unlock, with its two display choices. Export settings saves the options to a settings file (JSON); Import settings
 loads one back. What has been tried on a bike is listed in the README.
 pixeltheme.py dresses the window in its pixel look (or the classic one, by its switch);
 the window works the same in both.
@@ -30,7 +30,7 @@ import bafangpatch as pt
 import pixeltheme
 
 APP_TITLE = "Bafang M500 / M600 / M510 / M560 firmware patcher"
-APP_VERSION = "2.0.0"                    # shown in the window title and Help; the release tag is v + this
+APP_VERSION = "2.1.0"                    # shown in the window title and Help; the release tag is v + this
 RED, GREEN, GREY, AMBER = "#b00020", "#1b7a1b", "#555", "#b06000"
 CODE_DEFAULT = "++++----++++----"          # the engine's default uuuudddduuuudddd
 CODE_KEYS = "+-\u2212\u2013\u2014"         # + and -, and the minus sign and dashes some keyboards give
@@ -54,10 +54,10 @@ Rule = collections.namedtuple("Rule", "kind lo hi dec unit", defaults=(0, ""))
 # Tabs an M510 build doesn't use (its official app sets those things): hidden while one is open.
 # The power tab stays: it holds "stop assist sooner" (its other rows are hidden on M510).
 M510_HIDDEN_TABS = (1,)
-# New family (M560, M510 FC 3.0): only the unlock so far, so only the first tab shows (with a note).
-# No display feedback there (these builds send nothing the display could show).
+# New family (M560, M510 FC 3.0): only the unlock so far (with display feedback and the limit
+# blink), so only the first tab shows (with a note).
 NF_HIDDEN_TABS = (1, 2, 3)
-NF_OPTIONS = {"unlock"}
+NF_OPTIONS = {"unlock", "fb", "flash"}
 FIELD_INFO = dict(
     code=("Unlock code", 0), thr_cap=("Locked throttle speed", 0), ulim=("Unlocked speed limit", 0),
     gap=("Max pause between presses", 0),
@@ -122,7 +122,8 @@ def split_levels(values):
 # on/off (the charge derate's choice) and, for each option that is on, the values it uses.
 # Values stay text, as typed (a decimal comma too). Loading starts from the opened build's stock
 # fields, so an option a file leaves out is off; an option that is on must carry all its values.
-SETTINGS_FORMAT, SETTINGS_VERSION = "bafang-patcher-settings", 2   # 2 adds "flash" to the unlock
+SETTINGS_FORMAT, SETTINGS_VERSION = "bafang-patcher-settings", 3   # 2 adds "flash" to the unlock; 3: "fb" and
+#                                                                  # "flash" count on the new family too
 SETTINGS_MAX_BYTES = 64 * 1024           # a real settings file is about 1 KB
 SETTINGS_MAX_TEXT = 64                   # the longest value a field takes is 22 characters
 DERATE_CHOICES = ("stock", "steps", "warm", "off")
@@ -166,8 +167,9 @@ def option_available(key, opt):
     m = pt.MODELS[key]
     if opt.endswith("9") and opt[:-1] in tuple(LEVEL_BASE) + ("levels",):
         return m["LEVELS"] == 9 and option_available(key, opt[:-1])
-    if m["NF"]:
-        return opt in NF_OPTIONS and opt in m["ONLY"]
+    if m["NF"]:                      # fb and flash go with the unlock, where the build has the display block
+        return opt in NF_OPTIONS and (opt in m["ONLY"] if opt == "unlock"
+                                      else "unlock" in m["ONLY"] and m["NF_BCAST"] is not None)
     if m["ONLY"] is not None:
         return opt in M510_OPTIONS and (opt != "spdfix" or m["SPD_PCT_AT"] is not None)
     return bool({"spdfix": False, "derate": m["DERATE_OK"], "warm": m["DERATE_OK"] and m["DERATE_WARM"] is not None,
@@ -264,6 +266,8 @@ def read_settings(raw, key):
         vals[k] = v
     if ver < 2 and vals.get("unlock") is True:
         vals.setdefault("flash", False)       # older files had no limit blink: load them as they were made
+    if ver < 3 and vals.get("unlock") is True and pt.MODELS[build]["NF"] and pt.MODELS[key]["NF"]:
+        vals.update(fb=False, flash=False)    # a new-family file saved before 3 had neither (its ticks were hidden)
     fields, skipped, unused = {}, [], []
     for opt, on, used, words in SETTINGS_OPTIONS:
         val = vals.get(opt, stock[opt])
@@ -653,8 +657,8 @@ class App(ttk.Frame):
             "swl": [self.row_lbl["swl"], self.row_entry["swl"]],
             "pa": [pa_sep, paf, self.pa_warn],
             "spdfix": [spdfix_check],
-            "fb": [fb_check],                # not on the new family (nothing for the display to show)
-            "flash": [flash_check],          # nor the limit blink (the new family's unlock has none)
+            "fb": [fb_check],
+            "flash": [flash_check],
             "amps": [self.row_lbl["amps"], self.row_entry["amps"]],
             "spd": [self.row_lbl["spd"], self.row_entry["spd"]],
             "levels": level_heads[:5],
@@ -674,8 +678,8 @@ class App(ttk.Frame):
             "swl": [self.row_lbl["swl"], self.row_entry["swl"]],
             "pa": [self.pa_check] + self.pa_entries,
             "spdfix": [spdfix_check],
-            "fb": [fb_check],                # not on the new family (nothing for the display to show)
-            "flash": [flash_check],          # nor the limit blink (the new family's unlock has none)
+            "fb": [fb_check],
+            "flash": [flash_check],
             "amps": [self.row_lbl["amps"], self.row_entry["amps"]],
             "spd": [self.row_lbl["spd"], self.row_entry["spd"]],
             "levels": [],
@@ -760,6 +764,7 @@ class App(ttk.Frame):
         self.v["code"].trace_add("write", lambda *a: self.update_hint())
         self.v["unlock"].trace_add("write", lambda *a: self.update_size_note())
         self.v["flash"].trace_add("write", lambda *a: self.update_size_note())     # the blink adds bytes
+        self.v["fb"].trace_add("write", lambda *a: self.update_size_note())        # so does feedback (new family)
         self.v["unlock"].trace_add("write", lambda *a: self.update_spdfix())
         self.v["sw"].trace_add("write", lambda *a: self.sw_ticked())
         for k in all_levels("sw_v"):
@@ -1005,7 +1010,8 @@ class App(ttk.Frame):
                 cap = pt.start_cap_table(pct) is not None   # 100 % everywhere writes nothing
             except (ValueError, OverflowError):            # not a number, or inf: the patcher refuses it
                 pass
-        return pt.output_size(self.key, "--unlock" in opts, cap, "--unlock-speed-flash" in opts)
+        return pt.output_size(self.key, "--unlock" in opts, cap, "--unlock-speed-flash" in opts,
+                              "--no-unlock-display" not in opts)
 
     def update_size_note(self):
         text = ""
@@ -1015,8 +1021,11 @@ class App(ttk.Frame):
             ref = pt.MODELS[self.key]["SIZE_REF"]
             if size > ref:
                 blink = "--unlock-speed-flash" in opts
-                parts = ["the unlock"] + ["the limit blink"] * blink
-                if size != pt.output_size(self.key, True, False, blink):
+                fb = "--no-unlock-display" not in opts
+                # the new family keeps display feedback in a block of its own (the old family in the unlock)
+                parts = ["the unlock"] + ["display feedback"] * (fb and pt.MODELS[self.key]["NF"]) \
+                    + ["the limit blink"] * blink
+                if size != pt.output_size(self.key, True, False, blink, fb):
                     parts.append("the start-window cap")
                 text = ("With %s this file is %d bytes, %d more than %s "
                         "(%d); the bootloader might refuse a file this big."

@@ -126,8 +126,8 @@ The columns are these files:
 
                                    1    2    3    4    5    6    7    8    9
   Key-code unlock                 yes  yes  yes  yes  yes  yes  yes  yes  yes
-  Show the active limit           yes  yes  yes  yes  yes  yes  yes  yes   -
-  Limit blink on change           yes  yes  yes  yes  yes  yes  yes  yes   -
+  Show the active limit           yes  yes  yes  yes  yes  yes  yes  yes  yes
+  Limit blink on change           yes  yes  yes  yes  yes  yes  yes  yes  yes
   Fixed speed limit               yes  yes  yes  yes  yes  yes   -    -    -
   Battery current limit           yes  yes  yes  yes  yes  yes   -    -    -
   Throttle cap per level          yes  yes  yes  yes  yes  yes   -    -    -
@@ -192,7 +192,7 @@ HOW THE UNLOCK WORKS
   the bike must stay within the law when locked.
 - On the M560 and M510 FC 3.0 the normal limit is the speed limit set in
   BESST, and the settings of each level still count, locked or unlocked. The
-  display can't show which limit is on, so that choice is not there.
+  display's Speed Limit page can take up to 4 seconds to show the change.
 
 BE CAREFUL
 Tested on bikes: on an M600 controller with version 46.7 the throttle, removing
@@ -259,6 +259,18 @@ FLASH_CODE = bytes.fromhex(
     "b4f84a0010bd517110bd000000000000000000000000")
 FLASH_POOL = len(FLASH_CODE) - 12
 FLASH_FRAMES = 5                  # broadcasts carrying the new limit (every 280 ms: about 1.5 s)
+# New family: display feedback and the limit blink, built from unlock/nf_bcast.S (sh build.sh
+# nfbcast): one position-independent block for both builds, appended after the unlock blob when
+# either is on. Entry at +0; the last five words are filled per build: VARS, CFG (= UNLOCK_BASE),
+# the speed-limit struct (NF_LIMITS), the stock frame builder (Thumb bit set), the flags
+# (NF_FEEDBACK | NF_BLINK). It replaces the "bl <frame builder>" in the broadcaster (NF_BCAST).
+NF_BCAST_CODE = bytes.fromhex(
+    "70b504461c49884778b3d4f825104a88b2f53e7f29d1154c2378184d0a8843f20326b24216d0023eb2421ed115f0"
+    "020f1bd06679b3ebd61f01d0de01063616f07f0f05d0013e667143b90a4ad28c09e066710ae015f0010f07d033b1"
+    "044a12890a2672434a71120a8a7170bd0000000000000000000000000000000000000000")
+NF_BCAST_POOL = len(NF_BCAST_CODE) - 20
+NF_FEEDBACK, NF_BLINK = 1, 2
+NF_BCAST_FRAMES = 6               # 0x3201 broadcasts carrying the new limit (every 247 ms: about 1.5 s)
 LARGEST_OFFICIAL = 74994          # largest official image of this format (M500 15.8)
 # New-bootloader M600 (boot 93) and M500 Rev. B (boot 92): the largest official file we know for
 # each bootloader: 46.3 of 2022-10-26 (CRX10NC4818i132046.3-28-2230-boot3.0-93-20221026184223.bin,
@@ -878,19 +890,24 @@ def _m_defaults(k):
     k.setdefault("SIZE_WHAT", "the largest official image")
     k.setdefault("IMG_BASE", FLASH_BASE)     # file offset = address - IMG_BASE (the global FLASH_BASE is never changed)
     k.setdefault("NF", False)                # True: a new-family build (GD32F303 controller)
+    k.setdefault("NF_BCAST", None)           # new family: the broadcaster's frame-builder call (address, stock bytes)
+    k.setdefault("NF_LIMITS", None)          # new family: the speed-limit struct (+0x26 the bike's own limit)
     return k
 
 
 NF_BASE = 0x0800A7E0          # new family: the image's first byte sits at this address
 NF_NOTE = "on the M560 and M510 FC 3.0 only the unlock is available so far"
 # The unlock's command-line settings (they go with --unlock).
-NF_UNLOCK_ARGS = ("unlock", "throttle_cap_kmh", "unlock_limit_kmh", "unlock_code", "unlock_gap_s", "unlock_build")
+NF_UNLOCK_ARGS = ("unlock", "throttle_cap_kmh", "unlock_limit_kmh", "unlock_code", "unlock_gap_s", "unlock_build",
+                  "no_unlock_display", "unlock_speed_flash")
 
 
 def _nf(**k):
     """A new-family build (GD32F303 controller: M560, M510 FC 3.0). Its options are in ONLY (the
-    unlock); the old-family sites are all None. NF_HOOKS: the unlock's four call sites, each
-    (address, stock bytes), by blob symbol. The stock files are the owner's (never in a repo)."""
+    unlock with its display feedback and limit blink); the old-family sites are all None.
+    NF_HOOKS: the unlock's four call sites, each (address, stock bytes), by blob symbol; NF_BCAST:
+    the frame-builder call the feedback and blink block replaces (address, stock bytes);
+    NF_LIMITS: the speed-limit struct. The stock files are the owner's (never in a repo)."""
     k.update(NF=True, BOOT3=True, IMG_BASE=NF_BASE, ONLY=("unlock",), LEVELS=9, SPD_PCT_AT=None,
              LABEL=None, CODE_SHA=k["SHA"], LABEL_SEND=((None, 0),) * 3, LABEL_STOCK=("", "", ""),
              CUR_STRUCT=None, CUR_ORIG=None, CUR_LIMIT=None, DERATE_OK=False, PA_OK=False,
@@ -1300,13 +1317,15 @@ MODELS = {
  # New family (2.0): GD32F303 controller, header byte 0 = hardware (0x73 M560 Europe, 0x72 M510 FC 3.0).
  # Owner's files, never committed. Only the unlock (NF_NOTE); hooks: main's first call (start
  # locked), the receive dispatcher's write-frame copy (display level frames), the drive-mode
- # choice and the speed taper. The emulator sites are in emu/emulators.py NF_SITES.
+ # choice and the speed taper; with display feedback or the limit blink also the broadcaster's
+ # frame-builder call (NF_BCAST). The emulator sites are in emu/emulators.py NF_SITES.
  "gd560": _nf(NAME="M560 48 V (F801 1.5, 20 Ah)", FAMILY="m560",
     STOCK_FILE="MMG5300C4825F801001.5_20Ah_20241129.bin",
     SIZE=148424, HEADER=bytes.fromhex("73428200"), VCLASS=V48,
     SHA="1bff912c1cf2d2ef1819412f35ae14f84e18b11a3059996e3d555f06e2dccb21",
     NF_HOOKS=dict(nf_boot=(0x08021338, bytes.fromhex("fcf72afd")), nf_write=(0x0800FA2A, bytes.fromhex("00f0adfc")),
                   nf_arbiter=(0x0801AEC6, bytes.fromhex("f0f773ff")), nf_taper=(0x0801AF18, bytes.fromhex("f3f704f9"))),
+    NF_BCAST=(0x08010FF8, bytes.fromhex("fff760fe")), NF_LIMITS=0x2000133C,
     UNLOCK_BLOB=UNLOCK_BLOB_GD560, UNLOCK_SYMS=UNLOCK_SYMS_GD560, VARS_RAM=0x20009000,
     SIZE_REF=153544, SIZE_WHAT="the largest official M560 file we know (F802 060.5)"),
  "gd510": _nf(NAME="M510 48 V (F803 82.4, FC 3.0)", FAMILY="m510",
@@ -1315,6 +1334,7 @@ MODELS = {
     SHA="60f5d266d8210cb52bef10ee10d5393256479321867a6b5641d7164f6f44d0c1",
     NF_HOOKS=dict(nf_boot=(0x08021304, bytes.fromhex("fcf73efd")), nf_write=(0x0800FA4A, bytes.fromhex("00f0adfc")),
                   nf_arbiter=(0x0801AEBA, bytes.fromhex("f0f789ff")), nf_taper=(0x0801AF0C, bytes.fromhex("f3f71af9"))),
+    NF_BCAST=(0x08011018, bytes.fromhex("fff760fe")), NF_LIMITS=0x2000133C,
     UNLOCK_BLOB=UNLOCK_BLOB_GD510, UNLOCK_SYMS=UNLOCK_SYMS_GD510, VARS_RAM=0x20009000,
     SIZE_REF=148376, SIZE_WHAT="the largest official M510 FC 3.0 file we know (this one, F803 82.4)"),
 }
@@ -1528,12 +1548,16 @@ def start_cap_table(pct):
     return None if all(v == 4096 for v in vals) else vals
 
 
-def output_size(key, unlock=False, start_cap=False, flash=False):
+def output_size(key, unlock=False, start_cap=False, flash=False, display=True):
     """Size of the patched file for build `key` (only the appended blocks change it);
     start_cap: a start-window cap table is written (see start_cap_table); flash: the unlock's
-    speed-readout flash block (--unlock-speed-flash, only with the unlock)."""
+    speed-readout flash block (--unlock-speed-flash, only with the unlock); display: the unlock's
+    display feedback (off: --no-unlock-display; it adds a block only on the new family, which
+    holds the feedback and the blink in one)."""
     m = MODELS[key]
     n = m["UNLOCK_BASE"] - m["IMG_BASE"] + len(m["UNLOCK_BLOB"]) if unlock else m["SIZE"]
+    if unlock and m["NF"]:
+        return n + (-n % 8) + len(NF_BCAST_CODE) if display or flash else n
     if unlock and flash:
         n += -n % 4 + len(FLASH_CODE)
     return n + (-n % 4) + start_block_len(m["LEVELS"]) if start_cap else n
@@ -1924,13 +1948,17 @@ NF_ARGS = ("inp", "out", "family")
 
 def apply_unlock_nf(d, a):
     """The unlock on a new-family build: the blob after the image, a bl to it at each NF_HOOKS
-    site. No display feedback (these builds send no speed-limit frame to answer)."""
+    site. Display feedback (on unless --no-unlock-display) and the limit blink
+    (--unlock-speed-flash): the NF_BCAST_CODE block right after the blob, called from the
+    broadcaster (NF_BCAST); with both off the file is the unlock alone."""
     blob, syms = unlock_blob(a)
     o = lambda addr: addr - IMG_BASE
-    for name, (addr, orig) in NF_HOOKS.items():
-        if name not in syms:
+    flags = (0 if a.no_unlock_display else NF_FEEDBACK) | (NF_BLINK if a.unlock_speed_flash else 0)
+    sites = list(NF_HOOKS.items()) + ([("nf_bcast", NF_BCAST)] if flags else [])
+    for name, (addr, orig) in sites:
+        if name in NF_HOOKS and name not in syms:
             sys.exit("unlock blob lacks symbol " + name)
-        if syms[name] & 1 or not UNLOCK_BASE + 12 <= syms[name] < UNLOCK_BASE + len(blob):
+        if name in NF_HOOKS and (syms[name] & 1 or not UNLOCK_BASE + 12 <= syms[name] < UNLOCK_BASE + len(blob)):
             sys.exit("unlock blob symbol %s (0x%X) is not code inside the blob; refusing" % (name, syms[name]))
         if d[o(addr):o(addr) + len(orig)] != orig:
             sys.exit("hook site 0x%X does not match stock bytes; refusing" % addr)
@@ -1944,19 +1972,33 @@ def apply_unlock_nf(d, a):
     for name, (addr, _) in NF_HOOKS.items():
         d[o(addr):o(addr) + 4] = thumb_branch(addr, syms[name])
     print("unlock: %d bytes at flash 0x%X (file 0x%X), throttle cap %.1f km/h when locked,"
-          " unlocked limit %.1f km/h, code %s (%s), gap < %.1f s, no display feedback on this motor"
+          " unlocked limit %.1f km/h, code %s (%s), gap < %.1f s, display feedback %s"
           % (len(blob), UNLOCK_BASE, o(UNLOCK_BASE), cap / 10, ulim / 10,
-             code.replace("u", "+").replace("d", "-"), code, gap / 10))
+             code.replace("u", "+").replace("d", "-"), code, gap / 10, "off" if a.no_unlock_display else "on"))
+    if flags:
+        d += bytes(-len(d) % 8)           # (a built blob already ends 8-byte aligned)
+        base = IMG_BASE + len(d)
+        site, orig = NF_BCAST
+        block = bytearray(NF_BCAST_CODE)
+        struct.pack_into("<IIIII", block, NF_BCAST_POOL, VARS_RAM, UNLOCK_BASE, NF_LIMITS,
+                         branch_target(site, orig) | 1, flags)
+        d += block
+        d[o(site):o(site) + 4] = thumb_branch(site, base)
+        print("%s: %d bytes at flash 0x%X (file 0x%X), called from file 0x%X"
+              % (" and ".join(w for w, on in (
+                  ("display feedback (the display's Information > Speed Limit shows the unlocked limit "
+                   "while unlocked)", flags & NF_FEEDBACK),
+                  ("limit blink on change (after each lock or unlock the speed readout shows the new limit "
+                   "for about 1.5 s, %d broadcasts)" % NF_BCAST_FRAMES, flags & NF_BLINK)) if on),
+                 len(block), base, o(base), o(site)))
+        print("  (new in 2.1.0 and not yet tried on a bike on this motor; --no-unlock-display without"
+              " --unlock-speed-flash leaves it out: the unlock alone, as from 2.0.0)")
 
 
 def main_nf(a, d, given):
     """The new family (M560, M510 FC 3.0): only the unlock (NF_NOTE); with no options the output
     is an exact copy of the stock input (identify() took only the official file, by sha256).
     given: the arguments on the command line (parsed with no defaults)."""
-    if "no_unlock_display" in given:
-        sys.exit("--no-unlock-display: not available, these motors send nothing the display could show")
-    if "unlock_speed_flash" in given:
-        sys.exit("--unlock-speed-flash: not available, the unlock on these motors has no display feedback")
     takes = NF_ARGS + (NF_UNLOCK_ARGS if "unlock" in ONLY else ())
     bad = ["--" + k.replace("_", "-") for k in given if k not in takes]
     if bad:
