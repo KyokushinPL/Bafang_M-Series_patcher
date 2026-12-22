@@ -809,7 +809,8 @@ def _m(**k):
     k["CUR_LIMIT"] = k["CUR_STRUCT"] + 0x0C
     k.setdefault("ONLY", None)
     k.setdefault("SPD_PCT_AT", None)
-    k.setdefault("FORUM", False)      # True: the stock file is only on the forum (never in a repo)
+    k.setdefault("FORUM", False)      # True: not in the official firmware repo (forum packs; never committed);
+                                      # read only by the test suite, which skips such a build when its file is missing
     # assist levels the firmware maps the display to: M500 / M600 5 (M500 Rev. B 9), M510 9 (01.0 / 05.0: 5);
     # on M500 / M600 the per-level options take one value per level
     k.setdefault("LEVELS", 9 if k["ONLY"] is not None else 5)
@@ -965,8 +966,10 @@ MODELS = {
     START_CAP=0x143C0, START_WIN=0x143AE, START_IDLE=0x14360,
     UNLOCK_BASE=0x1721C, UNLOCK_BLOB=UNLOCK_BLOB_M600, UNLOCK_SYMS=UNLOCK_SYMS_M600, VARS_RAM=0x20002524),
 
+ # M600 48 V 46.2.yy (boot 93): not in the official firmware repo (a forum-pack file, never
+ # committed); the owner supplies their own.
  "m600n": _m(NAME="M600 48 V (46.2.yy, new bootloader)",
-    STOCK_FILE="CRX10NC4818i132046_2_yy_28_2230_boot3_0_93_20220927190208_1.bin",
+    STOCK_FILE="CRX10NC4818i132046_2_yy_28_2230_boot3_0_93_20220927190208_1.bin", FORUM=True,
     SIZE=74010, HEADER=bytes.fromhex("93698200"), BOOT3=True,
     SIZE_REF=SIZE_REF_B93, SIZE_WHAT=SIZE_WHAT_B93,
     SHA="97361fabbe32190e900fe16731be1944bf462c19d71f1b053e9f55f4907246e4",

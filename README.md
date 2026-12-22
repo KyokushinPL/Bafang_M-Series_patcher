@@ -102,14 +102,14 @@ settings the opened file has: "no" means the setting is not shown for that file.
 | gd560 | M560 48 V (F801 1.5, 20 Ah) | MMG5300C4825F801001.5_20Ah_20241129.bin | 148,424 | 1bff912c... |
 | gd510 | M510 48 V (F803 82.4, FC 3.0) | MMG522C4814F803082.4_202504141.bin | 148,376 | 60f5d266... |
 
-The stock files are in the public
+The stock files are in the official
 [Bafang_M500_M600](https://github.com/OpenSourceEBike/Bafang_M500_M600) repo under
-`Firmwares/Official/Motor` (M600: the "old bootloader" folder, and m600n in the "new
-bootloader (2023+)" folder; M510: the `m510/Rev_I` and `m510/Rev_E` folders). Five M510
-files are not in that repo: the 36 V 16.1 (m510_36), the 36 V 01.0 (m510e_36) and the three
-boot-91 files (m510n, m510n_43, m510n_36). They were shared on M510 forums, and you bring your
-own copy (the patcher checks its sha256). The same goes for the M600 45.4 and the two M500
-Rev. B files (m643n, m500n, m536n): they come from forum firmware packs. Other new-bootloader
+`Firmwares/Official/Motor` (the `m600` and `m500` folders; M510: the `m510/Rev_I` and
+`m510/Rev_E` folders). Five M510 files are not in that repo: the 36 V 16.1 (m510_36), the
+36 V 01.0 (m510e_36) and the three boot-91 files (m510n, m510n_43, m510n_36). They were
+shared on M510 forums, and you bring your own copy (the patcher checks its sha256). The
+same goes for the M600 46.2.yy and 45.4 and the two M500 Rev. B files (m600n, m643n,
+m500n, m536n): they come from forum firmware packs. Other new-bootloader
 M600 images (such as the factory 46.2 that BESST Pro tunes, 46.3, 46.4), the other M500 Rev. B
 files (48 V 55.2, the 36 V 55.2 "A" and "C" versions for other battery sizes, and the "55.9"
 files, which are 55.2 converted to the old format), other M510 versions (such as 03.1cs, 03.5)
@@ -383,7 +383,7 @@ the nineteen blobs rebuild byte-identical to the copies embedded in `bafangpatch
 
 - Every address comes from disassembling the official images ourselves. Hex/offset
   notes from elsewhere (including the "Information after Diffing" section of the
-  Bafang_M500_M600 repo's `Firmwares/Readme.md`) are untested and not used.
+  official Bafang_M500_M600 repo's `Firmwares/Readme.md`) are untested and not used.
 - Never flash without the stock file and a tested way back.
 - Never commit firmware files to this repo; `firmware/` is ignored by git.
 
