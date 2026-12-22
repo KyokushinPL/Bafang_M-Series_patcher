@@ -809,7 +809,8 @@ def _m(**k):
     k["CUR_LIMIT"] = k["CUR_STRUCT"] + 0x0C
     k.setdefault("ONLY", None)
     k.setdefault("SPD_PCT_AT", None)
-    k.setdefault("FORUM", False)      # True: not in the official firmware repo (forum packs; never committed)
+    k.setdefault("FORUM", False)      # True: not in the official firmware repo (forum packs; never committed);
+                                      # read only by the test suite, which skips such a build when its file is missing
     # assist levels the firmware maps the display to: M500 / M600 5 (M500 Rev. B 9), M510 9 (01.0 / 05.0: 5);
     # on M500 / M600 the per-level options take one value per level
     k.setdefault("LEVELS", 9 if k["ONLY"] is not None else 5)
