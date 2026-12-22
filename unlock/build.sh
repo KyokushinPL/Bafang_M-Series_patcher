@@ -15,6 +15,9 @@
 #   sh build.sh flash    the speed-readout flash (--unlock-speed-flash) -> flash.bin, .sym, .lst:
 #                        one position-independent block for every old-family build (bafangpatch.py
 #                        fills its three address words)
+#   sh build.sh nfbcast  the new family's display feedback and limit blink -> nf_bcast.bin, .sym, .lst:
+#                        one position-independent block for both new-family builds (bafangpatch.py
+#                        fills its four address words and the flags word)
 set -e
 NF=
 cd "$(dirname "$0")"
@@ -26,6 +29,17 @@ if [ "${1:-}" = flash ]; then
   llvm-objdump -d --no-show-raw-insn flash.o > flash.lst
   echo "flash block: $(wc -c < flash.bin) bytes"
   cat flash.sym
+  exit 0
+fi
+if [ "${1:-}" = nfbcast ]; then
+  clang $CF -c nf_bcast.S -o nf_bcast.o
+  llvm-objcopy -O binary -j .text.nfbcast nf_bcast.o nf_bcast.bin
+  n=$(wc -c < nf_bcast.bin)                # zero-pad to 8 bytes, as the new-family blob
+  [ $((n % 8)) -eq 0 ] || head -c $((8 - n % 8)) /dev/zero >> nf_bcast.bin
+  llvm-nm nf_bcast.o | grep -i ' t ' | sort > nf_bcast.sym
+  llvm-objdump -d --no-show-raw-insn nf_bcast.o > nf_bcast.lst
+  echo "nf_bcast block: $(wc -c < nf_bcast.bin) bytes"
+  cat nf_bcast.sym
   exit 0
 fi
 case "${1:-m600}" in
@@ -48,7 +62,7 @@ case "${1:-m600}" in
   m536n) SUF="-m536n"; BASE=0x17860; DEFS="-DVARS_ADDR=0x20002568 -DTAPER_FN=0x15B15 -DLEVEL_MAPPER=0x8383 -DTHR_ACTIVE_FN=0xb13d -DSPEED_GET_FN=0x9d1b" ;;
   gd560) SUF="-gd560"; BASE=0x0802EBA8; NF=1; DEFS="-DNF -DVARS_ADDR=0x20009000 -DLIMITS_ADDR=0x2000133C -DSPEED_ADDR=0x20003C50 -DTHR_ADDR=0x20003746 -DINIT_FN=0x0801DD91 -DTAPER_FN=0x0800E125 -DARB_FN=0x0800BDB1 -DWRITE_FN=0x08010389" ;;
   gd510) SUF="-gd510"; BASE=0x0802EB78; NF=1; DEFS="-DNF -DVARS_ADDR=0x20009000 -DLIMITS_ADDR=0x2000133C -DSPEED_ADDR=0x20003C50 -DTHR_ADDR=0x20003746 -DINIT_FN=0x0801DD85 -DTAPER_FN=0x0800E145 -DARB_FN=0x0800BDD1 -DWRITE_FN=0x080103A9" ;;
-  *) echo "usage: build.sh [flash|m600|m500|m500-36|m500-43|m600n|m643n|m500n|m536n|m510|m510-43|m510-36|m510e|m510e-43|m510e-36|m510n|m510n-43|m510n-36|gd560|gd510]"; exit 1 ;;
+  *) echo "usage: build.sh [flash|nfbcast|m600|m500|m500-36|m500-43|m600n|m643n|m500n|m536n|m510|m510-43|m510-36|m510e|m510e-43|m510e-36|m510n|m510n-43|m510n-36|gd560|gd510]"; exit 1 ;;
 esac
 clang $CF $DEFS -c unlock.c -o unlock$SUF.o
 if [ -n "$NF" ]; then                    # new family: the C functions are called straight from the sites
