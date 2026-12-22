@@ -355,7 +355,9 @@ TEXT starts with -).
 On the M510 every option except the unlock, `--level-speed-fix`, `--stop-assist-sooner` and the
 labels is refused. On the M560 and M510 FC 3.0 only `--unlock` with `--unlock-code`,
 `--throttle-cap-kmh`, `--unlock-limit-kmh`, `--unlock-gap-s`, `--no-unlock-display` and
-`--unlock-speed-flash` is taken; every other option is refused.
+`--unlock-speed-flash` is taken; every other option is refused. There `--unlock` also adds the
+display feedback unless `--no-unlock-display` is given (new in 2.1.0, not yet tried on a bike);
+with `--no-unlock-display` and no `--unlock-speed-flash` the file is the same as from 2.0.0.
 `--family m600|m500|m510|m560` limits the engine to one motor family (not used by the combined app).
 
 ## Building the Windows exe

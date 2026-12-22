@@ -1991,6 +1991,8 @@ def apply_unlock_nf(d, a):
                   ("limit blink on change (after each lock or unlock the speed readout shows the new limit "
                    "for about 1.5 s, %d broadcasts)" % NF_BCAST_FRAMES, flags & NF_BLINK)) if on),
                  len(block), base, o(base), o(site)))
+        print("  (new in 2.1.0 and not yet tried on a bike on this motor; --no-unlock-display without"
+              " --unlock-speed-flash leaves it out: the unlock alone, as from 2.0.0)")
 
 
 def main_nf(a, d, given):
