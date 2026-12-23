@@ -327,7 +327,7 @@ With Python 3 installed you can run the window directly: `python bafanggui.pyw`
 
 ```
 python3 bafangpatch.py STOCK.bin OUT.bin [options]
-python3 bafangpatch.py -h             # every option with its limits
+python3 bafangpatch.py -h             # explains every option
 ```
 
 For example, the key-code unlock with your own code (+ or u is one level up, - or d one
@@ -335,11 +335,11 @@ level down, at least one down; write `--unlock-code=-+...` when it starts with -
 current limit:
 
 ```
-python3 bafangpatch.py IN.bin OUT-patched.bin --unlock --unlock-code CODE --current-amps 20
+python3 bafangpatch.py IN.bin OUT-patched.bin --unlock --unlock-code ++--++-- --current-amps 20
 ```
 
-Options: `--unlock` (with `--unlock-code`, `--throttle-cap-kmh`, `--unlock-limit-kmh`,
-`--unlock-gap-s`, `--no-unlock-display`, `--unlock-speed-flash`), `--level-speed-fix` (M510 only; always on with
+Options: `--unlock` (its settings `--unlock-code`, `--throttle-cap-kmh`, `--unlock-limit-kmh`,
+`--unlock-gap-s`, `--no-unlock-display`, `--unlock-speed-flash` need it), `--level-speed-fix` (M510 only; always on with
 `--unlock` there), `--charge-steps` (3 steps, 4 on m600n),
 `--battery-derate warm|off` (warm not on m600n, m500n, m536n),
 `--low-voltage-cut R,S,B`, `--switch-on-empty V`, `--current-amps`, `--speed-cap-kmh`,

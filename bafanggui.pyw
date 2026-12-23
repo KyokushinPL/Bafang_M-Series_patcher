@@ -5,8 +5,8 @@ Open a firmware (the file picks the build), pick options, press Generate. The
 window calls the same bafangpatch.main() as the command line, so every check and
 refusal is the same. Accepted inputs: the nineteen official stock files and copies of
 them whose identification label was edited (such as the owner's custom M600 48 V
-file). On M510 only the unlock, the level speed % fix (where the build has the fault) and
-the labels are offered. On the M560 F801 1.5 and M510 FC 3.0 F803 82.4 files (new controller
+file). On M510 only the unlock, the level speed % fix (where the build has the fault), stop
+assist sooner and the labels are offered. On the M560 F801 1.5 and M510 FC 3.0 F803 82.4 files (new controller
 family, version 2.0) only the unlock, with its two display choices. Export settings saves the options to a settings file (JSON); Import settings
 loads one back. What has been tried on a bike is listed in the README.
 pixeltheme.py dresses the window in its pixel look (or the classic one, by its switch);
