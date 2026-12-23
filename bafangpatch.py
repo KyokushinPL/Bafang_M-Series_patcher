@@ -897,9 +897,9 @@ def _m_defaults(k):
 
 NF_BASE = 0x0800A7E0          # new family: the image's first byte sits at this address
 NF_NOTE = "on the M560 and M510 FC 3.0 only the unlock is available so far"
-# The unlock's command-line settings (they go with --unlock).
-NF_UNLOCK_ARGS = ("unlock", "throttle_cap_kmh", "unlock_limit_kmh", "unlock_code", "unlock_gap_s", "unlock_build",
-                  "no_unlock_display", "unlock_speed_flash")
+# The unlock on the command line: --unlock and the settings that go with it (refused without it).
+UNLOCK_ARGS = ("unlock", "throttle_cap_kmh", "unlock_limit_kmh", "unlock_code", "unlock_gap_s", "unlock_build",
+               "no_unlock_display", "unlock_speed_flash")
 
 
 def _nf(**k):
@@ -1453,7 +1453,7 @@ def identify(d):
             "label"   stock code with an edited identification label
             "modified" the build is recognised but bytes outside the label differ
             "patched" the build is recognised and already carries a patch block
-            "unknown" not one of the seven supported builds
+            "unknown" not one of the supported builds
       key, name, labels (for the first five kinds), note (custom files)."""
     d = bytes(d)
     sha = hashlib.sha256(d).hexdigest()
@@ -1995,17 +1995,23 @@ def apply_unlock_nf(d, a):
               " --unlock-speed-flash leaves it out: the unlock alone, as from 2.0.0)")
 
 
+def settings_need_unlock(a, given):
+    """Refuse an unlock setting without --unlock: alone it changes nothing, so the output would be
+    a plain copy that looks patched. given: the arguments on the command line."""
+    alone = ["--" + k.replace("_", "-") for k in given if k in UNLOCK_ARGS[1:]]
+    if alone and not a.unlock:
+        sys.exit("%s: only with --unlock" % ", ".join(alone))
+
+
 def main_nf(a, d, given):
     """The new family (M560, M510 FC 3.0): only the unlock (NF_NOTE); with no options the output
     is an exact copy of the stock input (identify() took only the official file, by sha256).
     given: the arguments on the command line (parsed with no defaults)."""
-    takes = NF_ARGS + (NF_UNLOCK_ARGS if "unlock" in ONLY else ())
+    takes = NF_ARGS + (UNLOCK_ARGS if "unlock" in ONLY else ())
     bad = ["--" + k.replace("_", "-") for k in given if k not in takes]
     if bad:
         sys.exit("%s: not available, %s" % (", ".join(bad), NF_NOTE))
-    alone = ["--" + k.replace("_", "-") for k in given if k in NF_UNLOCK_ARGS[1:]]
-    if alone and not a.unlock:
-        sys.exit("%s: only with --unlock" % ", ".join(alone))
+    settings_need_unlock(a, given)
     print("model: %s  [official stock file]" % NAME)
     was = struct.unpack_from(">H", d, CRC_AT)[0]
     if a.unlock:
@@ -2049,18 +2055,27 @@ def main(argv=None):
                     help="RISKY: motor phase-advance max angle, 0-25 (0 = off)")
     ap.add_argument("--phase-advance-amps", type=float, metavar="A",
                     help="RISKY: battery current at which the angle is full")
-    ap.add_argument("--unlock", action="store_true")
-    ap.add_argument("--throttle-cap-kmh", type=float, default=4.0)
-    ap.add_argument("--unlock-limit-kmh", type=float, default=99.0)
-    ap.add_argument("--unlock-code", default="uuuudddduuuudddd",
-                    help="4-16 short presses, at least one down: + or u = level up, - or d = level down "
-                         "(default ++++----++++----); write --unlock-code=-... when it starts with -")
-    ap.add_argument("--unlock-gap-s", type=float, default=3.0)
-    ap.add_argument("--no-unlock-display", action="store_true")
+    ap.add_argument("--unlock", action="store_true",
+                    help="key-code unlock: every switch-on starts locked, with the normal speed limit; the "
+                         "code on the + and - buttons unlocks, and locks again")
+    ap.add_argument("--throttle-cap-kmh", type=float, default=4.0, metavar="KMH",
+                    help="with --unlock: how fast the throttle works while locked, 1.0-4.0 (default 4)")
+    ap.add_argument("--unlock-limit-kmh", type=float, default=99.0, metavar="KMH",
+                    help="with --unlock: the speed limit while unlocked, above the locked throttle's, up to 300 "
+                         "(default 99)")
+    ap.add_argument("--unlock-code", default="uuuudddduuuudddd", metavar="CODE",
+                    help="with --unlock: 4-16 short presses, at least one down: + or u = level up, - or d = level "
+                         "down (default ++++----++++----); write --unlock-code=-... when it starts with -")
+    ap.add_argument("--unlock-gap-s", type=float, default=3.0, metavar="S",
+                    help="with --unlock: longest pause between two presses, 0.5-25.5 s (default 3)")
+    ap.add_argument("--no-unlock-display", action="store_true",
+                    help="with --unlock: leave out the active limit in the display's settings (Information > "
+                         "Speed Limit)")
     ap.add_argument("--unlock-speed-flash", action="store_true",
                     help="with --unlock: after each lock or unlock the display's speed readout shows "
                          "the new limit for about 1.5 s")
-    ap.add_argument("--unlock-build", metavar="DIR")
+    ap.add_argument("--unlock-build", metavar="DIR",
+                    help="with --unlock: take the unlock from DIR, a fresh build of unlock/ (unlock/README.md)")
     ap.add_argument("--stop-assist-sooner", action="store_true",
                     help="when you stop pushing the pedals, the assist fades out in 0.5 s and stops after "
                          "half a crank turn (stock: up to 2-3 s and 1-1.7 turns)")
@@ -2085,8 +2100,6 @@ def main(argv=None):
         sys.exit("--charge-steps and --battery-derate both change the charge derate; pick one")
     if a.unlock and a.speed_cap_kmh is not None:
         sys.exit("--unlock and --speed-cap-kmh both patch the speed-limit getter; pick one")
-    if a.unlock_speed_flash and not a.unlock:
-        sys.exit("--unlock-speed-flash shows the limit when the unlock code changes it; it needs --unlock")
 
     with open(a.inp, "rb") as f:
         d = bytearray(f.read())
@@ -2111,10 +2124,12 @@ def main(argv=None):
         sys.exit("this is an %s firmware (%s); use the %s app"
                  % (FAMILY_NAME[fam], MODELS[key]["NAME"], FAMILY_NAME[fam]))
     select_model(key)
-    if NF:                            # parse again with no defaults: what is left was given
-        for act in ap._actions:
-            act.default = argparse.SUPPRESS
-        return main_nf(a, d, vars(ap.parse_args(argv)))
+    for act in ap._actions:           # parse again with no defaults: what is left was given
+        act.default = argparse.SUPPRESS
+    typed = vars(ap.parse_args(argv))
+    if NF:
+        return main_nf(a, d, typed)
+    settings_need_unlock(a, typed)
     if ONLY:
         given = [o for o, on in (("--current-amps", a.current_amps is not None),
                                  ("--speed-cap-kmh", a.speed_cap_kmh is not None),
