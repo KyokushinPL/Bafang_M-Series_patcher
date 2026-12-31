@@ -11,7 +11,7 @@ M500, M600 and M510 builds and, new in version 2.0, two files of the newer contr
 (M560 and M510 FC 3.0, only the key-code unlock there so far). Open a firmware file,
 pick options, press Generate. The
 window and the command line run the same engine, so every check and refusal is the
-same in both. The window title and Help show the app's version (2.1.0).
+same in both. The window title and Help show the app's version (2.2.0).
 
 > **Tested on bikes.** On the owner's bike (M500 motor with an M600 controller, firmware
 > 46.7): a patched file flashes; with the key-code unlock, unlocking turns the throttle on
@@ -42,6 +42,9 @@ settings the opened file has: "no" means the setting is not shown for that file.
 | Pedal-assist max per level | yes | yes | yes | yes | yes | yes (9 levels) | no | no | no |
 | Start-window cap and length | yes | yes | yes | no | yes | yes (9 levels) | no | no | no |
 | Stop assist sooner | yes | yes | yes | yes | yes | yes | yes | yes | no |
+| Throttle threshold | yes | yes | yes | yes | yes | yes | yes | yes | no |
+| Throttle start strength | yes | yes | yes | yes | yes | yes | yes | yes | no |
+| Pedal assist with the throttle | yes | yes | yes | yes | yes | yes | yes | yes | no |
 | Motor phase advance | yes | no | no | yes | no | no | no | no | no |
 | Low-voltage cut | yes | yes | yes | yes | yes | yes | no | no | no |
 | Switch-on check | yes | no | yes | yes | yes | no | no | no | no |
@@ -68,8 +71,8 @@ settings the opened file has: "no" means the setting is not shown for that file.
   address for all twenty-one builds. Standard library only.
 - `emu/emulators.py` — runs the firmware's own battery, derate, pedal-assist and
   throttle code in Unicorn; `docs/img/make_charts.py` uses it for the charts.
-- `unlock/` — C source of the key-code unlock blob, its build script and the built
-  blobs. The engine already embeds the built blobs.
+- `unlock/` — source of the key-code unlock blob, the limit blink and the throttle block,
+  their build script and the built blobs. The engine already embeds the built blobs.
 - `disasm.py` — the Capstone disassembler used for the `.asm` listings.
 - `docs/m600_48v_parameters.md` — the stock M600 48 V parameters in plain numbers,
   with charts in `docs/img/` (`docs/img/make_charts.py` redraws them).
@@ -159,8 +162,9 @@ Rev_E controllers (boot 89), m510, m510_43 and m510_36 on Rev_I controllers (boo
 m510n, m510n_43 and m510n_36 on the newest ones (boot 91; 19.4 shows "FC 1.1"). 05.0 and
 01.0 are 5-level files (a 9-level display steps through their five levels in pairs). On the M510, BESST and the
 official app already set the power and speed of each level, the start, the acceleration
-and the speed limit, so the patcher changes only four things there: the **key-code
-unlock**, the **level speed % fix**, **stop assist sooner** and the **label texts**.
+and the speed limit, so the patcher changes only these there: the **key-code
+unlock**, the **level speed % fix**, **stop assist sooner**, the **throttle settings** and
+the **label texts**.
 
 - **Level speed % fix.** In the stock M510 files a level whose speed % (set in BESST) is
   below 100 stops helping altogether (the firmware divides before it multiplies). The
@@ -175,24 +179,50 @@ unlock**, the **level speed % fix**, **stop assist sooner** and the **label text
   limit is on (a level at 50 % helps up to half of it). Keep every level at 100 % or less
   for the locked bike to stop at the BESST limit.
 
-**Stop assist sooner** (every build, off by default). When you ease off but keep turning
+**Stop assist sooner** (every M500, M600 and M510 build, off by default). When you ease off but keep turning
 the cranks, the stock files fade the assist out over 2 s (M510 03.0, 16.1, 05.0 and 01.0: 0.5 s, 03.6: 3 s)
 and stop it after up to 1.5 turns (03.6: 1.7 turns, and it keeps about 5 % assist while
 the cranks turn). With this option the assist fades out in 0.5 s and stops after half a
 crank turn, and 03.6 loses its 5 % floor. The assist always stops at once when the cranks
 stop. It doesn't touch the official app's acceleration setting.
 
+**Throttle settings** (every M500, M600 and M510 build, off by default; only tried in the
+simulator so far, not on a bike). The lever sets how fast the motor tries to turn the cranks.
+While you ride, the cranks already turn, so the first part of the lever does nothing you can
+feel.
+
+- **Throttle threshold** (1.0 to 3.0 V): the voltage from the lever where the throttle
+  starts. Stock is 1.2 V (M600 46.2.yy 1.3 V, M510 1.1 V); full throttle stays at 3.8 V. Most
+  levers give 0.8 to 0.9 V released and a little over 4 V fully pressed. Keep the threshold at
+  least 0.1 V above what your released lever gives. If the lever reads above the threshold when
+  you switch the bike on, the motor gives no help at all, not even when you pedal, and the
+  display shows error 05 until the lever drops below it (the stock files do that too if you hold
+  the lever while switching on). So with too low a value the motor may stay off, or push without
+  you touching the lever.
+- **Throttle start strength** (0 to 50 %): how much the throttle gives right after the
+  threshold; from there it climbs to the same full throttle. A higher value makes the throttle
+  pull earlier while you ride. It also makes the bike jump more from a standstill, so go up in
+  small steps.
+- **Keep pedal assist on while you use the throttle:** in the stock files the lever switches
+  pedal assist off as soon as it passes the threshold, so a light press can leave you with
+  less help. With this on, the motor gives the stronger of the two. On the M500 and M600 the
+  display's boost then also works while you pedal with the throttle pressed; on the M510 the
+  throttle still switches boost off (except while locked).
+
+With the key-code unlock the throttle still only works up to the locked throttle speed while
+the bike is locked.
+
 | Key | Options | Size with unlock |
 |---|---|---|
-| m510 | unlock, level speed % fix, stop assist sooner, labels | 92,596 (482 over the official 03.2 file) |
-| m510_43 | unlock, level speed % fix, stop assist sooner, labels | 92,592 (478 over the official 03.2 file) |
-| m510_36 | unlock, level speed % fix, stop assist sooner, labels | 89,800 |
-| m510e | unlock, level speed % fix, stop assist sooner, labels | 88,712 (482 over the official 03.0 file) |
-| m510e_43 | unlock, stop assist sooner, labels | 81,724 |
-| m510e_36 | unlock, stop assist sooner, labels | 83,832 |
-| m510n | unlock, stop assist sooner, labels | 93,784 (482 over the official 03.6 file) |
-| m510n_43 | unlock, level speed % fix, stop assist sooner, labels | 93,016 |
-| m510n_36 | unlock, stop assist sooner, labels | 92,696 |
+| m510 | unlock, level speed % fix, stop assist sooner, throttle settings, labels | 92,596 (482 over the official 03.2 file) |
+| m510_43 | unlock, level speed % fix, stop assist sooner, throttle settings, labels | 92,592 (478 over the official 03.2 file) |
+| m510_36 | unlock, level speed % fix, stop assist sooner, throttle settings, labels | 89,800 |
+| m510e | unlock, level speed % fix, stop assist sooner, throttle settings, labels | 88,712 (482 over the official 03.0 file) |
+| m510e_43 | unlock, stop assist sooner, throttle settings, labels | 81,724 |
+| m510e_36 | unlock, stop assist sooner, throttle settings, labels | 83,832 |
+| m510n | unlock, stop assist sooner, throttle settings, labels | 93,784 (482 over the official 03.6 file) |
+| m510n_43 | unlock, level speed % fix, stop assist sooner, throttle settings, labels | 93,016 |
+| m510n_36 | unlock, stop assist sooner, throttle settings, labels | 92,696 |
 
 Per M500 and M600 build:
 
@@ -210,7 +240,9 @@ Per M500 and M600 build:
 | m536n | 18.5 / 20 | 29.8 / 31.8 / 34.8 (charge estimate 0 % at 32.0 V) | no (no such check) | yes (3 steps for every battery; no warm rows) | yes (3.0 s; each level keeps its max there) | no (no such stage) | 76,384 (482 over the official 36 V 55.2 file) |
 
 Both "Size with unlock" columns leave out the limit blink, which adds 64 bytes (M500 43 V
-then ends 58 bytes past the largest official image).
+then ends 58 bytes past the largest official image), and the throttle settings: a start
+strength adds 48 bytes, keeping pedal assist on with the throttle 344 (M510 364, M510 03.6 384),
+both together no more than that. The threshold adds none.
 
 The app shows only the options the opened build has; a "no" above means the option
 is not shown at all for that build. So M500 43 V has no charge-derate or
@@ -218,7 +250,8 @@ phase-advance controls, M500 48 V and 36 V have no start-window rows, M600 46.2.
 has no switch-on, warm-rows or phase-advance controls (its charge derate has a fourth
 step instead), M600 45.4 has no phase-advance controls, and M500 Rev. B has no switch-on,
 warm-rows or phase-advance controls (its per-level rows have nine fields). Every other
-option, stop assist sooner included, is on all ten M500 and M600 builds. On the M510 the battery tab is not shown and the power tab only has stop
+option, stop assist sooner and the throttle settings included, is on all ten M500 and M600
+builds. On the M510 the battery tab is not shown and the power tab only has stop
 assist sooner.
 
 On m600n the charge derate counts for every battery: above 40 % full power, 21-40 %
@@ -258,10 +291,10 @@ file onto the exe.
 1. **Open firmware...** and pick a stock file (or your label-edited copy). The status
    line says which build it is; the fields switch to that build's stock values, and
    options the build doesn't have are not shown (see [Supported firmware](#supported-firmware)).
-2. Set options on the four tabs: **Key-code unlock**, **Battery**, **Power and
-   assist**, **Labels** (on the M510 only **Key-code unlock**, with the level speed %
-   fix, **Power and assist** with only **Stop assist sooner**, and **Labels**; on the
-   M560 and M510 FC 3.0 only **Key-code unlock**). A tab
+2. Set options on the five tabs: **Key-code unlock**, **Battery**, **Power and
+   assist**, **Throttle**, **Labels** (on the M510 only **Key-code unlock**, with the level
+   speed % fix, **Power and assist** with only **Stop assist sooner**, **Throttle** and
+   **Labels**; on the M560 and M510 FC 3.0 only **Key-code unlock**). A tab
    with a change shows `*`, and the line above the buttons lists every change Generate
    will write.
    - The unlock code is written with **+** (one level up) and **-** (one level down):
@@ -273,6 +306,9 @@ file onto the exe.
      25.0 locked, 99.0 unlocked). The display may keep that number as the trip's top speed.
      The blink adds 64 bytes to the file (on the M560 and M510 FC 3.0 either choice adds
      128 bytes, both together too).
+   - **Throttle** sets where the lever starts to work, how strong that start is, and whether
+     pedal assist stays on while you use the throttle (see
+     [Supported firmware](#supported-firmware)).
    - **Labels** sets the three texts BESST shows: software version, hardware version
      and model. Each row is off and shows the opened file's text; the caption shows
      the stock text. The firmware always sends each text at its stock length (20, 18
@@ -298,7 +334,8 @@ file onto the exe.
      turned on but its values missing, changes nothing, and the app says why. Both
      buttons work once a firmware is open (the build sets the limits). A file saved
      before version 1.4.0 loads with the limit blink off, so it makes the same file as before;
-     so does an M560 or M510 FC 3.0 file saved by 2.0.0, with both display choices off.
+     so does an M560 or M510 FC 3.0 file saved by 2.0.0, with both display choices off. A file
+     saved before 2.2.0 loads with the throttle settings off.
    - **Classic look** switches the window to the plain system look, and **Pixel look**
      back. The opened file, the fields, the tab and the log stay as they are, and the
      choice is remembered (in `%APPDATA%\BafangPatcher\look.json`). On a screen too
@@ -309,9 +346,14 @@ file onto the exe.
      (it doesn't touch any Windows volume), and changing it starts the loop again. Mute
      and the step are remembered with the look. The classic look is silent.
 3. **Generate...** asks where to save, then writes the file. Phase advance asks for an
-   extra confirmation; so does the unlock on M500 48 V, M600 45.4, M500 Rev. B, the
+   extra confirmation. So does a file that grows past the largest official image we have for
+   that bootloader: with the unlock on M500 48 V, M600 45.4, M500 Rev. B, the
    M510 03.2, 02.1.0, 03.0 and 03.6 files and the M510 FC 3.0 file, and on M500 43 V with the
-   limit blink (the file grows past the largest official image we have for that bootloader).
+   limit blink or a start-window cap; on M500 Rev. B the start-window cap alone is enough.
+   **Keep pedal assist on while you use the throttle** adds 344 to 384 bytes: with the
+   unlock most M500, M600 and M510 FC 1.0 files then pass that size, without it some do. A start
+   strength adds about 50 bytes, enough on some files. With the unlock or one of these two ticked,
+   a note on its tab says so beforehand.
    Before anything else, Generate checks every ticked value
    against the engine's own limits: if any is refused, it lists them all, opens the tab
    of the first one and writes nothing. The engine checks everything again. The log
@@ -347,12 +389,15 @@ Options: `--unlock` (its settings `--unlock-code`, `--throttle-cap-kmh`, `--unlo
 m500n and m536n),
 `--start-window-max-pct M1,..,M5` and `--start-window-s S` (the ~3 s start window after
 you start or resume pedalling: a cap per level, nine values on m500n and m536n, and its
-length 0-5 s, 0 = none; M600 builds, M500 43 V and M500 Rev. B only), `--stop-assist-sooner` (every build), `--phase-advance-deg`,
+length 0-5 s, 0 = none; M600 builds, M500 43 V and M500 Rev. B only), `--stop-assist-sooner`,
+`--throttle-threshold-v V` (1.0 to 3.0 V), `--throttle-start-pct S` (0 to 50 %) and
+`--throttle-with-pedal` (every M500, M600 and M510 build), `--phase-advance-deg`,
 `--phase-advance-amps`,
 `--label-sw TEXT`, `--label-hw TEXT` and `--label-model TEXT` (the texts BESST shows: up
 to the stock text's length, shorter is padded with spaces; write `--label-sw=TEXT` when
 TEXT starts with -).
-On the M510 every option except the unlock, `--level-speed-fix`, `--stop-assist-sooner` and the
+On the M510 every option except the unlock, `--level-speed-fix`, `--stop-assist-sooner`,
+`--throttle-threshold-v`, `--throttle-start-pct`, `--throttle-with-pedal` and the
 labels is refused. On the M560 and M510 FC 3.0 only `--unlock` with `--unlock-code`,
 `--throttle-cap-kmh`, `--unlock-limit-kmh`, `--unlock-gap-s`, `--no-unlock-display` and
 `--unlock-speed-flash` is taken; every other option is refused. There `--unlock` also adds the
@@ -383,7 +428,8 @@ of a WAV's size); the app itself only loads the files.
 
 See `unlock/README.md`. Needs clang and ld.lld
 (`sh unlock/build.sh m600|m500|m500-43|m500-36|m600n|m643n|m500n|m536n|m510|m510-43|m510-36|m510e|m510e-43|m510e-36|m510n|m510n-43|m510n-36|gd560|gd510`);
-the nineteen blobs rebuild byte-identical to the copies embedded in `bafangpatch.py`.
+the nineteen blobs rebuild byte-identical to the copies embedded in `bafangpatch.py`. So do the
+blocks shared by several builds: `sh unlock/build.sh flash|throttle|nfbcast`.
 
 ## Ground rules
 

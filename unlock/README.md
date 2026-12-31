@@ -9,6 +9,7 @@ Source for `bafangpatch.py --unlock`. What has been tried on a bike is listed in
 | `link.ld` | places the blob right after the stock image (base passed per target) |
 | `build.sh` | builds `unlock*.bin` / `.sym` / `.lst` (clang + ld.lld), one per target |
 | `flash.S` | the limit blink (`--unlock-speed-flash`): one position-independent block for every build (`sh build.sh flash` builds `flash.bin`) |
+| `throttle.S` | the throttle options (`--throttle-start-pct`, `--throttle-with-pedal`): one position-independent block for every M500, M600 and M510 build (`sh build.sh throttle` builds `throttle.bin`) |
 | `nf_bcast.S` | new family: display feedback and the limit blink in one position-independent block for both builds (`sh build.sh nfbcast` builds `nf_bcast.bin`) |
 
 `bafangpatch.py` carries a copy of each built blob, so the tool runs without this
@@ -53,6 +54,19 @@ controller's speed broadcast. After each lock or unlock it hands the new limit t
 broadcast 5 times (about 1.5 s), then the real speed again. It keeps its state in the
 unlock's spare RAM byte. `bafangpatch.py` appends it after the unlock blob and fills its
 last three words for the build.
+
+The throttle options (`throttle.S`, optional; they work without the unlock too) replace a
+few calls in the function that picks throttle, boost, pedal assist or walk assist.
+`--throttle-start-pct` needs only the first 48 bytes: it reads the lever and adds the start
+strength over the first 1/16 of it. `--throttle-with-pedal` takes 344 bytes (364 on the
+M510, 384 on M510 03.6). In the original firmware the lever switches the pedal-assist branch
+off. With the block, while you pedal and press the lever, the pedal-assist branch keeps
+running, and the block moves its current cap so that the motor follows the lever: never below
+pedal assist's own cap, never above what the lever has alone. On the M510 a pressed lever
+still keeps the display's boost off. The lever alone and the pedals alone work as before. It
+keeps its state in the unlock's spare RAM. `bafangpatch.py` appends the block after the
+unlock's blocks and fills its words for the build; with the unlock on, the block calls the
+unlock's throttle functions, so the lock works as before.
 
 On the new family both display choices live in `nf_bcast.S` (128 bytes), appended right
 after the blob when either is on. It replaces the controller's call that builds its status

@@ -109,6 +109,9 @@ WHAT YOU CAN CHANGE
   the assist fades out in half a second and stops after half a crank turn. On
   the original files this takes up to 2-3 seconds and 1-1.7 turns. The assist
   always stops at once when the cranks stop.
+- Throttle: the threshold (where the lever starts to work), the start strength
+  (how much the throttle gives right after that) and keeping pedal assist on
+  while you use the throttle (see HOW THE THROTTLE SETTINGS WORK below).
 - Labels: the software version, hardware version and model names that BESST
   shows. A new name can be as long as the original name, but not longer.
 
@@ -135,6 +138,9 @@ The columns are these files:
   Pedal-assist max per level      yes  yes  yes  yes  yes  yes   -    -    -
   Start-window cap and length     yes  yes  yes   -   yes  yes   -    -    -
   Stop assist sooner              yes  yes  yes  yes  yes  yes  yes  yes   -
+  Throttle threshold              yes  yes  yes  yes  yes  yes  yes  yes   -
+  Throttle start strength         yes  yes  yes  yes  yes  yes  yes  yes   -
+  Pedal assist with the throttle  yes  yes  yes  yes  yes  yes  yes  yes   -
   Motor phase advance             yes   -    -   yes   -    -    -    -    -
   Low-voltage cut                 yes  yes  yes  yes  yes  yes   -    -    -
   Switch-on check                 yes   -   yes  yes  yes   -    -    -    -
@@ -156,9 +162,9 @@ The app does not show a setting it cannot change on the opened motor.
 
 On the M510, BESST and the official app already set most things: the power and
 speed of each level, the start, the acceleration and the speed limit. So for the
-M510 this tool changes only four things: the key-code unlock, the level speed %
-fix, "Stop assist sooner" and the names. The battery tab is not shown, and the
-power tab only has "Stop assist sooner".
+M510 this tool changes only the key-code unlock, the level speed % fix, "Stop
+assist sooner", the throttle settings and the names. The battery tab is not
+shown, and the power tab only has "Stop assist sooner".
 - Level speed % fix: in the original M510 files, a level whose speed % (set in
   BESST) is below 100 stops helping altogether. With the fix, that level helps
   up to that % of the speed limit, the same way as Bafang's own fix. The unlock
@@ -194,12 +200,37 @@ HOW THE UNLOCK WORKS
   BESST, and the settings of each level still count, locked or unlocked. The
   display's Speed Limit page can take up to 4 seconds to show the change.
 
+HOW THE THROTTLE SETTINGS WORK
+The lever sets how fast the motor tries to turn the cranks. While you ride, the
+cranks already turn, so the first part of the lever does nothing you can feel.
+- Throttle threshold: the voltage from the lever where the throttle starts. The
+  original files use 1.1 to 1.3 V, you can set 1.0 to 3.0 V. Most levers give 0.8
+  to 0.9 V released and a little over 4 V fully pressed, and full throttle comes
+  at 3.8 V. Keep the threshold at least 0.1 V above what your released lever
+  gives. If it is too low, the motor gives no help at all, not even when you
+  pedal, and the display shows error 05. Or the motor may push without you
+  touching the lever.
+- Throttle start strength: how much the throttle gives right after the
+  threshold, from 0 (original) to 50 %. A higher value makes the throttle pull
+  earlier while you ride. It also makes the bike jump more from a standstill, so
+  go up in small steps.
+- Keep pedal assist on while you use the throttle: in the original files the
+  lever switches pedal assist off as soon as it passes the threshold, so a light
+  press can leave you with less help. With this setting the motor gives the
+  stronger of the two. On the M500 and M600 the display's boost then also works
+  while you pedal with the throttle pressed. On the M510 the throttle still
+  switches boost off (except while locked).
+With the key-code unlock the throttle still only works at walking speed while
+the bike is locked. The last two settings make the file bigger. The app asks
+before it saves a file bigger than the biggest original one.
+
 BE CAREFUL
 Tested on bikes: on an M600 controller with version 46.7 the throttle, removing
 the speed limit and the key-code unlock work, and the key-code unlock works on
-the M560 and the M510 FC 3.0. Change one thing at a time. Wrong
-settings can damage the motor or the controller and can cause a crash. You use
-this tool at your own risk. Follow your local law.
+the M560 and the M510 FC 3.0. The settings on the Throttle tab have not been
+tried on a bike yet. Change one thing at a time. Wrong settings can damage the
+motor or the controller and can cause a crash. You use this tool at your own
+risk. Follow your local law.
 
 COMMAND LINE
   python3 bafangpatch.py ORIGINAL.bin NEW.bin [options]
@@ -271,6 +302,34 @@ NF_BCAST_CODE = bytes.fromhex(
 NF_BCAST_POOL = len(NF_BCAST_CODE) - 20
 NF_FEEDBACK, NF_BLINK = 1, 2
 NF_BCAST_FRAMES = 6               # 0x3201 broadcasts carrying the new limit (every 247 ms: about 1.5 s)
+# Throttle options (--throttle-start-pct, --throttle-with-pedal), built from unlock/throttle.S (sh
+# build.sh throttle): one position-independent block for every old-family build, appended after the
+# unlock's blocks (4-byte aligned) and cut where the build or the options need no more (LEVER_SYMS
+# END_START, END_PEDAL, END_M510). Entries replace calls in the ride function (HOOK_THR_ACTIVE,
+# HOOK_THR_TAPER, HOOK_PED_TAPER; M510 also HOOK_BOOST, and 03.6 HOOK_THR_SLEW and HOOK_THR_START outside
+# it); the words at POOL to POOL4 are filled per build (apply_lever). State: RAM bytes VARS + 8 to
+# VARS + 19, not used by the unlock.
+LEVER_CODE = bytes.fromhex(
+    "5448523110b50849884708494ff480729042b8bf02464a43c1f580514143090b01eb122010bd00bf0000000000000000"
+    "434600e04b4638b51d46fff7e3ff3d4cb0b120806560296c098c090742bf4ff4805161802172394a0ab1127832b9686a"
+    "3549884700280cbf20880020608138bd2060a06038bdf8b5314b98472d4c217a41b12788334a1268d2f89c200026ba42"
+    "23dc26724ce0f8b505462a4b98470646244c278807b9f8bd4ff48051264b2bb160684069984725494143090b01222846"
+    "1f4b9847224b13b1014628469847b042b8bf3046227a01212172390b28d1618863681b699d6a3ab95a6922eae272aa42"
+    "bcbf5143b1fbf5f15b69164a1268d2f88c20ba1a12f5806facbf7a43120222f388222033ab42b8bf02eae2728918b142"
+    "b8bf31462029b8bf20218142b8bf08466080f8bd00000000000000000000000000000000000000000000000000000000"
+    "00000000000000005ff82810098809b90149084700207047000000005ff83c10498909b1014908470020704700000000")
+LEVER_SYMS = {"lever_start": 0x04, "POOL": 0x28, "END_START": 0x30, "lever_active_r8": 0x30, "lever_active_r9": 0x34,
+              "lever_throttle": 0x76, "lever_pedal": 0x96, "POOL2": 0x134, "END_PEDAL": 0x158, "lever_boost": 0x158,
+              "POOL3": 0x168, "END_M510": 0x16C, "lever_alone": 0x16C, "POOL4": 0x17C}
+LEVER_MAGIC = LEVER_CODE[:4]      # "THR1"
+LEVER_START_MAX = 50.0            # --throttle-start-pct, % of full
+# The lever's voltage table (LEVER_TABLE, nine words in ADC counts: 0, low fault, high fault, start,
+# full, full - start, filter, 55, -55) is the same on every old-family build but for the start.
+# Volts on the throttle wire = counts / LEVER_PER_V (5 V reference, 0.681 divider: every stock value
+# is a round 0.1 V, truncated).
+LEVER_PER_V = 4096 * 0.681 / 5
+LEVER_LOW, LEVER_HIGH, LEVER_FULL = 223, 2566, 2119       # 0.4 V, 4.6 V (faults), 3.8 V
+LEVER_V_MIN, LEVER_V_MAX = 1.0, 3.0                       # --throttle-threshold-v
 LARGEST_OFFICIAL = 74994          # largest official image of this format (M500 15.8)
 # New-bootloader M600 (boot 93) and M500 Rev. B (boot 92): the largest official file we know for
 # each bootloader: 46.3 of 2022-10-26 (CRX10NC4818i132046.3-28-2230-boot3.0-93-20221026184223.bin,
@@ -802,11 +861,12 @@ UNLOCK_BLOB_GD510 = bytes.fromhex(
 UNLOCK_SYMS_GD510 = {'CFG': 0x802EB78, 'seq_feed': 0x802EB84, 'nf_boot': 0x802EC6E, 'nf_write': 0x802EC9C, 'nf_taper': 0x802ECEE, 'nf_arbiter': 0x802ED54, 'lv3': 0x802EDAE, 'lv5': 0x802EDB2, 'lv9': 0x802EDB8}
 
 # The options an M510 build takes (main() refuses the rest there).
-M510_ONLY = ("unlock", "level_speed_fix", "stop_sooner", "labels")
-M510_ONLY_FIXED = ("unlock", "stop_sooner", "labels")      # 03.6 and 19.4: Bafang fixed the level speed % there
+M510_ONLY = ("unlock", "level_speed_fix", "stop_sooner", "throttle", "labels")
+M510_ONLY_FIXED = ("unlock", "stop_sooner", "throttle", "labels")   # 03.6 and 19.4: Bafang fixed the level speed %
 M510_ONLY_5 = M510_ONLY_FIXED     # the 5-level builds (01.0, 05.0) have no level speed % at all
-ONLY_NOTE = ("on M510 this tool changes only the key-code unlock, the level speed % fix, stop assist "
-             "sooner and the names BESST shows; the official app sets the rest")
+ONLY_NOTE = ("on M510 this tool changes only the key-code unlock, the level speed % fix, stop assist sooner, the "
+             "throttle's threshold, start strength and pedal assist with it, and the names BESST shows; the official "
+             "app sets the rest")
 
 # What a build with ONLY set (M510) leaves out: every site of the options it refuses.
 _NOT_ON_ONLY = ("VOLT_CFG", "VOLT_RECS", "VOLT_REC_ORIG", "SOC_CFG", "SOC_BP0", "SOC_SL0", "SOC_OF0", "SOC_ORIG",
@@ -892,6 +952,10 @@ def _m_defaults(k):
     k.setdefault("NF", False)                # True: a new-family build (GD32F303 controller)
     k.setdefault("NF_BCAST", None)           # new family: the broadcaster's frame-builder call (address, stock bytes)
     k.setdefault("NF_LIMITS", None)          # new family: the speed-limit struct (+0x26 the bike's own limit)
+    for name in ("LEVER_TABLE", "LEVER_STOCK_V", "LEVER_REG", "HOOK_PED_TAPER", "LEVER_PEDAL_FN", "LEVER_PEDAL_OFF",
+                 "LEVER_CAP_FN", "LEVER_CAP_MUL", "LEVER_SOFT_FN", "LEVER_OUTPUT", "HOOK_BOOST", "HOOK_THR_SLEW",
+                 "HOOK_THR_START"):
+        k.setdefault(name, None)             # throttle options: see LEVER_SITES (old family only)
     return k
 
 
@@ -1367,6 +1431,50 @@ for _k, (_cfg, _ppr, _ms, _edges) in RUNON_SITES.items():
                       FLOOR_AT=None)
 MODELS["m510n"].update(FLOOR_AT=0x181CE, FLOOR_ORIG=bytes.fromhex("01da"), FLOOR_NEW=bytes.fromhex("01e0"))
 
+# Throttle options, every old-family build: (the lever's voltage table, its start in volts, the
+# register that holds the ride struct at HOOK_THR_ACTIVE, the pedal-assist branch's call of the speed
+# taper and its stock bytes, pedal assist's output getter, the M510 byte that switches pedal assist
+# off, the level's throttle cap and what the throttle branch multiplies it by (of 4096), the
+# throttle's soft start, the pointer to the motor output object). 0: the build has none. M510 gives
+# the throttle 100 % on every level.
+LEVER_SITES = {
+    "m600": (0x170C0, 1.2, "r9", 0x14F98, "00f002f9", 0x9A76, 0, 0xAADE, 4096, 0x157AC, 0x20001EE0),
+    "m643": (0x170C0, 1.2, "r9", 0x14F98, "00f002f9", 0x9A76, 0, 0xAADE, 4096, 0x157AC, 0x20001EE0),
+    "m636": (0x170C0, 1.2, "r9", 0x14F98, "00f002f9", 0x9A76, 0, 0xAADE, 4096, 0x157AC, 0x20001EE0),
+    "m600n": (0x16FA0, 1.3, "r9", 0x1500A, "00f003f9", 0x9B4E, 0, 0xADD6, 4096, 0x153FA, 0x20001EF8),
+    "m643n": (0x17874, 1.2, "r9", 0x15516, "00f003f9", 0x9FD2, 0, 0xD096, 4096, 0, 0x200020C8),
+    "m500": (0x17378, 1.2, "r9", 0x15250, "00f002f9", 0x9B76, 0, 0xAE46, 4096, 0x15A64, 0x20001EE0),
+    "m543": (0x17190, 1.2, "r9", 0x15178, "00f002f9", 0x9B76, 0, 0xADFE, 4096, 0x1587A, 0x20001EE0),
+    "m536": (0x17134, 1.2, "r9", 0x150B6, "00f003f9", 0x9A76, 0, 0xAADE, 0xEB8, 0, 0x20001ECC),
+    "m500n": (0x176D0, 1.2, "r9", 0x158D8, "00f002f9", 0x9E3A, 0, 0xB0C2, 4096, 0x15CB2, 0x20001F1C),
+    "m536n": (0x17704, 1.2, "r9", 0x1590C, "00f002f9", 0x9E3E, 0, 0xB0C6, 4096, 0x15CE6, 0x20001F24),
+    "m510": (0x1B658, 1.1, "r8", 0x1916C, "00f0b0f8", 0xC572, 0x2000243C, 0, 4096, 0x196CE, 0x20001CE8),
+    "m510_43": (0x1B654, 1.1, "r8", 0x19168, "00f0b0f8", 0xC572, 0x2000243C, 0, 4096, 0x196CA, 0x20001CE8),
+    "m510_36": (0x1AB6C, 1.1, "r8", 0x185E8, "00f0bcf8", 0xC572, 0x20002434, 0, 4096, 0, 0x20001CE0),
+    "m510e": (0x1A72C, 1.1, "r8", 0x185E0, "00f0b0f8", 0xC572, 0x20002430, 0, 4096, 0x18B92, 0x20001CE0),
+    "m510e_43": (0x18BE0, 1.1, "r8", 0x16778, "00f0aef8", 0xB3EE, 0x2000240C, 0, 4096, 0x17120, 0x20001CC0),
+    "m510e_36": (0x1941C, 1.1, "r8", 0x17446, "00f0a1f8", 0xBE72, 0x20002418, 0, 4096, 0x17912, 0x20001CCC),
+    "m510n": (0x1BAFC, 1.1, "r9", 0x18F24, "00f0aef8", 0xCEEE, 0x200025DD, 0, 4096, 0, 0x20001CEC),
+    "m510n_43": (0x1B7FC, 1.1, "r8", 0x190B0, "00f0b0f8", 0xC566, 0x200025D6, 0, 4096, 0x19612, 0x20001CEC),
+    "m510n_36": (0x1B6BC, 1.1, "r9", 0x1903C, "00f0aaf8", 0xCEE2, 0x200025D2, 0, 4096, 0, 0x20001CE8),
+}
+for _k, (_tab, _v, _reg, _ped, _orig, _flag, _off, _cap, _mul, _soft, _out) in LEVER_SITES.items():
+    MODELS[_k].update(LEVER_TABLE=_tab, LEVER_STOCK_V=_v, LEVER_REG=_reg, HOOK_PED_TAPER=(_ped, bytes.fromhex(_orig)),
+                      LEVER_PEDAL_FN=_flag, LEVER_PEDAL_OFF=_off, LEVER_CAP_FN=_cap, LEVER_CAP_MUL=_mul,
+                      LEVER_SOFT_FN=_soft, LEVER_OUTPUT=_out)
+# M510: where the ride function reads the speed to see if boost may run (25 km/h or more), and its stock
+# bytes. The M510's boost commands 85 % voltage, less than a strong lever, so there the lever keeps it off.
+for _k, _at, _orig in (
+        ("m510", 0x19096, "f3f71afe"), ("m510_43", 0x19092, "f3f71cfe"), ("m510_36", 0x18512, "f4f7dcfb"),
+        ("m510e", 0x1850A, "f4f7dcfb"), ("m510e_43", 0x166A0, "f4f713fe"), ("m510e_36", 0x1736C, "f4f7effc"),
+        ("m510n", 0x18E50, "f4f7f7fb"), ("m510n_43", 0x18FDA, "f3f776fe"), ("m510n_36", 0x18F66, "f4f76afb")):
+    MODELS[_k].update(HOOK_BOOST=(_at, bytes.fromhex(_orig)))
+# M510 03.6 also asks "throttle in use?" outside the ride function. The current limit rises in 1.5 s
+# with the throttle and in 0.5 s without (SLEW), and with the throttle the current limiter starts
+# fully closed when the motor starts, so the pull comes about 0.1 s later (START).
+MODELS["m510n"].update(HOOK_THR_SLEW=(0x12298, bytes.fromhex("fef7d7f8")),
+                       HOOK_THR_START=(0x12A4A, bytes.fromhex("fdf7fefc")))
+
 
 def init_units(counts):
     return (((counts * VOLT_SCALE) >> 12) * 40) >> 12
@@ -1378,6 +1486,11 @@ def volts_to_counts(v):
 
 def counts_to_volts(c):
     return c * VOLT_SCALE / 4096 / 100
+
+
+def lever_counts(v):
+    """The firmware's reading of v volts on the throttle wire, truncated like its own table."""
+    return int(v * LEVER_PER_V + 1e-9)
 
 
 # Inputs recognised by their exact sha256 beyond the seven official files. Each one
@@ -1485,9 +1598,9 @@ def identify(d):
             else:
                 info["kind"] = "modified"
             return info
-    # 2. already patched: an unlock or start-window block appended at a supported build's base
+    # 2. already patched: an unlock, throttle or start-window block appended at a supported build's base
     hits = [(key, m) for key, m in cands if len(d) > m["SIZE"]
-            and d[off(m["UNLOCK_BASE"]):off(m["UNLOCK_BASE"]) + 3] in (b"ULK", START_MAGIC[:3])]
+            and d[off(m["UNLOCK_BASE"]):off(m["UNLOCK_BASE"]) + 3] in (b"ULK", LEVER_MAGIC[:3], START_MAGIC[:3])]
     if hits:
         key, m = next(((k, mm) for k, mm in hits if cur_ok(mm)), hits[0])
         return dict(kind="patched", key=key, name=m["NAME"], labels=read_labels(d, key), note="")
@@ -1538,7 +1651,9 @@ def stock_values(key):
         labels=list(m["LABEL_STOCK"]), label_max=[n for _, n in m["LABEL_SEND"]],
         unlock_size=m["UNLOCK_BASE"] - m["IMG_BASE"] + len(m["UNLOCK_BLOB"]),
         runon_s=max(m["RUNON_STOCK"][0]) / 1000, runon_turns=max(m["RUNON_STOCK"][1]) / m["RUNON_PPR"],
-        runon_floor=m["FLOOR_AT"] is not None)
+        runon_floor=m["FLOOR_AT"] is not None,
+        throttle=m["LEVER_TABLE"] is not None, thr_volts=m["LEVER_STOCK_V"],
+        thr_volt_limits=(LEVER_V_MIN, LEVER_V_MAX), thr_start_max=LEVER_START_MAX)
 
 
 def start_cap_table(pct):
@@ -1548,18 +1663,31 @@ def start_cap_table(pct):
     return None if all(v == 4096 for v in vals) else vals
 
 
-def output_size(key, unlock=False, start_cap=False, flash=False, display=True):
+def lever_block_len(key, start=False, pedal=False):
+    """Bytes of the throttle block build `key` gets: start = a start strength above 0 %
+    (--throttle-start-pct), pedal = --throttle-with-pedal."""
+    if pedal:
+        m = MODELS[key]
+        end = LEVER_SYMS["END_M510" if m["HOOK_BOOST"] else "END_PEDAL"]
+        return len(LEVER_CODE) if m["HOOK_THR_SLEW"] else end
+    return LEVER_SYMS["END_START"] if start else 0
+
+
+def output_size(key, unlock=False, start_cap=False, flash=False, display=True, thr_start=False, thr_pedal=False):
     """Size of the patched file for build `key` (only the appended blocks change it);
     start_cap: a start-window cap table is written (see start_cap_table); flash: the unlock's
     speed-readout flash block (--unlock-speed-flash, only with the unlock); display: the unlock's
     display feedback (off: --no-unlock-display; it adds a block only on the new family, which
-    holds the feedback and the blink in one)."""
+    holds the feedback and the blink in one); thr_start, thr_pedal: see lever_block_len."""
     m = MODELS[key]
     n = m["UNLOCK_BASE"] - m["IMG_BASE"] + len(m["UNLOCK_BLOB"]) if unlock else m["SIZE"]
     if unlock and m["NF"]:
         return n + (-n % 8) + len(NF_BCAST_CODE) if display or flash else n
     if unlock and flash:
         n += -n % 4 + len(FLASH_CODE)
+    lever = lever_block_len(key, thr_start, thr_pedal)
+    if lever:
+        n += -n % 4 + lever
     return n + (-n % 4) + start_block_len(m["LEVELS"]) if start_cap else n
 
 
@@ -1679,7 +1807,7 @@ def cmp_r0_imm(n):
 
 
 def load_unlock(build_dir):
-    if not build_dir:
+    if build_dir is None:
         return UNLOCK_BLOB, UNLOCK_SYMS
     suffix = {"m600": "", "m643": "", "m636": "", "m600n": "-m600n", "m500": "-m500",
               "m536": "-m500-36", "m543": "-m500-43", "m510": "-m510", "m510_43": "-m510-43",
@@ -1822,6 +1950,63 @@ def apply_stop_sooner(d):
           "after half a crank turn (stock up to %s turn%s)%s (file 0x%X, 0x%X)"
           % (min(max(ms), SOONER_MS) / 1000, max(ms) / 1000, turns, "" if turns == "1" else "s",
              floor, down, edges))
+
+
+def apply_lever_threshold(d, v):
+    """--throttle-threshold-v: the voltage on the throttle wire where the throttle starts. The
+    lever's table gets the new start and the new span up to full throttle (3.8 V, unchanged)."""
+    if not LEVER_V_MIN <= v <= LEVER_V_MAX:
+        sys.exit("--throttle-threshold-v: need %g to %g V (stock here %g V)" % (LEVER_V_MIN, LEVER_V_MAX, LEVER_STOCK_V))
+    o, s, new = off(LEVER_TABLE), lever_counts(LEVER_STOCK_V), lever_counts(v)
+    if struct.unpack_from("<9i", d, o) != (0, LEVER_LOW, LEVER_HIGH, s, LEVER_FULL, LEVER_FULL - s, 2573, 55, -55):
+        sys.exit("throttle voltage table at 0x%X does not match stock bytes; refusing" % LEVER_TABLE)
+    struct.pack_into("<i", d, o + 0x0C, new)
+    struct.pack_into("<i", d, o + 0x14, LEVER_FULL - new)
+    print("throttle threshold: %g V on the throttle wire, %d counts at file 0x%X (stock %g V = %d); full throttle "
+          "stays at 3.8 V" % (v, new, o + 0x0C, LEVER_STOCK_V, s))
+
+
+def apply_lever(d, pct, pedal, syms):
+    """The throttle block (LEVER_CODE) after the image and the unlock's blocks. pct: the start
+    strength (0 = stock); pedal: with the pedal-assist part; syms: the unlock's symbols ({} without
+    it): the block then calls the unlock's throttle functions, which its hooks held until now."""
+    if not 0 <= pct <= LEVER_START_MAX:
+        sys.exit("--throttle-start-pct: need 0 to %g %% (stock 0)" % LEVER_START_MAX)
+    start = max(1, int(pct * 4096 / 100)) if pct else 0
+    hooks = [(HOOK_THR_ACTIVE, "thr_active", "lever_active_" + LEVER_REG if pedal else "lever_start")]
+    if pedal:
+        hooks += [(HOOK_THR_TAPER, "thr_taper", "lever_throttle"), (HOOK_PED_TAPER, None, "lever_pedal")]
+        hooks += [(h, None, name) for h, name in ((HOOK_BOOST, "lever_boost"), (HOOK_THR_SLEW, "lever_alone"),
+                                                  (HOOK_THR_START, "lever_alone")) if h]
+    now = {}                                         # what each call goes to now
+    for (addr, orig), name, entry in hooks:
+        want = thumb_branch(addr, syms[name]) if name in syms else orig
+        if d[off(addr):off(addr) + 4] != want:
+            sys.exit("throttle site 0x%X does not match stock bytes; refusing" % addr)
+        now[entry] = branch_target(addr, want) | 1
+    fn = lambda addr: addr | 1 if addr else 0
+    block = bytearray(LEVER_CODE[:lever_block_len(MODEL, True, pedal)])
+    struct.pack_into("<2I", block, LEVER_SYMS["POOL"], now[hooks[0][2]], start)
+    if pedal:
+        struct.pack_into("<9I", block, LEVER_SYMS["POOL2"], VARS_RAM + 8, fn(LEVER_PEDAL_FN), LEVER_PEDAL_OFF,
+                         now["lever_throttle"], now["lever_pedal"], fn(LEVER_CAP_FN), LEVER_CAP_MUL, fn(LEVER_SOFT_FN),
+                         LEVER_OUTPUT)
+        if HOOK_BOOST:
+            struct.pack_into("<I", block, LEVER_SYMS["POOL3"], now["lever_boost"])
+        if HOOK_THR_SLEW:
+            struct.pack_into("<I", block, LEVER_SYMS["POOL4"], now["lever_alone"])
+    d += b"\xff" * (-len(d) % 4)
+    base = FLASH_BASE + len(d)
+    d += block
+    for (addr, _), _, entry in hooks:
+        d[off(addr):off(addr) + 4] = thumb_branch(addr, base + LEVER_SYMS[entry])
+    what = []
+    if pct:
+        what.append("throttle start strength %g %%" % pct)
+    if pedal:
+        what.append("pedal assist stays on with the throttle (the motor gives the stronger of the two)")
+    print("%s: %d bytes at flash 0x%X (file 0x%X), called from file %s"
+          % ("; ".join(what), len(block), base, off(base), ", ".join("0x%X" % off(h[0][0]) for h in hooks)))
 
 
 def apply_phase_advance(d, a):
@@ -2043,6 +2228,18 @@ def main(argv=None):
     ap.add_argument("--throttle-level-pct", metavar="P1,..,P5",
                     help="throttle power cap per level, %% (nine values on M500 Rev. B, as for the "
                          "other per-level options)")
+    ap.add_argument("--throttle-threshold-v", type=float, metavar="V",
+                    help="throttle threshold: below this voltage on the throttle wire the lever does nothing, 1.0-3.0 "
+                         "(stock 1.2; M600 46.2.yy 1.3, M510 1.1); keep it above what the released lever gives, "
+                         "or the motor stays off with error 05, or pushes without the lever being touched")
+    ap.add_argument("--throttle-start-pct", type=float, metavar="S",
+                    help="throttle start strength: how much the throttle gives right after its threshold, 0-50 %% "
+                         "of full (stock 0)")
+    ap.add_argument("--throttle-with-pedal", action="store_true",
+                    help="keep pedal assist on while the throttle is used: the motor gives the stronger of "
+                         "the two (stock: the throttle switches pedal assist off). On the M500 and M600 the "
+                         "display's boost then also works with both; on the M510 the throttle still switches "
+                         "boost off (except while locked)")
     ap.add_argument("--pas-level-gain", metavar="G1,..,G5", help="assist strength per level, 1-60")
     ap.add_argument("--pas-level-max-pct", metavar="M1,..,M5", help="assist maximum per level, %%")
     ap.add_argument("--start-window-max-pct", metavar="M1,..,M5",
@@ -2096,7 +2293,7 @@ def main(argv=None):
     same = os.path.normcase(os.path.abspath(a.out)) == os.path.normcase(os.path.abspath(a.inp))
     if same or (os.path.exists(a.out) and os.path.samefile(a.out, a.inp)):
         sys.exit("output file must differ from the input file (keep the stock file)")
-    if a.charge_steps and a.battery_derate:
+    if a.charge_steps is not None and a.battery_derate:
         sys.exit("--charge-steps and --battery-derate both change the charge derate; pick one")
     if a.unlock and a.speed_cap_kmh is not None:
         sys.exit("--unlock and --speed-cap-kmh both patch the speed-limit getter; pick one")
@@ -2133,12 +2330,13 @@ def main(argv=None):
     if ONLY:
         given = [o for o, on in (("--current-amps", a.current_amps is not None),
                                  ("--speed-cap-kmh", a.speed_cap_kmh is not None),
-                                 ("--battery-derate", a.battery_derate), ("--charge-steps", a.charge_steps),
-                                 ("--low-voltage-cut", a.low_voltage_cut),
+                                 ("--battery-derate", a.battery_derate), ("--charge-steps", a.charge_steps is not None),
+                                 ("--low-voltage-cut", a.low_voltage_cut is not None),
                                  ("--switch-on-empty", a.switch_on_empty is not None),
-                                 ("--throttle-level-pct", a.throttle_level_pct),
-                                 ("--pas-level-gain", a.pas_level_gain), ("--pas-level-max-pct", a.pas_level_max_pct),
-                                 ("--start-window-max-pct", a.start_window_max_pct),
+                                 ("--throttle-level-pct", a.throttle_level_pct is not None),
+                                 ("--pas-level-gain", a.pas_level_gain is not None),
+                                 ("--pas-level-max-pct", a.pas_level_max_pct is not None),
+                                 ("--start-window-max-pct", a.start_window_max_pct is not None),
                                  ("--start-window-s", a.start_window_s is not None),
                                  ("--phase-advance-deg", a.phase_advance_deg is not None),
                                  ("--phase-advance-amps", a.phase_advance_amps is not None)) if on]
@@ -2189,7 +2387,7 @@ def main(argv=None):
         d[o:o + 4] = movw_r0(val)
         print("speed getter: returns %d (%.1f km/h) at file 0x%X" % (val, val / 10, o))
 
-    if (a.battery_derate or a.charge_steps) and not DERATE_OK:
+    if (a.battery_derate or a.charge_steps is not None) and not DERATE_OK:
         sys.exit("--battery-derate / --charge-steps: %s" % DERATE_NOTE)
 
     if a.battery_derate == "warm":
@@ -2210,7 +2408,7 @@ def main(argv=None):
         d[o:o + 2] = new
         print("battery derate: caps skipped, SOC 0 cut kept (file 0x%X)" % o)
 
-    if a.charge_steps:
+    if a.charge_steps is not None:    # an empty value ("--charge-steps=") is refused, not ignored
         ts, ps = parse_charge_steps(a.charge_steps, CHG_N, CHG_STOCK)
         for addr, orig, _ in CHG_STEP_SITES:
             if d[off(addr):off(addr) + len(orig)] != orig:
@@ -2220,7 +2418,7 @@ def main(argv=None):
         print("charge steps (%s): %s" % ("every battery" if CHG_EVERY else "no-data battery",
                                          ", ".join("%g%% from %d%%" % (p, t) for t, p in zip(ts, ps))))
 
-    if a.low_voltage_cut:
+    if a.low_voltage_cut is not None:
         try:
             r_v, s_v, b_v = (float(x) for x in a.low_voltage_cut.split(","))
         except ValueError:
@@ -2277,13 +2475,13 @@ def main(argv=None):
               % (init_thr(c), c, off(SON)))
 
     # Per-level options: a level left at its stock value keeps its stock bytes.
-    if a.throttle_level_pct:
+    if a.throttle_level_pct is not None:
         pct = level_list(a.throttle_level_pct, "--throttle-level-pct", 0, 100)
         keep = {i for i, (p, q) in enumerate(zip(pct, stock_levels(THR_STOCK))) if p == q}
         patch_levels(d, THR_LEVEL, 0, [round(p * 4096 / 100) for p in pct], "throttle level cap", keep)
         print("throttle level caps: " + ", ".join("L%d %.0f%%" % (i + 1, p) for i, p in enumerate(pct)))
 
-    if a.pas_level_gain:
+    if a.pas_level_gain is not None:
         g = level_list(a.pas_level_gain, "--pas-level-gain", 1, 60, int)
         if PAS_GAIN_SITES:            # 9 levels: each level's gain load becomes its own constant
             for addr, orig in PAS_GAIN_SITES:
@@ -2300,7 +2498,7 @@ def main(argv=None):
             d[o:o + 5] = bytes(g)
             print("assist gains: %s at file 0x%X (stock %s)" % (",".join(map(str, g)), o, GAIN_STOCK))
 
-    if a.pas_level_max_pct:
+    if a.pas_level_max_pct is not None:
         pct = level_list(a.pas_level_max_pct, "--pas-level-max-pct", 0, 100)
         vals = [int(p * 4096 / 100) for p in pct]       # truncated like stock: 35 % = 1433
         keep = {i for i, (p, q) in enumerate(zip(pct, stock_levels(PMAX_STOCK))) if p == q}
@@ -2323,7 +2521,7 @@ def main(argv=None):
     if a.phase_advance_deg is not None or a.phase_advance_amps is not None:
         apply_phase_advance(d, a)
 
-    if a.start_window_max_pct:
+    if a.start_window_max_pct is not None:
         if not START_CAP:
             sys.exit("--start-window-max-pct: %s" % START_NOTE)
         sw = level_list(a.start_window_max_pct, "--start-window-max-pct", 0, 100)
@@ -2346,10 +2544,18 @@ def main(argv=None):
     if a.stop_assist_sooner:
         apply_stop_sooner(d)
 
+    if a.throttle_threshold_v is not None:
+        apply_lever_threshold(d, a.throttle_threshold_v)
+
     if a.unlock:
         apply_unlock(d, a)
 
-    if a.start_window_max_pct:
+    if a.throttle_start_pct or a.throttle_with_pedal:
+        apply_lever(d, a.throttle_start_pct or 0, a.throttle_with_pedal, unlock_blob(a)[1] if a.unlock else {})
+    elif a.throttle_start_pct is not None:
+        print("throttle start strength: 0 % is stock; nothing changed")
+
+    if a.start_window_max_pct is not None:
         apply_start_cap(d, sw)
 
     if texts != [None] * 3:
