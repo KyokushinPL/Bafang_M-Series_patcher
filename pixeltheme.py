@@ -9,7 +9,9 @@ screens) so the pixels stay sharp. The main frame's background is a sunset scene
 eMTB on the ridge; the panels sit on it with gaps where the ground shows. The roomy tabs
 (Key-code unlock, Labels) also show a large dim eMTB at the bottom right. Text uses the
 bundled VT323 and Jersey 10 fonts (SIL Open Font License, pixel/fonts/). On a screen too
-short for the window, the header turns into a slim title line and the log gets shorter.
+short for the window, the header turns into a slim title line and the log gets shorter; what
+still doesn't fit scrolls (App.fit_view, in both looks). The scene scrolls with the panels on
+it; the rows below them (the change line, the buttons, the log) stand on plain ground.
 
 The pixel look also plays background music (pixel/music.pcmz, an original synthwave loop
 from pixel/make_music.py, packed without loss) at a low volume, with mute, quieter and louder buttons at the
@@ -251,6 +253,7 @@ class Window:
         self.header = HEADER         # art rows above the first panel: HEADER or SLIM
         self._painted = None
         self._paint_job = None
+        self.first = True            # no window shown yet
         self.classic = dict(theme=self.style.theme_use(), bg=root.cget("bg"),
                             colours={k: getattr(gui, k) for k in COLOURS},
                             fonts={n: tkfont.nametofont(n, root).configure() for n in NAMED_FONTS})
@@ -267,12 +270,15 @@ class Window:
             self._wear_classic()
         # Until the scene is drawn once it is a 1x1 placeholder, and ttk would tile that over the
         # whole window, a draw per pixel (seconds on Windows). So the first pixel window stays
-        # hidden until the scene is drawn at its size.
-        hidden = look == "pixel" and self.art["pics"]["scene"].width() < 2
+        # hidden until the scene is drawn at its size, and the first window of all until it is no
+        # higher than the screen.
+        hidden = self.first or (look == "pixel" and self.art["pics"]["scene"].width() < 2)
+        self.first = False
         if hidden:
             self.root.withdraw()
         self.app = self.gui.App(self.root)
         if look == "pixel":
+            self.app.compact = self._compact if self.header == HEADER else None     # else it is compact already
             self._dress(self.app)
             self._hud(self.app)
             if not self.settings["muted"]:     # once the window is up: a level's sound takes a moment to make
@@ -287,38 +293,34 @@ class Window:
         if self.error:
             self.app.write("Pixel look not available, classic look kept: " + self.error, "err")
         self.root.geometry("")       # fit the window to the new look
-        if look == "pixel":
-            self.fit()
+        self.app.fit_view(compact=True)
         if hidden:
             self.root.update_idletasks()
-            self.paint((self.app.winfo_reqwidth(), self.app.winfo_reqheight()))
+            if look == "pixel":
+                a = self.app
+                self.paint((a.body.winfo_reqwidth(), a.body.winfo_reqheight()),
+                           (a.winfo_reqwidth(), a.winfo_reqheight()))
             self.root.deiconify()
         return self.app
 
-    def fit(self, screen_h=None):
-        """On a screen too short for the pixel window, go compact: the slim header, text two
-        pixels smaller and a shorter log. If it is still too tall, make it as tall as the
-        screen allows (the log row shrinks)."""
-        root = self.root
-        room = (screen_h or root.winfo_screenheight()) - round(90 * self.art["s"])   # title bar, taskbar
-        root.update_idletasks()
-        if self.header == HEADER and root.winfo_reqheight() > room:
-            self.header = SLIM
-            self._wear_pixel()
-            self._space(self.app)
-            self._painted = None
-            self._paint_soon()
-            root.update_idletasks()
-        if root.winfo_reqheight() > room:
-            root.geometry("%dx%d" % (root.winfo_reqwidth(), room))
+    def _compact(self):
+        """The lower pixel window for a screen too short for the full one (App.fit_view does it):
+        the slim header, text two pixels smaller and a shorter log."""
+        self.header = SLIM
+        self._wear_pixel()
+        self._space(self.app)
+        self._painted = None
+        self._paint_soon()
 
     def _space(self, a):
         """The gaps between the panels and the log's height, full or compact."""
         z, full = self.art["z"], self.header == HEADER
         gap = (GAP if full else GAP - 1) * z
         a.path_lbl.master.grid_configure(pady=(self.header * z, gap))
-        for w in (a.nb, a.summary_lbl, a.stock_btn.master):
-            w.grid_configure(pady=(0, gap))
+        a.nb.grid_configure(pady=0)
+        for w, above in ((a.summary_lbl, gap), (a.stock_btn.master, 0)):
+            w.grid_configure(padx=6 * z, pady=(above, gap))
+        a.log.master.grid_configure(padx=6 * z)
         a.log.configure(height=4 if full else 3)
 
     def switch(self):
@@ -354,7 +356,7 @@ class Window:
     def _hud(self, a):
         """The music buttons at the right end of the tab row: mute, quieter, the level, louder."""
         z, pic = self.art["z"], self.art["pics"]
-        hud = ttk.Frame(a, style="Hud.TFrame", padding=(2 * z, 2 * z, 3 * z, 2 * z))
+        hud = ttk.Frame(a.body, style="Hud.TFrame", padding=(2 * z, 2 * z, 3 * z, 2 * z))
         a.music_btn = ttk.Button(hud, style="Icon.TButton", command=self.toggle_mute)
         a.quieter_btn = ttk.Button(hud, style="Icon.TButton", image=pic["minus"],
                                    command=lambda: self.change_volume(-1))
@@ -439,6 +441,7 @@ class Window:
             raw = tk.PhotoImage(master=self.root, file=os.path.join(ART, "bike_mark.png"))
             pics["bike_mark"] = raw.zoom(2 * z)       # the background bike is twice as coarse
             pics["scene"] = tk.PhotoImage(master=self.root, width=1, height=1)
+            pics["floor"] = tk.PhotoImage(master=self.root, width=1, height=1)
             fam = load_fonts(self.root)
             self.art = dict(z=z, s=s, pics=pics, sizes=sizes,   # named fonts, so the compact size can change them
                             body=tkfont.Font(self.root, name="PixelBody", family=fam["VT323"], size=-round(18 * s)),
@@ -502,6 +505,8 @@ class Window:
         st.configure("Strip.TLabel", background=WELL, foreground=CYAN, padding=(6 * z, 3 * z))
         st.element_create("Px.scene", "image", pic["scene"], sticky="nsew")
         st.layout("Scene.TFrame", [("Px.scene", {"sticky": "nsew"})])
+        st.element_create("Px.floor", "image", pic["floor"], sticky="nsew")
+        st.layout("Floor.TFrame", [("Px.floor", {"sticky": "nsew"})])
         st.element_create("Px.mark", "image", pic["bike_mark"], sticky="se")
         st.layout("Mark.TFrame", [("Frame.border", {"sticky": "nsew", "children": [("Px.mark", {"sticky": "se"})]})])
         # buttons (Generate is the orange accent)
@@ -554,16 +559,19 @@ class Window:
         st.configure("TNotebook.Tab", font=big, padding=(px(4), 0), foreground=SOFT, focusthickness=1)
         st.map("TNotebook.Tab", foreground=[("selected", GOLD)], expand=[("selected", (0, px(3), 0, 0))])
         st.configure("TSeparator", background="#3a3470")
-        st.configure("Vertical.TScrollbar", background="#3b3577", troughcolor=WELL, bordercolor=OUTLINE,
-                     lightcolor="#7a70d6", darkcolor="#1a1736", arrowcolor=GOLD, gripcount=0, arrowsize=px(16))
+        for way in ("Vertical", "Horizontal"):
+            st.configure(way + ".TScrollbar", background="#3b3577", troughcolor=WELL, bordercolor=OUTLINE,
+                         lightcolor="#7a70d6", darkcolor="#1a1736", arrowcolor=GOLD, gripcount=0, arrowsize=px(16))
         st.theme_use(before)
 
     def _dress(self, a):
         """Put the App's own rows on the scene as panels (only layout and colours change)."""
         z, pic, big, body = self.art["z"], self.art["pics"], "PixelBig", "PixelBody"
         top, buttons = a.path_lbl.master, a.stock_btn.master
-        warn = a.grid_slaves(row=0)[0]          # the banner (backup notice)
-        a.configure(style="Scene.TFrame", padding=(6 * z, 0, 6 * z, 6 * z))
+        warn = a.body.grid_slaves(row=0)[0]     # the banner (backup notice)
+        a.body.configure(style="Scene.TFrame", padding=(6 * z, 0))
+        a.configure(style="Floor.TFrame", padding=(0, 0, 0, 6 * z))
+        a.view.configure(bg=OUTLINE)
         for w in top.grid_slaves():             # the warning moves into the file panel
             w.grid_configure(row=int(w.grid_info()["row"]) + 1)
         warn.grid_forget()
@@ -590,7 +598,8 @@ class Window:
                              highlightthickness=0, selectcolor=FACE, padx=z)
         a.pa_warn.configure(bg=FACE, font=body)
         self._painted = None
-        a.bind("<Configure>", lambda e: self._paint_soon(), add="+")
+        for w in (a, a.body):
+            w.bind("<Configure>", lambda e: self._paint_soon(), add="+")
         self._paint_soon()
 
     # ---------- the scene behind the panels ----------
@@ -599,20 +608,28 @@ class Window:
             self.root.after_cancel(self._paint_job)
         self._paint_job = self.root.after(15, self.paint)
 
-    def paint(self, size=None):
-        """Draw the scene at the window's size (or `size`, before it is shown): ground, the sky
-        strip on top (its left part; repeated past its width), the title at the left, the eMTB
-        standing on the first panel at the right. The slim header shows the strip's lowest
-        rows and the one-line title."""
+    def paint(self, size=None, window=None):
+        """Draw the scene at the size of the part that scrolls (or `size`, before it is shown):
+        ground, the sky strip on top (its left part; repeated past its width), the title at the
+        left, the eMTB standing on the first panel at the right. The slim header shows the
+        strip's lowest rows and the one-line title. The plain ground under the rows below is
+        drawn at the window's size (or `window`)."""
         self._paint_job = None
         a = self.app
         if self.look != "pixel" or a is None or not a.winfo_exists():
             return
-        w, h = size or (a.winfo_width(), a.winfo_height())
-        if (w, h) == self._painted or w < 2 or h < 2:
+        w, h = size or (a.body.winfo_width(), a.body.winfo_height())
+        W, H = window or (a.winfo_width(), a.winfo_height())
+        if min(w, h, W, H) < 2:
             return
         z, pic = self.art["z"], self.art["pics"]
-        scene, call = pic["scene"], self.root.tk.call
+        scene, floor, call = pic["scene"], pic["floor"], self.root.tk.call
+        if (W, H) != (floor.width(), floor.height()):
+            floor.configure(width=W, height=H)
+            call(floor, "copy", pic["ground"], "-to", 0, 0, W, H)
+            a.configure(style="Floor.TFrame")      # ttk redraws an image element only when told
+        if (w, h) == self._painted:
+            return
         scene.blank()
         scene.configure(width=w, height=h)
         sky, bike, cut = pic["scene_sky"], pic["bike"], (HEADER - self.header) * z
@@ -625,4 +642,4 @@ class Window:
         else:
             call(scene, "copy", pic["title_small"], "-to", 5 * z, 4 * z)
         self._painted = (w, h)
-        a.configure(style="Scene.TFrame")      # ttk redraws an image element only when told
+        a.body.configure(style="Scene.TFrame")
