@@ -6,7 +6,7 @@ window calls the same bafangpatch.main() as the command line, so every check and
 refusal is the same. Accepted inputs: the nineteen official stock files and copies of
 them whose identification label was edited (such as the owner's custom M600 48 V
 file). On M510 only the unlock, the level speed % fix (where the build has the fault), stop
-assist sooner and the labels are offered. On the M560 F801 1.5 and M510 FC 3.0 F803 82.4 files (new controller
+assist sooner, the throttle tab and the labels are offered. On the M560 F801 1.5 and M510 FC 3.0 F803 82.4 files (new controller
 family, version 2.0) only the unlock, with its two display choices. Export settings saves the options to a settings file (JSON); Import settings
 loads one back. What has been tried on a bike is listed in the README.
 pixeltheme.py dresses the window in its pixel look (or the classic one, by its switch);
@@ -30,7 +30,7 @@ import bafangpatch as pt
 import pixeltheme
 
 APP_TITLE = "Bafang M500 / M600 / M510 / M560 firmware patcher"
-APP_VERSION = "2.1.0"                    # shown in the window title and Help; the release tag is v + this
+APP_VERSION = "2.2.0"                    # shown in the window title and Help; the release tag is v + this
 RED, GREEN, GREY, AMBER = "#b00020", "#1b7a1b", "#555", "#b06000"
 CODE_DEFAULT = "++++----++++----"          # the engine's default uuuudddduuuudddd
 CODE_KEYS = "+-\u2212\u2013\u2014"         # + and -, and the minus sign and dashes some keyboards give
@@ -56,7 +56,7 @@ Rule = collections.namedtuple("Rule", "kind lo hi dec unit", defaults=(0, ""))
 M510_HIDDEN_TABS = (1,)
 # New family (M560, M510 FC 3.0): only the unlock so far (with display feedback and the limit
 # blink), so only the first tab shows (with a note).
-NF_HIDDEN_TABS = (1, 2, 3)
+NF_HIDDEN_TABS = (1, 2, 3, 4)
 NF_OPTIONS = {"unlock", "fb", "flash"}
 FIELD_INFO = dict(
     code=("Unlock code", 0), thr_cap=("Locked throttle speed", 0), ulim=("Unlocked speed limit", 0),
@@ -68,7 +68,8 @@ FIELD_INFO = dict(
     lv_b=("Low-voltage cut, back on", 1), son_v=("Switch-on voltage", 1),
     amps_v=("Battery current limit", 2), spd_v=("Fixed speed limit", 2), swl_v=("Start-window length", 2),
     pa_deg=("Phase advance angle", 2), pa_amps=("Phase advance current", 2),
-    lab_sw_v=("Software version text", 3), lab_hw_v=("Hardware version text", 3), lab_md_v=("Model text", 3))
+    thr_min_v=("Throttle threshold", 3), thr_start_v=("Throttle start strength", 3),
+    lab_sw_v=("Software version text", 4), lab_hw_v=("Hardware version text", 4), lab_md_v=("Model text", 4))
 FIELD_INFO.update({"%s%d" % (base, i): ("%s, level %d" % (name, i), 2)
                    for _, base, _, name in LEVEL_ROWS for i in range(1, MAX_LEVELS + 1)})
 
@@ -122,8 +123,9 @@ def split_levels(values):
 # on/off (the charge derate's choice) and, for each option that is on, the values it uses.
 # Values stay text, as typed (a decimal comma too). Loading starts from the opened build's stock
 # fields, so an option a file leaves out is off; an option that is on must carry all its values.
-SETTINGS_FORMAT, SETTINGS_VERSION = "bafang-patcher-settings", 3   # 2 adds "flash" to the unlock; 3: "fb" and
-#                                                                  # "flash" count on the new family too
+SETTINGS_FORMAT, SETTINGS_VERSION = "bafang-patcher-settings", 4   # 2 adds "flash" to the unlock; 3: "fb" and
+#                                                                  # "flash" count on the new family too; 4 adds
+#                                                                  # the throttle options (off in older files)
 SETTINGS_MAX_BYTES = 64 * 1024           # a real settings file is about 1 KB
 SETTINGS_MAX_TEXT = 64                   # the longest value a field takes is 22 characters
 DERATE_CHOICES = ("stock", "steps", "warm", "off")
@@ -145,6 +147,9 @@ SETTINGS_OPTIONS = (
     ("swl", True, ("swl_v",), "start-window length"),
     ("sooner", True, (), "stop assist sooner"),
     ("pa", True, ("pa_deg", "pa_amps"), "phase advance"),
+    ("thr_min", True, ("thr_min_v",), "throttle threshold"),
+    ("thr_start", True, ("thr_start_v",), "throttle start strength"),
+    ("thr_pedal", True, (), "pedal assist with the throttle"),
 ) + tuple((flag, True, (val,), words) for (flag, val, _), words in zip(
     LABEL_ROWS, ("software version text", "hardware version text", "model text")))
 
@@ -155,8 +160,10 @@ class SettingsError(ValueError):
 
 # What an M510 build offers (bafangpatch refuses the rest there): the unlock with its two display
 # choices, the level speed % fix (not on 03.6 and 19.4, where Bafang fixed it, nor on the 5-level
-# 05.0 and 01.0, which have no level speed %), stop assist sooner and the three label texts.
-M510_OPTIONS = {"unlock", "fb", "flash", "spdfix", "sooner", "lab_sw", "lab_hw", "lab_md"}
+# 05.0 and 01.0, which have no level speed %), stop assist sooner, the throttle tab and the three
+# label texts.
+M510_OPTIONS = {"unlock", "fb", "flash", "spdfix", "sooner", "thr_min", "thr_start", "thr_pedal", "lab_sw", "lab_hw",
+                "lab_md"}
 
 
 def option_available(key, opt):
@@ -327,7 +334,8 @@ def field_rules(key):
              lv_b=Rule("num", rl + 1.0, bh, 2, "V"), son_v=Rule("num", snl, snh, 2, "V"),
              amps_v=Rule("num", 5.0, s["current_max"] or 5.0, 2, "A"), spd_v=Rule("num", 0.1, 300.0, 1, "km/h"),
              swl_v=Rule("num", 0, pt.START_WIN_MAX_S, 1, "s"),
-             pa_deg=Rule("num", 0, 25, 0, "deg"), pa_amps=Rule("num", 1.0, 60.0, 2, "A"))
+             pa_deg=Rule("num", 0, 25, 0, "deg"), pa_amps=Rule("num", 1.0, 60.0, 2, "A"),
+             thr_min_v=Rule("num", *s["thr_volt_limits"], 2, "V"), thr_start_v=Rule("num", 0, s["thr_start_max"], 1, "%"))
     for i in "1234":
         r["t" + i] = Rule("num", 1, 99, 0, "%")
         r["p" + i] = Rule("num", 0, 100, 1, "%")
@@ -411,6 +419,7 @@ def stock_fields(key, labels=None):
         thr_lvl=False, gain=False, pmax=False, sw=False,
         swl=False, swl_v=fmt(s["start_s"] if s["start_s"] is not None else 0.0), sooner=False,
         pa=False, pa_deg=str(s["pa_deg"]), pa_amps=fmt(s["pa_amps"]),
+        thr_min=False, thr_min_v=fmt(s["thr_volts"]), thr_start=False, thr_start_v="0", thr_pedal=False,
         lab_sw=False, lab_sw_v=lab[0], lab_hw=False, lab_hw_v=lab[1], lab_md=False, lab_md_v=lab[2])
     for (_, base, _, _), stock in zip(LEVEL_ROWS, (s["thr_levels"], s["pas_gain"], s["pas_max"], s["start_cap"])):
         vals = stock.split(",")      # a 5-level build's levels 6-9 stay empty (not shown, not used)
@@ -643,6 +652,39 @@ class App(ttk.Frame):
         self.pa_amps_hint.pack(side="left")
         self.pa_warn = tk.Label(a, fg=RED, justify="left", wraplength=780, text=self.PA_RISK)
         self.pa_warn.grid(row=pr + 2, column=0, columnspan=11, sticky="w")
+
+        # Throttle: on every M500, M600 and M510 build
+        t = ttk.Frame(self.nb, padding=10)
+        self.nb.add(t, text=self.TABS[3])
+        t.columnconfigure(2, weight=1)
+
+        def hint(r, text):
+            ttk.Label(t, text=text, foreground=GREY, wraplength=760).grid(
+                row=r, column=0, columnspan=3, sticky="w", padx=(22, 0), pady=(0, 8))
+
+        for r, (flag, val) in ((0, ("thr_min", "thr_min_v")), (2, ("thr_start", "thr_start_v"))):
+            self.row_lbl[flag] = self._check(t, flag, "")
+            self.row_lbl[flag].grid(row=r, column=0, sticky="w")
+            self.row_entry[flag] = self._entry(t, val, 8)
+            self.row_entry[flag].grid(row=r, column=1, sticky="w", padx=6)
+        self.row_lbl["thr_min"].configure(text="Throttle threshold (V, 1.0-3.0)")
+        hint(1, "The voltage from the lever where the throttle starts; below it the lever does nothing. Most levers "
+                "give 0.8 to 0.9 V released and a little over 4 V fully pressed, and full throttle comes at 3.8 V. "
+                "Keep the threshold at least 0.1 V above what your released lever gives. If it is too low, the motor "
+                "gives no help at all (error 05 on the display), or it may push without you touching the lever.")
+        self.row_lbl["thr_start"].configure(text="Throttle start strength (%%, 0-%g, stock 0)" % pt.LEVER_START_MAX)
+        hint(3, "How much the throttle gives right after the threshold. The lever sets how fast the motor tries to "
+                "turn the cranks, so while you ride its first part does nothing you can feel. A start strength "
+                "makes it pull earlier. It also makes the bike jump more from a standstill, so go up in small steps.")
+        self._check(t, "thr_pedal", "Keep pedal assist on while you use the throttle").grid(
+            row=4, column=0, columnspan=3, sticky="w")
+        hint(5, "In the original firmware the lever switches pedal assist off as soon as it passes the threshold, so "
+                "a light press can leave you with less help. With this on, the motor gives the stronger of the two. "
+                "On the M500 and M600 the display's boost then also works while you pedal with the throttle pressed; "
+                "on the M510 the throttle still switches boost off (except while locked).")
+        self.thr_size_lbl = ttk.Label(t, text="", foreground=AMBER, wraplength=760)
+        self.thr_size_lbl.grid(row=6, column=0, columnspan=3, sticky="w")
+
         # What each build-dependent option shows; a build without the option shows none of it
         # (owner, 2026-12-18: options a build lacks are not shown at all, not greyed out)
         # The warm-rows choice and the fourth step have their own rules ("warm", "step4"); a build
@@ -693,7 +735,7 @@ class App(ttk.Frame):
 
         # Label texts (what BESST shows)
         lt = ttk.Frame(self.nb, padding=10)
-        self.nb.add(lt, text=self.TABS[3])
+        self.nb.add(lt, text=self.TABS[4])
         ttk.Label(lt, text="Texts BESST shows for the motor. Nothing else in the firmware uses them.",
                   foreground=GREY).grid(row=0, column=0, columnspan=3, sticky="w", pady=(0, 4))
         self.lab_hint = {}
@@ -738,7 +780,7 @@ class App(ttk.Frame):
         self.log.tag_configure("err", foreground=RED)
         self.log.tag_configure("ok", foreground=GREEN)
 
-    TABS = ("Key-code unlock", "Battery", "Power and assist", "Labels")
+    TABS = ("Key-code unlock", "Battery", "Power and assist", "Throttle", "Labels")
     # option -> (words for the summary, tab index)
     OPT_INFO = {"--unlock": ("key-code unlock", 0), "--unlock-speed-flash": ("limit blink", 0),
                 "--level-speed-fix": ("level speed % fix", 0),
@@ -750,8 +792,11 @@ class App(ttk.Frame):
                 "--start-window-max-pct": ("start-window cap", 2), "--start-window-s": ("start-window length", 2),
                 "--stop-assist-sooner": ("stop assist sooner", 2),
                 "--phase-advance-deg": ("PHASE ADVANCE (risky)", 2),
-                "--label-sw": ("software version text", 3), "--label-hw": ("hardware version text", 3),
-                "--label-model": ("model text", 3)}
+                "--throttle-threshold-v": ("throttle threshold", 3),
+                "--throttle-start-pct": ("throttle start strength", 3),
+                "--throttle-with-pedal": ("pedal assist with the throttle", 3),
+                "--label-sw": ("software version text", 4), "--label-hw": ("hardware version text", 4),
+                "--label-model": ("model text", 4)}
     LABEL_NOTE = ("The firmware always sends each text at its stock length, so a field takes up to that many "
                   "plain ASCII characters and shorter text is padded with spaces. Off keeps the opened file's "
                   "text. The serial number and customer number are not in the firmware file. BESST may look "
@@ -767,7 +812,7 @@ class App(ttk.Frame):
         self.v["fb"].trace_add("write", lambda *a: self.update_size_note())        # so does feedback (new family)
         self.v["unlock"].trace_add("write", lambda *a: self.update_spdfix())
         self.v["sw"].trace_add("write", lambda *a: self.sw_ticked())
-        for k in all_levels("sw_v"):
+        for k in all_levels("sw_v") + ["thr_start", "thr_start_v", "thr_pedal"]:   # the throttle block adds bytes
             self.v[k].trace_add("write", lambda *a: self.update_size_note())
         for flag, val, _ in LABEL_ROWS:
             for k in (flag, val):
@@ -880,6 +925,7 @@ class App(ttk.Frame):
             f.append("swl_v")
         if m["PA_OK"] and on("pa"):
             f += ["pa_deg", "pa_amps"]
+        f += [flag + "_v" for flag in ("thr_min", "thr_start") if have(flag) and on(flag)]
         return f + [val for flag, val, _ in LABEL_ROWS if on(flag)]
 
     def problems(self):
@@ -999,39 +1045,48 @@ class App(ttk.Frame):
                     self.v[k].set(self.v[src].get())
         self.update_size_note()
 
+    def added_blocks(self, opts):
+        """What the options add to the file, as pt.output_size takes it."""
+        def arg(opt):
+            return opts[opts.index(opt) + 1] if opt in opts else None
+        cap = arg("--start-window-max-pct")
+        try:
+            cap = cap is not None and pt.start_cap_table([float(x) for x in cap.split(",")]) is not None
+        except (ValueError, OverflowError):            # not a number, or inf: the patcher refuses it
+            cap = True                                 # (100 % everywhere writes nothing)
+        try:
+            start = float(arg("--throttle-start-pct") or 0) != 0    # 0 is stock and writes nothing
+        except ValueError:
+            start = True
+        return dict(unlock="--unlock" in opts, start_cap=cap, flash="--unlock-speed-flash" in opts,
+                    display="--no-unlock-display" not in opts, thr_start=start,
+                    thr_pedal="--throttle-with-pedal" in opts)
+
     def out_size(self, opts=None):
         """Size of the file Generate would write, from the options (or the fields)."""
-        if opts is None:
-            opts = self.options()
-        cap = "--start-window-max-pct" in opts
-        if cap:
-            try:
-                pct = [float(x) for x in opts[opts.index("--start-window-max-pct") + 1].split(",")]
-                cap = pt.start_cap_table(pct) is not None   # 100 % everywhere writes nothing
-            except (ValueError, OverflowError):            # not a number, or inf: the patcher refuses it
-                pass
-        return pt.output_size(self.key, "--unlock" in opts, cap, "--unlock-speed-flash" in opts,
-                              "--no-unlock-display" not in opts)
+        return pt.output_size(self.key, **self.added_blocks(self.options() if opts is None else opts))
 
     def update_size_note(self):
-        text = ""
-        if self.key and self.v["unlock"].get():
-            opts = self.options()
-            size = self.out_size(opts)
-            ref = pt.MODELS[self.key]["SIZE_REF"]
-            if size > ref:
-                blink = "--unlock-speed-flash" in opts
-                fb = "--no-unlock-display" not in opts
+        """The note on a file past the largest official one: on the first tab with the unlock ticked,
+        on the throttle tab with a throttle option that adds bytes."""
+        text, add = "", {}
+        if self.key:
+            m, add = pt.MODELS[self.key], self.added_blocks(self.options())
+            size = pt.output_size(self.key, **add)
+            if size > m["SIZE_REF"]:
                 # the new family keeps display feedback in a block of its own (the old family in the unlock)
-                parts = ["the unlock"] + ["display feedback"] * (fb and pt.MODELS[self.key]["NF"]) \
-                    + ["the limit blink"] * blink
-                if size != pt.output_size(self.key, True, False, blink, fb):
-                    parts.append("the start-window cap")
+                parts = [words for words, on in (
+                    ("the unlock", add["unlock"]),
+                    ("display feedback", add["unlock"] and add["display"] and m["NF"]),
+                    ("the limit blink", add["unlock"] and add["flash"]),
+                    ("the throttle settings", add["thr_start"] or add["thr_pedal"]),
+                    ("the start-window cap", add["start_cap"])) if on]
                 text = ("With %s this file is %d bytes, %d more than %s "
                         "(%d); the bootloader might refuse a file this big."
                         % (", ".join(parts[:-1]) + " and " + parts[-1] if len(parts) > 1 else parts[0],
-                           size, size - ref, pt.MODELS[self.key]["SIZE_WHAT"], ref))
-        self.size_lbl.configure(text=text)
+                           size, size - m["SIZE_REF"], m["SIZE_WHAT"], m["SIZE_REF"]))
+        self.size_lbl.configure(text=text if add.get("unlock") else "")
+        self.thr_size_lbl.configure(text=text if add.get("thr_start") or add.get("thr_pedal") else "")
 
     def apply_fields(self, values, exact=False):
         """Set fields; a per-level row may be given as one text (see split_levels). The values go in
@@ -1058,7 +1113,10 @@ class App(ttk.Frame):
     def refresh_texts(self):
         s = pt.stock_values(self.key)
         self.refresh_sooner_hint(s)
-        if s["only"] is not None:        # M510: only the label rows and stop assist sooner are shown of these
+        if s["throttle"]:
+            self.row_lbl["thr_min"].configure(text="Throttle threshold (V, %.1f-%.1f, stock %.1f)"
+                                                   % (s["thr_volt_limits"] + (s["thr_volts"],)))
+        if s["only"] is not None:        # M510: only the texts above and the label rows are shown of these
             self.refresh_label_texts(s)
             return
         self.row_lbl["amps"].configure(text="Battery current limit (A, 5-%g, stock %.1f)" % (s["current_max"], s["current"]))
@@ -1321,6 +1379,11 @@ class App(ttk.Frame):
                 same = False
             if not same:                 # the stock current is a mov.w; rewrite it only when it changes
                 o += ["--phase-advance-amps", n("pa_amps")]
+        for flag, opt in (("thr_min", "--throttle-threshold-v"), ("thr_start", "--throttle-start-pct")):
+            if have(flag) and self.v[flag].get():
+                o += [opt, n(flag + "_v")]
+        if have("thr_pedal") and self.v["thr_pedal"].get():
+            o.append("--throttle-with-pedal")
         for flag, val, opt in LABEL_ROWS:    # "=" keeps a text that starts with - a value
             if self.v[flag].get():
                 o.append(opt + "=" + self.v[val].get().rstrip())

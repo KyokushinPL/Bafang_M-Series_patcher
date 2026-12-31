@@ -16,9 +16,10 @@ and capacity fields 0x10 further on, filters rising voltages in its charge table
 (cleared before each call here) and starts its no-data estimate from a value that
 the startup code copies to RAM (set here). On the M510 (FC 1.0) builds only the label
 replies, the speed taper (the level speed % fix; on the 5-level 05.0 and 01.0 a taper with no
-level speed %) and the assist run-on tables are emulated: the patcher changes nothing else there. The test suite (tests/run_all.py, kept in the private
-experimental repo) checks every emulator against the stock values stored in each
-image before it trusts it for patched images.
+level speed %) and the assist run-on tables are emulated: with the unlock and the throttle
+options, which this file doesn't cover, these are all the patcher changes there. Our tests
+check every emulator against the stock values stored in each image before they trust it for
+patched images.
 
 Load this file by path (importlib), never by putting its folder on sys.path.
 """
