@@ -24,7 +24,7 @@ import sys
 import tempfile
 import time
 import tkinter as tk
-from tkinter import filedialog, messagebox, ttk
+from tkinter import filedialog, font as tkfont, messagebox, ttk
 
 import bafangpatch as pt
 import pixeltheme
@@ -428,6 +428,8 @@ def stock_fields(key, labels=None):
 
 
 class App(ttk.Frame):
+    screen_h = None                      # the screen's height, when not the real one (tests)
+
     def __init__(self, root):
         super().__init__(root, padding=10)
         self.root = root
@@ -435,6 +437,12 @@ class App(ttk.Frame):
         self.key = None
         self.labels = None               # the opened file's label texts
         self._rules = {}                 # build -> field_rules(build)
+        self.compact = lambda: self.log.configure(height=3)     # done once if the screen is too low for the
+        #                                                       # window (fit_view); the pixel look has its own
+        self._fit_job = None
+        self._sizes = {}                 # widget -> its size at the last <Configure>
+        self._row_min = 0                # the height row 0 is held at (fit_view)
+        self._asked = 0, 0               # the width and height asked for last, of a window that shows
         self.v = {}
         for k, val in stock_fields("m600").items():
             self.v[k] = tk.BooleanVar(value=val) if isinstance(val, bool) else tk.StringVar(value=val)
@@ -445,6 +453,143 @@ class App(ttk.Frame):
         root.columnconfigure(0, weight=1)
         root.rowconfigure(0, weight=1)
         self._set_enabled(False)
+        for w in (self, self.body, self.summary_lbl):       # the window's size, or what is in it, changed
+            w.bind("<Configure>", self._sized, add="+")
+        # On the window, so these get its widgets' events too. The Tab key can move to a field that is out of
+        # sight. (Not on <FocusIn>: a click would then move what is under the pointer, and be lost.)
+        for ev in ("<<NextWindow>>", "<<PrevWindow>>"):
+            root.bind(ev, lambda e: root.after_idle(lambda: self.see(root.focus_lastfor())))
+        for ev in ("<MouseWheel>", "<Button-4>", "<Button-5>"):     # the last two: the wheel on Linux
+            root.bind(ev, self._wheel)
+
+    # ---------- a window too small for its content ----------
+    def _px(self, n):
+        """`n` pixels at 100 % screen scaling, at the scaling in use."""
+        return round(n * max(1.0, self.winfo_fpixels("1i") / 96))
+
+    def room(self):
+        """The highest the window may get: the screen less the title bar and the taskbar."""
+        return (self.screen_h or self.winfo_screenheight()) - self._px(90)
+
+    def _rest(self):
+        """The height of all that never scrolls: the change line, the buttons and the log."""
+        return self.winfo_reqheight() - max(self.pane.winfo_reqheight(), self._row_min)
+
+    def _over(self, w, h):
+        """Whether the body needs the side bar and the bottom bar in a pane of `w` x `h`."""
+        body_w, body_h = self.body.winfo_reqwidth(), self.body.winfo_reqheight()
+        tall = body_h > h - (body_w > w) * self.xbar.winfo_reqheight()
+        return tall, body_w > w - tall * self.bar.winfo_reqwidth()
+
+    def _bars(self, w, h):
+        """Lay out a pane of `w` x `h`: the scroll bars it needs, and the body as wide as the rest."""
+        tall, wide = self._over(w, h)
+        for bar, on in ((self.bar, tall), (self.xbar, wide)):
+            bar.grid() if on else bar.grid_remove()
+        width = max(self.body.winfo_reqwidth(), w - tall * self.bar.winfo_reqwidth())
+        self.view.itemconfigure(self._body_item, width=width)
+        self.view.configure(scrollregion=(0, 0, width, self.body.winfo_reqheight()))
+
+    def _sized(self, ev):
+        if self._sizes.get(ev.widget) != (ev.width, ev.height):      # scrolling only moves the body
+            self._sizes[ev.widget] = ev.width, ev.height
+            self._fit_soon()
+
+    def _fit_soon(self):
+        if not self._fit_job:
+            self._fit_job = self.root.after_idle(self.fit_view)
+
+    def fit_view(self, compact=False):
+        """Fit the window to its content, but never make it larger than the screen: what doesn't
+        fit of the warning, the file and the tabs scrolls (with scroll bars), and the change line,
+        the buttons and the log stay in sight below. A window the rider made higher shows more of
+        the tabs first; only the height left over goes to the log. With `compact` (a new window, a
+        file opened) a window that doesn't fit is first made lower, for good (self.compact)."""
+        root, body = self.root, self.body
+        if not self.winfo_exists():
+            return
+        self._fit_job = self._fit_job or True      # the changes made here don't call it again
+        self.update_idletasks()
+        most = self.winfo_screenwidth() - self._px(20)           # the window's width, less its frame
+        pad = 2 * int(str(self.tk.splitlist(self.cget("padding"))[0]))
+        if compact:
+            root.minsize(min(860, most), min(560, self.room()))
+            self.summary_lbl.configure(wraplength=min(820, most - self._px(60)))
+            self.update_idletasks()
+            if self.winfo_reqwidth() > most:                    # the buttons alone are too wide
+                self.import_btn.configure(text="Import...")
+                self.export_btn.configure(text="Export...")
+                root.maxsize(most, root.maxsize()[1])
+            if self.compact and self._over(most - pad, self.room() - self._rest())[0]:
+                self.compact()
+                self.compact = None
+                self.update_idletasks()
+        rest = self._rest()
+        most_h = max(self.room() - rest, self._px(60))
+        tall, wide = self._over(most - pad, most_h)
+        ask = min(most_h, body.winfo_reqheight() + wide * self.xbar.winfo_reqheight())
+        if tall:
+            self._row_min = 0                       # it no longer all fits: let the window shrink
+            self.rowconfigure(0, minsize=0)
+        ask_w = min(most - pad, body.winfo_reqwidth() + tall * self.bar.winfo_reqwidth())
+        self.pane.configure(width=ask_w, height=ask)
+        self.update_idletasks()
+        shown = root.winfo_ismapped()
+        if shown:                                   # what the window really has: the rider may have sized it
+            have_w, have_h = root.winfo_width() - pad, root.winfo_height() - rest
+        else:
+            have_w, have_h = ask_w, ask
+        tall, wide = self._over(have_w, have_h)
+        need = body.winfo_reqheight() + wide * self.xbar.winfo_reqheight()
+        self._row_min = 0 if tall else need         # all in sight: the log gets the height left over
+        self.rowconfigure(0, weight=1 if tall else 0, minsize=self._row_min)
+        self.rowconfigure(3, weight=0 if tall else 1)
+        self._bars(have_w, have_h if tall else need)
+        if shown:
+            self._keep_on_screen(ask_w > self._asked[0], rest + ask > self._asked[1])
+        self._asked = (ask_w, rest + ask) if shown else (0, 0)
+        self._fit_job = None
+
+    def _keep_on_screen(self, wider, higher):
+        """Move the window left if it got wider and is past the right edge of the (main) screen, and
+        up if it got higher and is past the bottom. A width or height the rider set moves nothing."""
+        root, screen_w = self.root, self.winfo_screenwidth()
+        self.update_idletasks()
+        x, y, w, h = root.winfo_x(), root.winfo_y(), root.winfo_width(), root.winfo_height()
+        left, top = x, y
+        if wider and w in (root.winfo_reqwidth(), root.maxsize()[0]):
+            left = min(x, max(0, screen_w - self._px(20) - w))
+        if higher and h == root.winfo_reqheight():
+            top = min(y, max(0, self.room() - h))
+        if ((left, top) != (x, y) and 0 <= x + w // 2 < screen_w
+                and y < (self.screen_h or root.winfo_screenheight())):
+            root.geometry("+%d+%d" % (left, top))
+
+    def scroll_by(self, px, across=0):
+        """Scroll the part that scrolls `px` pixels down and `across` to the right (back if negative)."""
+        view, body = self.view, self.body
+        view.yview_moveto((view.canvasy(0) + px) / body.winfo_reqheight())
+        view.xview_moveto((view.canvasx(0) + across) / max(body.winfo_reqwidth(), view.winfo_width()))
+
+    def see(self, w):
+        """Scroll widget `w` into sight, if it is in the part that scrolls."""
+        if not str(w).startswith(str(self.body) + "."):
+            return
+        self.update_idletasks()
+
+        def move(at, size, room):                   # `at`: from the view's edge
+            if at < 0:
+                return at - 8
+            return min(at, max(0, at + size - room + 8)) if at + size > room else 0
+        self.scroll_by(move(w.winfo_rooty() - self.view.winfo_rooty(), w.winfo_height(), self.view.winfo_height()),
+                       move(w.winfo_rootx() - self.view.winfo_rootx(), w.winfo_width(), self.view.winfo_width()))
+
+    def _wheel(self, ev):
+        w = str(ev.widget)
+        if w in (str(self.bar), str(self.xbar)) or w.startswith(str(self.log.master)):
+            return                       # these scroll by themselves
+        px = -self._px(60) * ({4: 1, 5: -1}.get(ev.num) or ev.delta / 120)
+        self.scroll_by(*((0, px) if ev.state & 1 else (px,)))        # with Shift: sideways
 
     # ---------- layout ----------
     def _entry(self, parent, key, width=6):
@@ -470,14 +615,37 @@ class App(ttk.Frame):
                 "48 V 03.2, 03.0 and 03.6, 43 V 02.1.0, 04.3 and 05.0, 36 V 16.1, 19.4 and 01.0) and copies "
                 "of them with an edited identification label, and the M560 48 V F801 1.5 and M510 FC 3.0 F803 82.4 "
                 "files (only the unlock on those so far). Keep the stock file for backup.")
-        ttk.Label(self, text=warn, foreground=RED, wraplength=820).grid(
-            row=0, column=0, columnspan=2, sticky="w", pady=(0, 8))
+        # The warning, the file and the tabs are in `body`, which scrolls in `view` when the window is
+        # too small for them. The pane around the view and its scroll bars has the size fit_view gives
+        # it. The change line, the buttons and the log are below it.
+        self.pane = ttk.Frame(self)
+        self.pane.grid(row=0, column=0, sticky="nsew")
+        self.pane.grid_propagate(False)
+        self.pane.rowconfigure(0, weight=1)
+        self.pane.columnconfigure(0, weight=1)
+        self.view = tk.Canvas(self.pane, bd=0, highlightthickness=0)
+        self.view.grid(row=0, column=0, sticky="nsew")
+        self.body = ttk.Frame(self.view)
+        self.body.columnconfigure(0, weight=1)
+        self.bar = ttk.Scrollbar(self.pane, command=self.view.yview)
+        self.bar.grid(row=0, column=1, sticky="ns")
+        self.xbar = ttk.Scrollbar(self.pane, command=self.view.xview, orient="horizontal")
+        self.xbar.grid(row=1, column=0, sticky="ew")
+        self.view.configure(yscrollcommand=self.bar.set, xscrollcommand=self.xbar.set)
+        # Hidden until the window shows: a canvas maps its window item even in a hidden window, and all
+        # in it would be drawn again and again while the window is built (a second on Windows).
+        self._body_item = self.view.create_window(0, 0, window=self.body, anchor="nw", state="hidden")
+        self.view.bind("<Map>", lambda e: self.view.itemconfigure(self._body_item, state="normal"))
 
-        top = ttk.Frame(self)
-        top.grid(row=1, column=0, columnspan=2, sticky="ew")
+        ttk.Label(self.body, text=warn, foreground=RED, wraplength=820).grid(
+            row=0, column=0, sticky="w", pady=(0, 8))
+
+        top = ttk.Frame(self.body)
+        top.grid(row=1, column=0, sticky="ew")
         top.columnconfigure(1, weight=1)
-        ttk.Button(top, text="Open firmware...", command=self.open_file).grid(row=0, column=0, padx=(0, 8))
-        self.path_lbl = ttk.Label(top, text="No file opened", foreground=GREY)
+        self.open_btn = ttk.Button(top, text="Open firmware...", command=self.open_file)
+        self.open_btn.grid(row=0, column=0, padx=(0, 8))
+        self.path_lbl = ttk.Label(top, text="No file opened", foreground=GREY, wraplength=660)
         self.path_lbl.grid(row=0, column=1, sticky="w")
         self.status_lbl = ttk.Label(top, text="", wraplength=820)
         self.status_lbl.grid(row=1, column=0, columnspan=2, sticky="w", pady=(4, 0))
@@ -485,8 +653,8 @@ class App(ttk.Frame):
         self.label_lbl.grid(row=2, column=0, columnspan=2, sticky="w")
 
         # Options: one tab per group (keeps the window short enough for a laptop screen)
-        self.nb = ttk.Notebook(self)
-        self.nb.grid(row=2, column=0, columnspan=2, sticky="nsew", pady=(8, 4))
+        self.nb = ttk.Notebook(self.body)
+        self.nb.grid(row=2, column=0, sticky="nsew", pady=(8, 4))
 
         # Unlock
         u = ttk.Frame(self.nb, padding=10)
@@ -667,15 +835,16 @@ class App(ttk.Frame):
             self.row_lbl[flag].grid(row=r, column=0, sticky="w")
             self.row_entry[flag] = self._entry(t, val, 8)
             self.row_entry[flag].grid(row=r, column=1, sticky="w", padx=6)
-        self.row_lbl["thr_min"].configure(text="Throttle threshold (V, 1.0-3.0)")
-        hint(1, "The voltage from the lever where the throttle starts; below it the lever does nothing. Most levers "
-                "give 0.8 to 0.9 V released and a little over 4 V fully pressed, and full throttle comes at 3.8 V. "
-                "Keep the threshold at least 0.1 V above what your released lever gives. If it is too low, the motor "
-                "gives no help at all (error 05 on the display), or it may push without you touching the lever.")
+        self.row_lbl["thr_min"].configure(text="Throttle threshold (V, %g-%.1f)" % (pt.LEVER_V_MIN, pt.LEVER_V_MAX))
+        hint(1, "The voltage from the lever where the throttle starts. 0 = automatic: leave the lever alone for two seconds "
+                "after switching on, then it starts just above what the released lever gives (a very light press slowly "
+                "fades out). Any other value is fixed: at least 0.1 V above what the released lever gives (most give 0.8 "
+                "to 0.9 V; with less, use a fixed one). If it is lower, the bike shows error 05 and gives no help at all "
+                "until you flash another file, or the motor may push, or pedal assist may stop, without you touching it.")
         self.row_lbl["thr_start"].configure(text="Throttle start strength (%%, 0-%g, stock 0)" % pt.LEVER_START_MAX)
-        hint(3, "How much the throttle gives right after the threshold. The lever sets how fast the motor tries to "
-                "turn the cranks, so while you ride its first part does nothing you can feel. A start strength "
-                "makes it pull earlier. It also makes the bike jump more from a standstill, so go up in small steps.")
+        hint(3, "How much the throttle gives right after the threshold. While you ride, a higher value makes the "
+                "throttle pull earlier. It also makes the bike jump more from a standstill, so go up in small steps. "
+                "It hardly changes how far you press before a standing wheel starts to turn.")
         self._check(t, "thr_pedal", "Keep pedal assist on while you use the throttle").grid(
             row=4, column=0, columnspan=3, sticky="w")
         hint(5, "In the original firmware the lever switches pedal assist off as soon as it passes the threshold, so "
@@ -751,27 +920,26 @@ class App(ttk.Frame):
 
         # What Generate will change, across all tabs
         self.summary_lbl = ttk.Label(self, text="", wraplength=820)
-        self.summary_lbl.grid(row=3, column=0, columnspan=2, sticky="w")
+        self.summary_lbl.grid(row=1, column=0, sticky="w")
 
         # Buttons
         bt = ttk.Frame(self)
-        bt.grid(row=4, column=0, columnspan=2, sticky="ew", pady=8)
+        bt.grid(row=2, column=0, sticky="ew", pady=8)
         self.stock_btn = ttk.Button(bt, text="All stock (no changes)", command=self.set_stock)
         self.stock_btn.pack(side="left")
         self.import_btn = ttk.Button(bt, text="Import settings...", command=self.import_settings)
         self.import_btn.pack(side="left", padx=(6, 0))
         self.export_btn = ttk.Button(bt, text="Export settings...", command=self.export_settings)
         self.export_btn.pack(side="left", padx=(6, 0))
-        ttk.Button(bt, text="Help", command=self.show_help).pack(side="left", padx=6)
+        self.help_btn = ttk.Button(bt, text="Help", command=self.show_help)
+        self.help_btn.pack(side="left", padx=6)
         self.gen_btn = ttk.Button(bt, text="Generate...", command=self.generate, state="disabled")
         self.gen_btn.pack(side="right")
 
         # Log
         lf = ttk.LabelFrame(self, text="Log", padding=4)
-        lf.grid(row=5, column=0, columnspan=2, sticky="nsew")
-        self.rowconfigure(5, weight=1)
+        lf.grid(row=3, column=0, sticky="nsew")
         self.columnconfigure(0, weight=1)
-        self.columnconfigure(1, weight=1)
         self.log = tk.Text(lf, height=7, width=90, wrap="word", state="disabled", font=("Consolas", 9))
         sb = ttk.Scrollbar(lf, command=self.log.yview)
         self.log.configure(yscrollcommand=sb.set)
@@ -812,7 +980,7 @@ class App(ttk.Frame):
         self.v["fb"].trace_add("write", lambda *a: self.update_size_note())        # so does feedback (new family)
         self.v["unlock"].trace_add("write", lambda *a: self.update_spdfix())
         self.v["sw"].trace_add("write", lambda *a: self.sw_ticked())
-        for k in all_levels("sw_v") + ["thr_start", "thr_start_v", "thr_pedal"]:   # the throttle block adds bytes
+        for k in all_levels("sw_v") + ["thr_min", "thr_min_v", "thr_start", "thr_start_v", "thr_pedal"]:   # these add bytes
             self.v[k].trace_add("write", lambda *a: self.update_size_note())
         for flag, val, _ in LABEL_ROWS:
             for k in (flag, val):
@@ -966,6 +1134,7 @@ class App(ttk.Frame):
         self.nb.select(FIELD_INFO[k][1])
         messagebox.showerror(APP_TITLE, "Nothing was written. Fix these values first:\n\n" + "\n".join(lines))
         self.entries[k].focus_set()
+        self.see(self.entries[k])
 
     def changes(self):
         """(words, tab index) of each change Generate would write, in option order."""
@@ -1058,9 +1227,13 @@ class App(ttk.Frame):
             start = float(arg("--throttle-start-pct") or 0) != 0    # 0 is stock and writes nothing
         except ValueError:
             start = True
+        try:
+            auto = float(arg("--throttle-threshold-v") or 1) == 0   # 0 = automatic, the only one that adds bytes
+        except ValueError:
+            auto = False
         return dict(unlock="--unlock" in opts, start_cap=cap, flash="--unlock-speed-flash" in opts,
                     display="--no-unlock-display" not in opts, thr_start=start,
-                    thr_pedal="--throttle-with-pedal" in opts)
+                    thr_pedal="--throttle-with-pedal" in opts, thr_auto=auto)
 
     def out_size(self, opts=None):
         """Size of the file Generate would write, from the options (or the fields)."""
@@ -1079,14 +1252,14 @@ class App(ttk.Frame):
                     ("the unlock", add["unlock"]),
                     ("display feedback", add["unlock"] and add["display"] and m["NF"]),
                     ("the limit blink", add["unlock"] and add["flash"]),
-                    ("the throttle settings", add["thr_start"] or add["thr_pedal"]),
+                    ("the throttle settings", add["thr_start"] or add["thr_pedal"] or add["thr_auto"]),
                     ("the start-window cap", add["start_cap"])) if on]
                 text = ("With %s this file is %d bytes, %d more than %s "
                         "(%d); the bootloader might refuse a file this big."
                         % (", ".join(parts[:-1]) + " and " + parts[-1] if len(parts) > 1 else parts[0],
                            size, size - m["SIZE_REF"], m["SIZE_WHAT"], m["SIZE_REF"]))
         self.size_lbl.configure(text=text if add.get("unlock") else "")
-        self.thr_size_lbl.configure(text=text if add.get("thr_start") or add.get("thr_pedal") else "")
+        self.thr_size_lbl.configure(text=text if add.get("thr_start") or add.get("thr_pedal") or add.get("thr_auto") else "")
 
     def apply_fields(self, values, exact=False):
         """Set fields; a per-level row may be given as one text (see split_levels). The values go in
@@ -1114,7 +1287,7 @@ class App(ttk.Frame):
         s = pt.stock_values(self.key)
         self.refresh_sooner_hint(s)
         if s["throttle"]:
-            self.row_lbl["thr_min"].configure(text="Throttle threshold (V, %.1f-%.1f, stock %.1f)"
+            self.row_lbl["thr_min"].configure(text="Throttle threshold (V, %g-%.1f, stock %.1f)"
                                                    % (s["thr_volt_limits"] + (s["thr_volts"],)))
         if s["only"] is not None:        # M510: only the texts above and the label rows are shown of these
             self.refresh_label_texts(s)
@@ -1181,7 +1354,8 @@ class App(ttk.Frame):
     def show_help(self):
         w = tk.Toplevel(self.root)
         w.title("Help - version %s" % APP_VERSION)
-        t = tk.Text(w, width=90, height=40, wrap="none", font=("Consolas", 9))
+        t = tk.Text(w, width=90, wrap="none", font=("Consolas", 9))
+        t.configure(height=min(40, self.room() // tkfont.Font(w, font=t.cget("font")).metrics("linespace")))
         sb = ttk.Scrollbar(w, command=t.yview)          # the text is longer than the window
         t.configure(yscrollcommand=sb.set)
         t.insert("1.0", "%s, version %s\n\n%s" % (APP_TITLE, APP_VERSION, (pt.__doc__ or "").split("\n", 1)[-1].lstrip("\n")))
@@ -1229,6 +1403,7 @@ class App(ttk.Frame):
             self.update_size_note()
             self.gen_btn.configure(state="normal")
             self.write("Opened %s: %s. Fields set to its stock values." % (path, text), "ok")
+            self.fit_view(compact=True)
             return True
         if kind == "patched":
             msg = "This %s file is already patched. Open the original stock file." % info["name"]
@@ -1326,6 +1501,7 @@ class App(ttk.Frame):
             notes.append("Fix the values in red before Generate:\n" + "\n".join(
                 "%s: %s" % (FIELD_INFO[k][0], why) for k, why in bad))
             self.nb.select(FIELD_INFO[bad[0][0]][1])
+            self.see(self.entries[bad[0][0]])
         for n in notes:
             for i, line in enumerate(n.splitlines()):
                 self.write(("    " if i else "  ") + line, "err")
@@ -1455,9 +1631,8 @@ class App(ttk.Frame):
             data = f.read()
         self.write("Written: %s (%d bytes, sha256 %s...)" % (out, len(data), hashlib.sha256(data).hexdigest()[:16]),
                    "ok")
-        note = [l[6:] for l in text.splitlines() if l.startswith("note: ")]
-        messagebox.showinfo(APP_TITLE, "Patched firmware written:\n%s%s"
-                            % (out, ("\n\n" + note[0] + ".") if note else ""))
+        note = [l[6].upper() + l[7:] for l in text.splitlines() if l.startswith("note: ")]
+        messagebox.showinfo(APP_TITLE, "Patched firmware written:\n" + "\n\n".join([out] + [n + "." for n in note]))
         return True
 
 
@@ -1471,7 +1646,6 @@ def main():
     root = tk.Tk()
     root.title("%s %s" % (APP_TITLE, APP_VERSION))
     win = pixeltheme.start(root, sys.modules[__name__])     # the saved look; its button switches
-    root.minsize(860, 560)
     if len(sys.argv) > 1 and os.path.isfile(sys.argv[1]):   # file dropped on the .exe
         win.app.load(sys.argv[1])
     root.mainloop()

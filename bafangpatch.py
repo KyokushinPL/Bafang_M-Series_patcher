@@ -204,16 +204,26 @@ HOW THE THROTTLE SETTINGS WORK
 The lever sets how fast the motor tries to turn the cranks. While you ride, the
 cranks already turn, so the first part of the lever does nothing you can feel.
 - Throttle threshold: the voltage from the lever where the throttle starts. The
-  original files use 1.1 to 1.3 V, you can set 1.0 to 3.0 V. Most levers give 0.8
-  to 0.9 V released and a little over 4 V fully pressed, and full throttle comes
-  at 3.8 V. Keep the threshold at least 0.1 V above what your released lever
-  gives. If it is too low, the motor gives no help at all, not even when you
-  pedal, and the display shows error 05. Or the motor may push without you
-  touching the lever.
+  original files use 1.1 to 1.3 V. Full throttle always comes at 3.8 V.
+  0 = automatic: the bike measures the released lever and starts just above it,
+  at 0.85 V or more and never above the original threshold. Leave the lever alone
+  for two seconds after you switch on; until then the original threshold counts.
+  A very light press, below the original threshold, slowly fades out if you hold
+  it (0.1 V in a minute and a half). The lever has to come back fully when you let
+  it go. If it sticks a little, or its plug has a bad contact when you switch on,
+  the motor may push, or pedal assist may stop, without you touching the lever.
+  Below the original threshold that fades out too, above it it does not. A lever
+  that gives less than 0.8 V when released needs a fixed value.
+  0.01 to 3.0 = fixed, in volts. Keep it at least 0.1 V above what your released
+  lever gives (most give 0.8 to 0.9 V). If it is too low, the display shows
+  error 05 and the bike gives no help at all, not even when you pedal, until you
+  flash another file. Or the motor may push, or pedal assist may stop, without
+  you touching the lever.
 - Throttle start strength: how much the throttle gives right after the
   threshold, from 0 (original) to 50 %. A higher value makes the throttle pull
   earlier while you ride. It also makes the bike jump more from a standstill, so
-  go up in small steps.
+  go up in small steps. It hardly changes how far you press before a standing
+  wheel starts to turn.
 - Keep pedal assist on while you use the throttle: in the original files the
   lever switches pedal assist off as soon as it passes the threshold, so a light
   press can leave you with less help. With this setting the motor gives the
@@ -221,16 +231,18 @@ cranks already turn, so the first part of the lever does nothing you can feel.
   while you pedal with the throttle pressed. On the M510 the throttle still
   switches boost off (except while locked).
 With the key-code unlock the throttle still only works at walking speed while
-the bike is locked. The last two settings make the file bigger. The app asks
-before it saves a file bigger than the biggest original one.
+the bike is locked. The automatic threshold and the other two settings make the
+file bigger. The app asks before it saves a file bigger than the biggest
+original one.
 
 BE CAREFUL
 Tested on bikes: on an M600 controller with version 46.7 the throttle, removing
 the speed limit and the key-code unlock work, and the key-code unlock works on
-the M560 and the M510 FC 3.0. The settings on the Throttle tab have not been
-tried on a bike yet. Change one thing at a time. Wrong settings can damage the
-motor or the controller and can cause a crash. You use this tool at your own
-risk. Follow your local law.
+the M560 and the M510 FC 3.0. The settings on the Throttle tab have only had
+short tries on one bike; riding with them has not been reported yet. There a
+threshold of 0 or 0.9 V felt about the same as 1.0 V, and 0.8 V gave error 05.
+Change one thing at a time. Wrong settings can damage the motor or the controller
+and can cause a crash. You use this tool at your own risk. Follow your local law.
 
 COMMAND LINE
   python3 bafangpatch.py ORIGINAL.bin NEW.bin [options]
@@ -329,7 +341,21 @@ LEVER_START_MAX = 50.0            # --throttle-start-pct, % of full
 # is a round 0.1 V, truncated).
 LEVER_PER_V = 4096 * 0.681 / 5
 LEVER_LOW, LEVER_HIGH, LEVER_FULL = 223, 2566, 2119       # 0.4 V, 4.6 V (faults), 3.8 V
-LEVER_V_MIN, LEVER_V_MAX = 1.0, 3.0                       # --throttle-threshold-v
+LEVER_V_MIN, LEVER_V_MAX, LEVER_V_LEAST = 0, 3.0, 0.01    # --throttle-threshold-v: 0 = automatic, or 0.01 V and up
+LEVER_V_NOTE = 1.0                                        # below this a released lever may be above it: say what happens
+# The automatic threshold (--throttle-threshold-v 0), built from unlock/lever_auto.S (sh build.sh auto):
+# one position-independent block for every old-family build, appended after the throttle block (4-byte
+# aligned). Entry at +4; it replaces the only call of the lever function (HOOK_LEVER, every 10 ms) and
+# goes on to that function. The last three words are filled per build: LEVER_AUTO_RAM, LEVER_TABLE, the
+# lever function (Thumb bit set). LEVER_AUTO_RAM: 48 bytes that the firmware doesn't use, in the half of
+# the RAM (0x1FFFC000-0x1FFFFFFF) of which every build only takes the first 1.3 KB; the block writes them
+# before it reads them.
+LEVER_AUTO_CODE = bytes.fromhex(
+    "544852417fb51f4c1f4d816aa14209d0846220216a5862500439fbd54ff4ed72e26226e0016a626891421ddbee68b142"
+    "1fdad4e9092301321ed49942c8bf0b46642a19db1c33e16a8b42b8bf0b46e268b24201d1b34207da9342c8bf531cb1f5"
+    "ed7f02d1e36200e0eb68e3602169c91a61616ff031020023c4e90923bde87f40dff808f0000000000000000000000000")
+LEVER_AUTO_POOL = len(LEVER_AUTO_CODE) - 12
+LEVER_AUTO_V = (0.05, 0.85)       # what the block's MARGIN and LOWEST are, in volts
 LARGEST_OFFICIAL = 74994          # largest official image of this format (M500 15.8)
 # New-bootloader M600 (boot 93) and M500 Rev. B (boot 92): the largest official file we know for
 # each bootloader: 46.3 of 2022-10-26 (CRX10NC4818i132046.3-28-2230-boot3.0-93-20221026184223.bin,
@@ -954,7 +980,7 @@ def _m_defaults(k):
     k.setdefault("NF_LIMITS", None)          # new family: the speed-limit struct (+0x26 the bike's own limit)
     for name in ("LEVER_TABLE", "LEVER_STOCK_V", "LEVER_REG", "HOOK_PED_TAPER", "LEVER_PEDAL_FN", "LEVER_PEDAL_OFF",
                  "LEVER_CAP_FN", "LEVER_CAP_MUL", "LEVER_SOFT_FN", "LEVER_OUTPUT", "HOOK_BOOST", "HOOK_THR_SLEW",
-                 "HOOK_THR_START"):
+                 "HOOK_THR_START", "HOOK_LEVER", "LEVER_AUTO_RAM"):
         k.setdefault(name, None)             # throttle options: see LEVER_SITES (old family only)
     return k
 
@@ -1474,6 +1500,17 @@ for _k, _at, _orig in (
 # fully closed when the motor starts, so the pull comes about 0.1 s later (START).
 MODELS["m510n"].update(HOOK_THR_SLEW=(0x12298, bytes.fromhex("fef7d7f8")),
                        HOOK_THR_START=(0x12A4A, bytes.fromhex("fdf7fefc")))
+# The main loop's call of the lever function (every 10 ms, the only one) and free RAM, for the automatic
+# threshold.
+for _k, _at, _orig in (
+        ("m600", 0x10CBA, "f9f765fe"), ("m643", 0x10CBA, "f9f765fe"), ("m636", 0x10CBA, "f9f765fe"),
+        ("m600n", 0x10D50, "f9f796ff"), ("m643n", 0x1120C, "fbf798fe"), ("m500", 0x10F88, "f9f7b2fe"),
+        ("m543", 0x10F40, "f9f7b2fe"), ("m536", 0x10E88, "f9f77efd"), ("m500n", 0x11226, "f9f7a1fe"),
+        ("m536n", 0x1122A, "f9f7a1fe"), ("m510", 0x140A6, "fbf73dfd"), ("m510_43", 0x140A6, "fbf73dfd"),
+        ("m510_36", 0x13EDE, "fbf73dfd"), ("m510e", 0x13ED6, "fbf73dfd"), ("m510e_43", 0x12662, "fbf745ff"),
+        ("m510e_36", 0x13182, "fbf7f5fe"), ("m510n", 0x11D68, "fef7c2fa"), ("m510n_43", 0x13EDA, "fbf73dfd"),
+        ("m510n_36", 0x14872, "fbf731fd")):
+    MODELS[_k].update(HOOK_LEVER=(_at, bytes.fromhex(_orig)), LEVER_AUTO_RAM=0x1FFFD000)
 
 
 def init_units(counts):
@@ -1673,12 +1710,14 @@ def lever_block_len(key, start=False, pedal=False):
     return LEVER_SYMS["END_START"] if start else 0
 
 
-def output_size(key, unlock=False, start_cap=False, flash=False, display=True, thr_start=False, thr_pedal=False):
+def output_size(key, unlock=False, start_cap=False, flash=False, display=True, thr_start=False, thr_pedal=False,
+                thr_auto=False):
     """Size of the patched file for build `key` (only the appended blocks change it);
     start_cap: a start-window cap table is written (see start_cap_table); flash: the unlock's
     speed-readout flash block (--unlock-speed-flash, only with the unlock); display: the unlock's
     display feedback (off: --no-unlock-display; it adds a block only on the new family, which
-    holds the feedback and the blink in one); thr_start, thr_pedal: see lever_block_len."""
+    holds the feedback and the blink in one); thr_start, thr_pedal: see lever_block_len; thr_auto: the
+    automatic throttle threshold (--throttle-threshold-v 0)."""
     m = MODELS[key]
     n = m["UNLOCK_BASE"] - m["IMG_BASE"] + len(m["UNLOCK_BLOB"]) if unlock else m["SIZE"]
     if unlock and m["NF"]:
@@ -1688,6 +1727,8 @@ def output_size(key, unlock=False, start_cap=False, flash=False, display=True, t
     lever = lever_block_len(key, thr_start, thr_pedal)
     if lever:
         n += -n % 4 + lever
+    if thr_auto:
+        n += -n % 4 + len(LEVER_AUTO_CODE)
     return n + (-n % 4) + start_block_len(m["LEVELS"]) if start_cap else n
 
 
@@ -1814,10 +1855,13 @@ def load_unlock(build_dir):
               "m510_36": "-m510-36", "m510e": "-m510e", "m510e_43": "-m510e-43", "m510e_36": "-m510e-36",
               "m510n": "-m510n", "m510n_43": "-m510n-43", "m510n_36": "-m510n-36",
               "m643n": "-m643n", "m500n": "-m500n", "m536n": "-m536n", "gd560": "-gd560", "gd510": "-gd510"}[MODEL]
-    with open(os.path.join(build_dir, "unlock%s.bin" % suffix), "rb") as f:
+    path = os.path.join(build_dir, "unlock%s" % suffix)
+    if not (build_dir and os.path.isfile(path + ".bin") and os.path.isfile(path + ".sym")):
+        sys.exit('--unlock-build: no unlock%s.bin and .sym in the folder "%s" (unlock/README.md)' % (suffix, build_dir))
+    with open(path + ".bin", "rb") as f:
         blob = f.read()
     syms = {}
-    with open(os.path.join(build_dir, "unlock%s.sym" % suffix)) as f:
+    with open(path + ".sym") as f:
         for line in f:
             addr, kind, name = line.split()
             if kind in ("T", "t"):
@@ -1952,18 +1996,48 @@ def apply_stop_sooner(d):
              floor, down, edges))
 
 
-def apply_lever_threshold(d, v):
-    """--throttle-threshold-v: the voltage on the throttle wire where the throttle starts. The
-    lever's table gets the new start and the new span up to full throttle (3.8 V, unchanged)."""
-    if not LEVER_V_MIN <= v <= LEVER_V_MAX:
-        sys.exit("--throttle-threshold-v: need %g to %g V (stock here %g V)" % (LEVER_V_MIN, LEVER_V_MAX, LEVER_STOCK_V))
-    o, s, new = off(LEVER_TABLE), lever_counts(LEVER_STOCK_V), lever_counts(v)
+def lever_table(d):
+    """File offset of the lever's voltage table, after checking that it is stock."""
+    o, s = off(LEVER_TABLE), lever_counts(LEVER_STOCK_V)
     if struct.unpack_from("<9i", d, o) != (0, LEVER_LOW, LEVER_HIGH, s, LEVER_FULL, LEVER_FULL - s, 2573, 55, -55):
         sys.exit("throttle voltage table at 0x%X does not match stock bytes; refusing" % LEVER_TABLE)
+    return o
+
+
+def apply_lever_threshold(d, v):
+    """--throttle-threshold-v above 0: the voltage on the throttle wire where the throttle starts. The
+    lever's table gets the new start and the new span up to full throttle (3.8 V, unchanged). At 0.4 V
+    and less the low wire-fault limit has to go too: the firmware ignores the lever below it."""
+    if not LEVER_V_LEAST <= v <= LEVER_V_MAX:
+        sys.exit("--throttle-threshold-v: need %g to %g V (stock here %g V), or 0 for automatic"
+                 % (LEVER_V_LEAST, LEVER_V_MAX, LEVER_STOCK_V))
+    o, new = lever_table(d), lever_counts(v)
+    low = ""
+    if new <= LEVER_LOW:
+        struct.pack_into("<i", d, o + 0x04, -1)
+        low = "; the 0.4 V limit for a broken wire is off (file 0x%X)" % (o + 0x04)
     struct.pack_into("<i", d, o + 0x0C, new)
     struct.pack_into("<i", d, o + 0x14, LEVER_FULL - new)
     print("throttle threshold: %g V on the throttle wire, %d counts at file 0x%X (stock %g V = %d); full throttle "
-          "stays at 3.8 V" % (v, new, o + 0x0C, LEVER_STOCK_V, s))
+          "stays at 3.8 V%s" % (v, new, o + 0x0C, LEVER_STOCK_V, lever_counts(LEVER_STOCK_V), low))
+
+
+def apply_lever_auto(d):
+    """--throttle-threshold-v 0: LEVER_AUTO_CODE after the image and every throttle and unlock block. It
+    measures the released lever while the bike is on and starts the throttle just above it."""
+    lever_table(d)
+    addr, orig = HOOK_LEVER
+    if d[off(addr):off(addr) + 4] != orig:
+        sys.exit("throttle site 0x%X does not match stock bytes; refusing" % addr)
+    d += b"\xff" * (-len(d) % 4)
+    base = FLASH_BASE + len(d)
+    block = bytearray(LEVER_AUTO_CODE)
+    struct.pack_into("<3I", block, LEVER_AUTO_POOL, LEVER_AUTO_RAM, LEVER_TABLE, branch_target(addr, orig) | 1)
+    d += block
+    d[off(addr):off(addr) + 4] = thumb_branch(addr, base + len(LEVER_MAGIC))
+    print("throttle threshold: automatic, %g V above the released lever (from %g V up to the stock %g V); full "
+          "throttle stays at 3.8 V; %d bytes at flash 0x%X (file 0x%X), called from file 0x%X"
+          % (*LEVER_AUTO_V, LEVER_STOCK_V, len(block), base, off(base), off(addr)))
 
 
 def apply_lever(d, pct, pedal, syms):
@@ -2229,9 +2303,11 @@ def main(argv=None):
                     help="throttle power cap per level, %% (nine values on M500 Rev. B, as for the "
                          "other per-level options)")
     ap.add_argument("--throttle-threshold-v", type=float, metavar="V",
-                    help="throttle threshold: below this voltage on the throttle wire the lever does nothing, 1.0-3.0 "
-                         "(stock 1.2; M600 46.2.yy 1.3, M510 1.1); keep it above what the released lever gives, "
-                         "or the motor stays off with error 05, or pushes without the lever being touched")
+                    help="throttle threshold: below this voltage on the throttle wire the lever does nothing, 0-3.0 "
+                         "(stock 1.2; M600 46.2.yy 1.3, M510 1.1). 0 = automatic: just above what the released "
+                         "lever gives (0.85 up to stock), measured after each switch-on. Any other value is fixed: keep it at least "
+                         "0.1 V above what the released lever gives, or the motor stays off with error 05, or it "
+                         "pushes without the lever being touched")
     ap.add_argument("--throttle-start-pct", type=float, metavar="S",
                     help="throttle start strength: how much the throttle gives right after its threshold, 0-50 %% "
                          "of full (stock 0)")
@@ -2544,7 +2620,7 @@ def main(argv=None):
     if a.stop_assist_sooner:
         apply_stop_sooner(d)
 
-    if a.throttle_threshold_v is not None:
+    if a.throttle_threshold_v not in (None, 0):
         apply_lever_threshold(d, a.throttle_threshold_v)
 
     if a.unlock:
@@ -2555,6 +2631,9 @@ def main(argv=None):
     elif a.throttle_start_pct is not None:
         print("throttle start strength: 0 % is stock; nothing changed")
 
+    if a.throttle_threshold_v == 0:
+        apply_lever_auto(d)
+
     if a.start_window_max_pct is not None:
         apply_start_cap(d, sw)
 
@@ -2564,8 +2643,8 @@ def main(argv=None):
     if BOOT3:                         # new-bootloader header: the CRC of everything after it
         was = struct.unpack_from(">H", d, CRC_AT)[0]
         if was != in_crc:             # a hand-edited label, for example: still patched, CRC put right
-            # (not a "note:" line: the app's final message shows the first note, and this one asks
-            # nothing of the rider, so the size note below must stay the one it shows)
+            # (not a "note:" line: the app's final message shows those, and this one asks nothing of
+            # the rider)
             print("new-bootloader header: the input's CRC16 0x%04X does not match its contents (0x%04X); "
                   "the output gets a correct one" % (was, in_crc))
         crc = image_crc(d)
@@ -2575,6 +2654,15 @@ def main(argv=None):
     with open(a.out, "wb") as f:
         f.write(d)
     print("wrote", a.out)
+    if a.throttle_threshold_v == 0:
+        print("note: automatic throttle threshold: leave the lever alone for two seconds after each switch-on. Until the bike "
+              "has measured it, the throttle starts where it does in the original file, at %g V. A very light press slowly "
+              "fades out if you hold it. A lever that gives less than 0.8 V when released needs a fixed value" % LEVER_STOCK_V)
+    elif a.throttle_threshold_v is not None and a.throttle_threshold_v < LEVER_V_NOTE:
+        print("note: a fixed throttle threshold of %g V only fits a lever that gives clearly less when released, 0.1 V "
+              "or more (most give 0.8 to 0.9 V). With any other lever the bike shows error 05 and gives no help at all "
+              "until you flash another file, or the motor pushes or pedal assist stops without you touching the "
+              "lever. If you don't know what yours gives, use 0: then the bike measures it" % a.throttle_threshold_v)
     if len(d) > SIZE_REF:
         print("note: %d bytes is %d more than %s (%d B); the bootloader might refuse a file this big"
               % (len(d), len(d) - SIZE_REF, SIZE_WHAT, SIZE_REF))

@@ -18,7 +18,12 @@ same in both. The window title and Help show the app's version (2.2.0).
 > and raises the speed limit to the unlocked limit, the code locks it again, every
 > power-up starts locked with the stock limits, and the display's Information > Speed
 > Limit page shows the limit that is on. The key-code unlock on the M560 and the M510
-> FC 3.0 has been tested on bikes too. The Windows app has been run on a real PC.
+> FC 3.0 has been tested on bikes too. The throttle settings have only had short tries on the
+> owner's bike: thresholds of 1.0 V, 0.9 V and 0 (automatic), a start strength of 10 % and pedal
+> assist with the throttle. The files flash and run, and the lever turns the wheel. 0.9 V and 0
+> felt about the same as 1.0 V, so there is still a little way to press before a standing wheel
+> turns, and 0.8 V gave error 05. Riding with them has not been reported yet. The Windows app has
+> been run on a real PC.
 > Keep the stock file for backup and change one option at a time.
 
 ![The patcher window with a stock M600 48 V file open, on the Power and assist tab](docs/img/app_screenshot.png)
@@ -71,8 +76,9 @@ settings the opened file has: "no" means the setting is not shown for that file.
   address for all twenty-one builds. Standard library only.
 - `emu/emulators.py` — runs the firmware's own battery, derate, pedal-assist and
   throttle code in Unicorn; `docs/img/make_charts.py` uses it for the charts.
-- `unlock/` — source of the key-code unlock blob, the limit blink and the throttle block,
-  their build script and the built blobs. The engine already embeds the built blobs.
+- `unlock/` — source of the key-code unlock blob, the limit blink, the throttle block and the
+  automatic throttle threshold, their build script and the built blobs. The engine already
+  embeds the built blobs.
 - `disasm.py` — the Capstone disassembler used for the `.asm` listings.
 - `docs/m600_48v_parameters.md` — the stock M600 48 V parameters in plain numbers,
   with charts in `docs/img/` (`docs/img/make_charts.py` redraws them).
@@ -186,23 +192,40 @@ the cranks turn). With this option the assist fades out in 0.5 s and stops after
 crank turn, and 03.6 loses its 5 % floor. The assist always stops at once when the cranks
 stop. It doesn't touch the official app's acceleration setting.
 
-**Throttle settings** (every M500, M600 and M510 build, off by default; only tried in the
-simulator so far, not on a bike). The lever sets how fast the motor tries to turn the cranks.
-While you ride, the cranks already turn, so the first part of the lever does nothing you can
-feel.
+**Throttle settings** (every M500, M600 and M510 build, off by default). They are checked in a
+simulator; on a bike they have only had short tries (see the top of this page). The lever sets how
+fast the motor tries to turn the cranks. While you ride, the cranks already turn, so the first part
+of the lever does nothing you can feel.
 
-- **Throttle threshold** (1.0 to 3.0 V): the voltage from the lever where the throttle
-  starts. Stock is 1.2 V (M600 46.2.yy 1.3 V, M510 1.1 V); full throttle stays at 3.8 V. Most
-  levers give 0.8 to 0.9 V released and a little over 4 V fully pressed. Keep the threshold at
-  least 0.1 V above what your released lever gives. If the lever reads above the threshold when
-  you switch the bike on, the motor gives no help at all, not even when you pedal, and the
-  display shows error 05 until the lever drops below it (the stock files do that too if you hold
-  the lever while switching on). So with too low a value the motor may stay off, or push without
-  you touching the lever.
+- **Throttle threshold** (0 to 3.0 V): the voltage from the lever where the throttle starts.
+  Stock is 1.2 V (M600 46.2.yy 1.3 V, M510 1.1 V); full throttle stays at 3.8 V. Most levers
+  give 0.8 to 0.9 V released and a little over 4 V fully pressed.
+  - **0 is automatic:** the bike measures the released lever and starts the throttle 0.05 V
+    above it, at 0.85 V or more and never above the stock threshold. Leave the lever alone for two
+    seconds after you switch on; until it has been released for a second and a half the stock
+    threshold counts. (If your thumb pressed it a little meanwhile, the start stays too high until
+    you switch the bike off and on.) While the lever stays between this start and the stock
+    threshold, the start slowly climbs after it, 0.1 V in a minute and a half. So a slow drift does no
+    harm, and a very light press fades out if you hold it (let go for two or three seconds and it
+    works again). The lever has to come back fully when you let it go: if it sticks a little, or its
+    plug has a bad contact when you switch on, the motor may push, or pedal assist may stop, without
+    you touching it. That fades out too, but only below the stock threshold, and a start strength
+    makes the push harder. A lever that gives less than 0.8 V when released needs a fixed value
+    instead (below 0.4 V the bike takes it for a broken cable and keeps the stock threshold).
+  - **0.01 to 3.0 V is fixed.** Keep it at least 0.1 V above what your released lever gives; you
+    can measure that between its signal wire and ground with a multimeter while the bike is
+    switched on. If the lever reads above the threshold when you switch on, the bike gives no help
+    at all, not even when you pedal, and the display shows error 05 until the lever drops below it
+    (the stock files do that too if you hold the lever while switching on). So with too low a
+    value there is no help until you flash another file. And if the lever only sometimes reads
+    above it, the motor may push, or pedal assist may stop, without you touching it. The stock files
+    ignore a lever below 0.4 V; a threshold of 0.4 V or less takes that away.
 - **Throttle start strength** (0 to 50 %): how much the throttle gives right after the
   threshold; from there it climbs to the same full throttle. A higher value makes the throttle
   pull earlier while you ride. It also makes the bike jump more from a standstill, so go up in
-  small steps.
+  small steps. It hardly changes how far you press before a standing wheel starts to turn: at 0
+  the motor needs about 0.1 V more than the threshold for that (an estimate; the first few per
+  cent of the voltage don't reach it), and a start strength can only save that bit.
 - **Keep pedal assist on while you use the throttle:** in the stock files the lever switches
   pedal assist off as soon as it passes the threshold, so a light press can leave you with
   less help. With this on, the motor gives the stronger of the two. On the M500 and M600 the
@@ -242,7 +265,8 @@ Per M500 and M600 build:
 Both "Size with unlock" columns leave out the limit blink, which adds 64 bytes (M500 43 V
 then ends 58 bytes past the largest official image), and the throttle settings: a start
 strength adds 48 bytes, keeping pedal assist on with the throttle 344 (M510 364, M510 03.6 384),
-both together no more than that. The threshold adds none.
+both together no more than that. The automatic threshold adds 144, a fixed one none. One M600
+controller has taken a file of 75,312 bytes, 318 past the largest official image.
 
 The app shows only the options the opened build has; a "no" above means the option
 is not shown at all for that build. So M500 43 V has no charge-derate or
@@ -338,8 +362,11 @@ file onto the exe.
      saved before 2.2.0 loads with the throttle settings off.
    - **Classic look** switches the window to the plain system look, and **Pixel look**
      back. The opened file, the fields, the tab and the log stay as they are, and the
-     choice is remembered (in `%APPDATA%\BafangPatcher\look.json`). On a screen too
-     short for the full window, the pixel look uses a slim title line and a shorter log.
+     choice is remembered (in `%APPDATA%\BafangPatcher\look.json`).
+   - **Small screens.** The window doesn't open larger than the screen. If it is too high, the
+     log gets shorter (and the pixel look's title too), and the file and the tabs scroll, with
+     the scroll bar on the right or the mouse wheel. If it is too wide, they scroll sideways
+     too. The line that lists the changes, the buttons and the log stay in sight.
    - **Music.** On Windows the pixel look plays a quiet synthwave loop. The small
      buttons at the right of the tab row mute it (speaker) and make it quieter (-) or
      louder (+), in five steps; it starts on step 2. The step only changes the music
@@ -351,9 +378,9 @@ file onto the exe.
    M510 03.2, 02.1.0, 03.0 and 03.6 files and the M510 FC 3.0 file, and on M500 43 V with the
    limit blink or a start-window cap; on M500 Rev. B the start-window cap alone is enough.
    **Keep pedal assist on while you use the throttle** adds 344 to 384 bytes: with the
-   unlock most M500, M600 and M510 FC 1.0 files then pass that size, without it some do. A start
-   strength adds about 50 bytes, enough on some files. With the unlock or one of these two ticked,
-   a note on its tab says so beforehand.
+   unlock most M500, M600 and M510 FC 1.0 files then pass that size, without it some do. The
+   automatic threshold adds 144 bytes and a start strength about 50, enough on some files. With
+   the unlock or one of these three ticked, a note on its tab says so beforehand.
    Before anything else, Generate checks every ticked value
    against the engine's own limits: if any is refused, it lists them all, opens the tab
    of the first one and writes nothing. The engine checks everything again. The log
@@ -390,7 +417,7 @@ m500n and m536n),
 `--start-window-max-pct M1,..,M5` and `--start-window-s S` (the ~3 s start window after
 you start or resume pedalling: a cap per level, nine values on m500n and m536n, and its
 length 0-5 s, 0 = none; M600 builds, M500 43 V and M500 Rev. B only), `--stop-assist-sooner`,
-`--throttle-threshold-v V` (1.0 to 3.0 V), `--throttle-start-pct S` (0 to 50 %) and
+`--throttle-threshold-v V` (0 = automatic, or 0.01 to 3.0 V), `--throttle-start-pct S` (0 to 50 %) and
 `--throttle-with-pedal` (every M500, M600 and M510 build), `--phase-advance-deg`,
 `--phase-advance-amps`,
 `--label-sw TEXT`, `--label-hw TEXT` and `--label-model TEXT` (the texts BESST shows: up
@@ -429,7 +456,7 @@ of a WAV's size); the app itself only loads the files.
 See `unlock/README.md`. Needs clang and ld.lld
 (`sh unlock/build.sh m600|m500|m500-43|m500-36|m600n|m643n|m500n|m536n|m510|m510-43|m510-36|m510e|m510e-43|m510e-36|m510n|m510n-43|m510n-36|gd560|gd510`);
 the nineteen blobs rebuild byte-identical to the copies embedded in `bafangpatch.py`. So do the
-blocks shared by several builds: `sh unlock/build.sh flash|throttle|nfbcast`.
+blocks shared by several builds: `sh unlock/build.sh flash|throttle|auto|nfbcast`.
 
 ## Ground rules
 

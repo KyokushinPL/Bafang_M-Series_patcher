@@ -10,6 +10,7 @@ Source for `bafangpatch.py --unlock`. What has been tried on a bike is listed in
 | `build.sh` | builds `unlock*.bin` / `.sym` / `.lst` (clang + ld.lld), one per target |
 | `flash.S` | the limit blink (`--unlock-speed-flash`): one position-independent block for every build (`sh build.sh flash` builds `flash.bin`) |
 | `throttle.S` | the throttle options (`--throttle-start-pct`, `--throttle-with-pedal`): one position-independent block for every M500, M600 and M510 build (`sh build.sh throttle` builds `throttle.bin`) |
+| `lever_auto.S` | the automatic throttle threshold (`--throttle-threshold-v 0`): one position-independent block for the same builds (`sh build.sh auto` builds `lever_auto.bin`) |
 | `nf_bcast.S` | new family: display feedback and the limit blink in one position-independent block for both builds (`sh build.sh nfbcast` builds `nf_bcast.bin`) |
 
 `bafangpatch.py` carries a copy of each built blob, so the tool runs without this
@@ -67,6 +68,20 @@ still keeps the display's boost off. The lever alone and the pedals alone work a
 keeps its state in the unlock's spare RAM. `bafangpatch.py` appends the block after the
 unlock's blocks and fills its words for the build; with the unlock on, the block calls the
 unlock's throttle functions, so the lock works as before.
+
+The automatic throttle threshold (`lever_auto.S`, 144 bytes, optional; it works without the
+unlock too) runs just before the firmware's lever function, every 10 ms. At switch-on it copies
+the firmware's lever settings to RAM; after that it only moves the start in the copy. The start is
+the stock one until the lever has been released for 1.5 s; then it is the highest reading of the
+last second plus 0.05 V, between 0.85 V and the stock start. The same again every further 1.5 s in
+which the lever stays below the stock start, let go or pressed a little: down at once, but never
+below the first one since switch-on, and up by only 0.002 V. So a contact that takes some of the
+voltage away for a while can't turn a released lever into a pressed one, and a lever that sticks
+is given up after a while (0.1 V in a minute and a half). At the stock start or above the lever is
+pressed for certain: the start stays and the 1.5 s begin again. A reading under 0.4 V (a broken
+wire) puts the stock start back until the lever is measured again. Everything else about the lever
+is the stock code. `bafangpatch.py` appends it after the throttle block and fills its last three
+words for the build.
 
 On the new family both display choices live in `nf_bcast.S` (128 bytes), appended right
 after the blob when either is on. It replaces the controller's call that builds its status
